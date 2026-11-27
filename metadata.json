@@ -1,0 +1,42 @@
+{
+    "name": "hotte-pve-tools",
+    "display_name": "Hotte Lab Tools for Proxmox VE",
+    "internal_id": "pve-homelab-tools",
+    "version": "0.7.0",
+    "description": "HomeLab convenience tools for Proxmox VE single-node and small cluster setups",
+    "author": "HomeLab Community",
+    "license": "AGPL-3.0-or-later",
+    "pve_compat": ">=9.0.0 <10",
+    "modules": [
+        {
+            "id": "storage-reconnect",
+            "name": "Storage Reconnect",
+            "description": "Reconnect SMB/NFS/CIFS shares from the GUI",
+            "enabled": true
+        },
+        {
+            "id": "backup-kill",
+            "name": "Backup Force Stop",
+            "description": "Force-kill hanging backup tasks and clean up locks",
+            "enabled": true
+        },
+        {
+            "id": "single-node-mode",
+            "name": "Single Node Mode",
+            "description": "Suppress cluster quorum warnings on single-node setups",
+            "enabled": true
+        },
+        {
+            "id": "simple-firewall",
+            "name": "Simple Firewall",
+            "description": "Simplified firewall rule management with presets",
+            "enabled": true
+        },
+        {
+            "id": "reverse-proxy",
+            "name": "Reverse Proxy Manager",
+            "description": "Manage NPMplus (Hotte) proxy hosts; creates the NPMplus LXC",
+            "enabled": true
+        }
+    ]
+}

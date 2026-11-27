@@ -1,0 +1,191 @@
+# Changelog
+
+All notable changes to **Hotte Lab Tools for Proxmox VE** (`hotte-pve-tools`, formerly pve-homelab-tools) will be documented in this file.
+
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [0.7.0] - 2026-11-27
+
+### Changed
+- **Reverse Proxy now uses NPMplus · Hotte instead of Caddy.** The tab can create an LXC with the
+  installer of github.com/Hotte512/NPMplus (`install/proxmox.sh`, non-interactive, pinned commit,
+  runs as PVE task) or use an existing NPMplus container. Proxy hosts are listed, added
+  (Let's Encrypt, force HTTPS, access list) and deleted through the NPMplus API.
+- The NPMplus login is stored root-only in `/etc/pve/priv/homelab-tools/` and never sent to the
+  browser; API calls run inside the container (`pct exec`), so the admin port need not be open.
+- New endpoints `proxy-config` and `proxy-access-lists`.
+- Project renamed to **Hotte Lab Tools for Proxmox VE** (`hotte-pve-tools`); internal paths and API stay the same.
+- New German user manual `docs/HANDBUCH.md` (installation from Windows, usage of all tabs, cluster notes).
+
+### Removed
+- Caddy support: `proxy-deploy`, Caddyfile generation, basic auth/IP whitelist/DNS challenge per route.
+  An old Caddy container and `/etc/pve/homelab-tools/proxy-routes.json` are left untouched but no longer used.
+
+## [0.6.0] - 2026-11-27
+
+Compatibility and bug-fix release, checked against the pve-manager 9.3.1 sources.
+Not yet tested on a real host (see `docs/TESTING.md`).
+
+### Fixed
+- **GUI: tabs broke the node view.** The overrides pushed to `me.items` after
+  `callParent()`, where `PVE.panel.Config` has already deleted it (TypeError).
+  Tabs are now registered via `insertNodes()` through the shared helper
+  `PVE.homelab.addNodeTab()` in `www/00-HomelabCommon.js`; the last selected tab is restored.
+- **API was registered in the wrong package.** `install.sh` appended the subclass to
+  `PVE::API2::Nodes` (`/nodes/homelab-tools`) instead of `PVE::API2::Nodes::Nodeinfo`
+  (`/nodes/{node}/homelab-tools`). It is now inserted at the end of the Nodeinfo package,
+  and the installer verifies that the patched `Nodes.pm` loads (rolls back otherwise).
+- Installer restarts `pvedaemon` too (protected API calls run there), rebuilds the
+  `<script>` block on every run (new modules, cache-busting `?ver=`), and uninstall
+  removes only the marked blocks instead of restoring possibly outdated backups.
+  `--uninstall` and `status` are accepted.
+- **Reverse Proxy:** removed `admin off` (broke `systemctl reload caddy`); DNS challenge
+  checks that the caddy-dns module is installed and explains `caddy add-package`;
+  provider list reduced to providers with `dns <provider> <token>` syntax;
+  new Caddyfile is validated as `Caddyfile.new` before it replaces the running one;
+  `basicauth` → `basic_auth`; strict validation of all values written into the Caddyfile.
+- **Reverse Proxy:** basic-auth password is bcrypt-hashed on save (via stdin, not argv);
+  `proxy-routes` no longer returns secrets; route file writes use a cluster lock.
+- **Reverse Proxy:** `proxy-create-lxc` runs as PVE worker task (returns UPID, GUI shows
+  the task log) instead of timing out in the browser; prefers Debian 13 template
+  (fallback 12), runs `pveam update`, waits for network, sets the root password via
+  `chpasswd` on stdin.
+- **Backup Force Stop:** finished tasks from `/var/log/pve/tasks/active` were listed as
+  stuck and UPIDs carried a trailing " 0". "Force Kill" without VMID killed *every*
+  process with "vzdump" in its command line. Now only the verified task worker or
+  vzdump processes of exactly that VMID are killed; QEMU backup jobs get `backup-cancel`.
+- **Backup Force Stop:** orphan detection looked for `pve-backup-*.lock` files that PVE
+  does not create; it now reports guests with a stale `lock: backup` and removes it with
+  `qm unlock`/`pct unlock` instead of editing the config file directly.
+- **Simple Firewall:** `cluster.fw` is changed under the PVE firewall cluster lock;
+  duplicate detection per exact rule line; backend detection no longer reports nftables
+  just because `proxmox-firewall.service` is running.
+- **GUI:** Font Awesome 5 icon names replaced by FA 4.7 names used by PVE; auto-refresh
+  tasks stop when the panel is destroyed and pause while hidden; grid button states
+  no longer depend on `sm.view`; DOM lookups are scoped to the panel.
+
+### Removed
+- Single Node warning "suppressor": it patched a non-existent
+  `PVE.dc.Health.prototype.updateHealth` and called the API before login.
+
+---
+
+## [0.5.0] - 2026-02-28
+
+### Added
+- **Reverse Proxy Manager** module (#4)
+  - New "Reverse Proxy" tab in node view
+  - **One-click LXC creation**: Creates a Debian 12 minimal LXC with Caddy pre-installed
+    - Auto-downloads Debian template if missing
+    - Configurable: CTID, storage, bridge, IP, gateway, password
+    - Unprivileged container with nesting, 256MB RAM, 2GB disk
+    - Caddy installed from official APT repository
+  - **Route management GUI**: Add/delete proxy routes with full options
+    - Domain → upstream mapping with auto-SSL (Let's Encrypt)
+    - **WebSocket support**: Optional per-route, adds Upgrade/Connection headers
+    - **Basic Auth**: user:password per route, bcrypt hashed inside LXC via `caddy hash-password`
+    - **IP Whitelist**: CIDR-based allowlist per route (blocks with 403)
+    - **Wildcard certificates**: DNS challenge support (Cloudflare, Route53, Hetzner, DuckDNS, etc.)
+  - **Deploy workflow**: Generate Caddyfile → `pct push` → `caddy validate` → `systemctl reload`
+  - Routes stored in `/etc/pve/homelab-tools/proxy-routes.json` (cluster-synced)
+  - CTID stored in `/etc/pve/homelab-tools/proxy-ctid`
+- API endpoints:
+  - `GET /nodes/{node}/homelab-tools/proxy-status` — LXC + Caddy running status
+  - `GET /nodes/{node}/homelab-tools/proxy-routes` — list configured routes
+  - `POST /nodes/{node}/homelab-tools/proxy-route` — add a route
+  - `DELETE /nodes/{node}/homelab-tools/proxy-route` — delete a route
+  - `POST /nodes/{node}/homelab-tools/proxy-deploy` — generate, validate, reload Caddyfile
+  - `POST /nodes/{node}/homelab-tools/proxy-create-lxc` — create Caddy LXC container
+
+---
+
+## [0.4.0] - 2026-02-28
+
+### Added
+- **Simple Firewall** module (#12)
+  - New "Simple Firewall" tab in node view
+  - Dashboard with Datacenter/Host firewall status and backend detection (iptables vs nftables)
+  - Warning banner when datacenter firewall is disabled (common lockout mistake)
+  - **8 one-click presets**: Web Server, SSH, Mail Server, DNS, Database, Monitoring, PVE Access, Lockdown
+  - Presets add tagged rules to `/etc/pve/firewall/cluster.fw` with duplicate detection
+  - All preset rules tagged with `homelab-preset:<id>` for easy identification and removal
+  - **Guest firewall overview**: lists all VMs/CTs with firewall status, rule count, inbound policy
+  - Scans `/etc/pve/qemu-server/*.conf` and `/etc/pve/lxc/*.conf` for firewall-enabled interfaces
+  - Parses `/etc/pve/firewall/<vmid>.fw` for rule counts and policy_in settings
+- API endpoints:
+  - `GET /nodes/{node}/homelab-tools/firewall-overview` — DC/host status, backend, guest firewall states
+  - `POST /nodes/{node}/homelab-tools/firewall-preset` — apply preset rules (`preset`: webserver, ssh, mail, dns, database, monitoring, pveaccess, lockdown)
+
+---
+
+## [0.3.0] - 2026-02-28
+
+### Added
+- **Single Node Mode** module (#11)
+  - New "Single Node" tab in node view
+  - Auto-detects single-node vs cluster setup via `pvecm status`
+  - Shows cluster service status with recommendations (corosync, pve-ha-crm, pve-ha-lrm, pve-firewall, spiceproxy)
+  - Color-coded recommendations: "disable" (orange), "keep" (green), "optional" (gray)
+  - Contextual tips for single-node and 2-node cluster setups
+  - Quorum status display for clustered nodes (expected/total votes, quorate status)
+  - **Disable HA Services** button: stops and disables pve-ha-crm + pve-ha-lrm
+  - **Enable HA Services** button: re-enables for cluster join
+  - GUI warning suppression: auto-detects single-node and dims irrelevant HA/quorum warnings
+- API endpoints:
+  - `GET /nodes/{node}/homelab-tools/single-node-status` — node/cluster status + service recommendations
+  - `POST /nodes/{node}/homelab-tools/single-node-apply` — disable/enable HA services
+
+---
+
+## [0.2.0] - 2026-02-28
+
+### Added
+- **Backup Force Stop** module (#6)
+  - New "Backup Tasks" tab in node view
+  - Lists all running vzdump tasks with real-time status
+  - Detects stuck backups (running >1h or zombie process)
+  - Detects orphan lock files (lock exists but process is gone)
+  - **Stop Task** button: graceful SIGTERM with 10s wait
+  - **Force Kill** button: SIGKILL + kill child processes (tar, zstd, etc.) + lock cleanup
+  - **Clean Locks** button: remove orphan lock files without killing processes
+  - Automatic guest config unlock (removes `lock: backup` from VM/CT config)
+  - Cleanup of vzdump temporary files (`.tmp`, `.dat`, `.log.tmp`)
+  - Color-coded runtime display (green <10m, orange >10m, red >1h)
+  - Auto-refresh every 10 seconds
+  - Confirmation dialog for force-kill operations
+- API endpoints:
+  - `GET /nodes/{node}/homelab-tools/backup-status` — list active/stuck tasks + orphan locks
+  - `POST /nodes/{node}/homelab-tools/backup-kill` — stop/kill/clean-locks actions
+
+### Changed
+- `HomelabTools.pm` refactored: shared helper functions, cleaner code structure
+- `metadata.json` updated: backup-kill module marked as enabled
+- `install.sh` version bumped to 0.2.0
+
+---
+
+## [0.1.0] - 2026-02-28
+
+### Added
+- Initial release
+- **Storage Reconnect** module (#7)
+  - New "Network Storage" tab in node view
+  - Lists all NFS/CIFS storages with live mount status
+  - Status indicators: Connected (green), Stale (orange), Disconnected (red)
+  - **Reconnect** button: safe unmount + PVE activate_storage remount
+  - **Force Reconnect** button: lazy unmount for stale/hung mounts
+  - Safety check: warns if storage has active backup tasks
+  - Auto-refresh every 30 seconds
+- API endpoints:
+  - `GET /nodes/{node}/homelab-tools/storage-status` — mount status of all NFS/CIFS storages
+  - `POST /nodes/{node}/homelab-tools/storage-reconnect` — reconnect a storage
+- Plugin infrastructure:
+  - `install.sh` with install/uninstall commands
+  - `.distrib` backup system for all modified PVE files
+  - Automatic `index.html.tpl` patching for JS loading
+  - Automatic `Nodes.pm` patching for API registration
+  - PVE 9.x compatibility checks
+  - Clean rollback on uninstall
