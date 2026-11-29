@@ -9,7 +9,7 @@ set -euo pipefail
 
 PLUGIN_NAME="pve-homelab-tools"   # internal id (markers/backups), keep for compatibility
 DISPLAY_NAME="Hotte Lab Tools for Proxmox VE"
-PLUGIN_VERSION="0.7.0"
+PLUGIN_VERSION="0.8.0"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Paths
@@ -217,6 +217,23 @@ __PACKAGE__->register_method({
 }
 
 # ============================================================
+# Re-enable the host backup timer after a reinstall (uninstall
+# disables it because it calls the plugin API)
+# ============================================================
+HB_TIMER="pve-homelab-host-backup.timer"
+restore_timers() {
+    local node cfg
+    node="$(hostname)"
+    cfg="/etc/pve/homelab-tools/host-backup/${node}.json"
+    if [[ -f "/etc/systemd/system/${HB_TIMER}" && -f "$cfg" ]] \
+        && perl -MJSON -e 'exit(decode_json(do { local $/; <STDIN> })->{schedule_enabled} ? 0 : 1)' < "$cfg" 2>/dev/null; then
+        systemctl daemon-reload
+        systemctl enable --now "$HB_TIMER" >/dev/null 2>&1 && log_ok "Host backup timer enabled." \
+            || log_warn "Could not enable ${HB_TIMER}."
+    fi
+}
+
+# ============================================================
 # Restart services to apply changes
 # ============================================================
 restart_services() {
@@ -244,11 +261,14 @@ do_install() {
     patch_index
     patch_nodes_api
     restart_services
+    restore_timers
 
     echo ""
     log_ok "Installation complete!"
-    log_info "Open the PVE web UI and select a node: new entries 'Network Storage',"
-    log_info "'Backup Tasks', 'Single Node', 'Simple Firewall', 'Reverse Proxy'."
+    log_info "Open the PVE web UI and select a node: new entries 'Backup Tasks', 'Certificates',"
+    log_info "'Disk Health', 'Host Backup', 'IP Overview', 'Port Forwarding', 'Reverse Proxy',"
+    log_info "'Simple Firewall', 'Single Node', 'Network Storage'."
+    log_info "In a cluster: install on every node."
     log_warn "pve-manager updates overwrite the patches - run this installer again afterwards."
     echo ""
 }
@@ -277,6 +297,16 @@ do_uninstall() {
     rm -f "${PVE_API_DIR}/HomelabTools.pm"
     rm -rf "$PLUGIN_JS_DIR"
     log_ok "Plugin files removed."
+
+    # The host backup timer calls the plugin API -> disable it (re-enabled by install).
+    if systemctl is-enabled -q "$HB_TIMER" 2>/dev/null; then
+        systemctl disable --now "$HB_TIMER" >/dev/null 2>&1 || true
+        log_ok "Host backup timer disabled (re-enabled by a new install)."
+    fi
+    if systemctl is-enabled -q pve-homelab-nat.service 2>/dev/null; then
+        log_warn "Port forwarding rules stay active (pve-homelab-nat.service does not need the plugin)."
+        log_warn "To remove them: systemctl disable --now pve-homelab-nat.service"
+    fi
     log_info "Data in /etc/pve/homelab-tools/ and firewall rules were kept."
 
     systemctl restart pvedaemon.service pveproxy.service

@@ -4,7 +4,8 @@
 #
 #   ./tests/smoke-test.sh            read-only checks (safe)
 #   ./tests/smoke-test.sh --write    additionally exercises write endpoints
-#                                    that are easy to undo (see below)
+#                                    that are easy to undo: firewall presets
+#                                    (cluster + host), a port forward
 #
 # No credentials needed: pvesh runs as root@pam locally.
 # ============================================================
@@ -68,6 +69,19 @@ api_get "/backup-status"
 api_get "/single-node-status"
 api_get "/firewall-overview"
 api_get "/proxy-status"
+api_get "/host-backup-status"
+api_get "/nat-status"
+api_get "/ip-overview"
+api_get "/disk-health"
+api_get "/certificates"
+if [[ -f "/etc/pve/homelab-tools/host-backup/${NODE}.json" ]]; then
+    api_get "/host-backup-snapshots"
+else
+    info "no host backup configured: skipping host-backup-snapshots"
+fi
+command -v proxmox-backup-client >/dev/null && ok "proxmox-backup-client installed" || bad "proxmox-backup-client missing"
+command -v nft >/dev/null && ok "nft installed" || bad "nft missing (needed for Port Forwarding)"
+command -v smartctl >/dev/null && ok "smartctl installed" || bad "smartctl missing (needed for Disk Health)"
 # NPMplus calls need a configured CT + stored login; skip otherwise
 if [[ -s /etc/pve/priv/homelab-tools/npmplus-credentials.json ]]; then
     api_get "/proxy-routes"
@@ -87,6 +101,10 @@ if [[ $WRITE -eq 1 ]]; then
         pvesh create "/nodes/${NODE}/homelab-tools/firewall-preset" --preset ssh >/dev/null 2>&1
         [[ "$(grep -c 'SSH (homelab-preset:ssh)' /etc/pve/firewall/cluster.fw)" == "1" ]] \
             && ok "firewall preset idempotent" || bad "firewall preset duplicated"
+        # remove via API
+        pvesh delete "/nodes/${NODE}/homelab-tools/firewall-preset" --preset ssh >/dev/null 2>&1
+        grep -q 'homelab-preset:ssh' /etc/pve/firewall/cluster.fw \
+            && bad "firewall preset not removed" || ok "firewall preset removed via API"
         # undo
         if [[ -f /root/cluster.fw.before-smoke ]]; then
             cp /root/cluster.fw.before-smoke /etc/pve/firewall/cluster.fw
@@ -96,6 +114,32 @@ if [[ $WRITE -eq 1 ]]; then
         info "cluster.fw restored"
     else
         bad "firewall preset call failed"
+    fi
+
+    info "write tests: host preset 'ping' in host.fw (removed again)"
+    if pvesh create "/nodes/${NODE}/homelab-tools/firewall-preset" --preset ping --scope host >/dev/null 2>&1 \
+        && grep -q 'homelab-preset:ping' "/etc/pve/nodes/${NODE}/host.fw"; then
+        ok "host.fw preset written"
+        pvesh delete "/nodes/${NODE}/homelab-tools/firewall-preset" --preset ping --scope host >/dev/null 2>&1
+        grep -q 'homelab-preset:ping' "/etc/pve/nodes/${NODE}/host.fw" && bad "host.fw preset not removed" || ok "host.fw preset removed"
+    else
+        bad "host.fw preset call failed"
+    fi
+
+    info "write tests: port forward 18080 -> 192.0.2.10:80 (TEST-NET, removed again)"
+    iface="$(ip -4 route show default | awk '{print $5; exit}')"
+    if out="$(pvesh create "/nodes/${NODE}/homelab-tools/nat-forward" --iface "${iface:-vmbr0}" --proto tcp --dport 18080 \
+            --to_ip 192.0.2.10 --to_port 80 --comment smoke-test 2>&1)"; then
+        nft list table ip pve_homelab_nat | grep -q 'dport 18080' && ok "nat rule loaded" || bad "nat rule not in nftables"
+        id="$(pvesh get "/nodes/${NODE}/homelab-tools/nat-status" --output-format json \
+            | perl -MJSON -e 'my $d = decode_json(<STDIN>); print((grep { $_->{dport} eq "18080" } @{$d->{forwards}})[0]->{id} // "")')"
+        if [[ -n "$id" ]] && pvesh delete "/nodes/${NODE}/homelab-tools/nat-forward" --id "$id" >/dev/null 2>&1; then
+            ok "nat rule removed"
+        else
+            bad "nat rule could not be removed (id '$id')"
+        fi
+    else
+        bad "nat-forward failed: $out"
     fi
 else
     info "write tests skipped (use --write)"

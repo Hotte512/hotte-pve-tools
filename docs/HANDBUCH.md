@@ -1,6 +1,6 @@
 # Handbuch — Hotte Lab Tools for Proxmox VE
 
-Benutzerhandbuch für das Plugin (Stand **v0.7.0**, Proxmox VE 9.x).
+Benutzerhandbuch für das Plugin (Stand **v0.8.0**, Proxmox VE 9.x).
 Technische Details: `README.md`, `docs/API.md`; Testablauf: `docs/TESTING.md`.
 
 > Noch nicht auf einem echten Host getestet. Zuerst auf einem Testhost installieren, vorher einen Snapshot machen.
@@ -68,11 +68,18 @@ Entfernt die Plugin-Blöcke aus den PVE-Dateien und die Plugin-Dateien. Gespeich
 `/etc/pve/homelab-tools/` und `/etc/pve/priv/homelab-tools/` sowie Firewall-Regeln bleiben erhalten,
 ebenso ein angelegter NPMplus-Container.
 
+- Der Zeitplan der **Host-Backups** wird beim Deinstallieren angehalten und bei der nächsten Installation wieder
+  eingeschaltet.
+- **Port-Weiterleitungen** bleiben aktiv, sie brauchen das Plugin nicht. Abschalten:
+  `systemctl disable --now pve-homelab-nat.service`.
+
 ---
 
 ## 2. Bedienung
 
 Alle Funktionen erscheinen als zusätzliche Einträge im Menü eines Knotens (*Datacenter → Knoten*), am Ende der Liste.
+Einträge erscheinen nur für Benutzer mit passenden Rechten (*Sys.Audit* auf dem Knoten, für *Network Storage*
+*Datastore.Audit*). Ändern braucht *Sys.Modify*. `root@pam` sieht alles.
 
 ### 2.1 Network Storage
 
@@ -102,13 +109,34 @@ Für Einzelknoten ohne Cluster: zeigt Cluster-/Quorum-Status und die HA-Dienste.
 
 ### 2.4 Simple Firewall
 
-Übersicht über den Firewall-Status von Host und Gästen, dazu Vorlagen (Presets) per Klick:
-Web Server, SSH, Mail Server, DNS, Database, Monitoring, PVE Access, Lockdown.
+Übersicht über den Firewall-Status (Datacenter, dieser Knoten, Eingangs-Policy, Verwaltungsnetz, Backend) und
+die Gäste, dazu Vorlagen (Presets) per Klick:
+Web Server / Reverse Proxy, SSH, Mail Server, DNS, Database, Monitoring, PVE Access, Cluster network,
+Backup Server (8007), Ping, WireGuard und Lockdown.
 
-- Ein Preset fügt die passenden ACCEPT-Regeln in `/etc/pve/firewall/cluster.fw` ein (gilt für **alle** Knoten).
-  Schon vorhandene Regeln werden nicht doppelt angelegt.
-- Entfernen geht derzeit nur unter *Datacenter → Firewall*.
-- **Achtung:** „Lockdown“ sperrt noch nichts, es fügt nur den Zugriff auf Port 8006 hinzu.
+**Preset anwenden:** Karte anklicken, dann wählen
+
+- *Apply to*: **alle Knoten** (`/etc/pve/firewall/cluster.fw`) oder **nur diesen Knoten** (`host.fw` des Knotens),
+- *Only from*: optional eine Quelle, z. B. `192.168.1.0/24`, eine einzelne IP oder ein IPSet (`+name`).
+  Leer = von überall. Bei *Cluster network* und *Lockdown* Pflicht.
+
+Schon vorhandene identische Regeln werden nicht doppelt angelegt.
+
+**Preset entfernen:** Unter *Applied presets* stehen alle angewendeten Presets mit Ziel (alle Knoten / dieser
+Knoten). *Remove* löscht genau die Regeln dieses Presets, andere Regeln bleiben unberührt.
+
+**Lockdown (Verwaltung nur aus einem Netz):** PVE erlaubt den Zugriff auf GUI (8006), SSH, SPICE, VNC-Konsole und
+Migration automatisch aus dem „lokalen Netz“. Lockdown legt dieses Netz fest (Firewall-Alias `local_network`),
+z. B. auf `192.168.1.0/24` oder nur auf die IP deines Admin-PCs (`192.168.1.20/32`), und stellt die Eingangs-Policy
+auf `DROP`. Danach kommt man nur noch aus diesem Netz an die Verwaltung.
+
+> **Achtung, Aussperr-Gefahr:** Der Rechner, an dem du sitzt, muss in diesem Netz liegen. Wirksam wird Lockdown
+> erst, wenn die Datacenter-Firewall eingeschaltet ist. Vorher testen: Lockdown anwenden, Firewall einschalten,
+> in einem **zweiten** Browserfenster neu anmelden. Notfalls an der Konsole des Hosts: `pve-firewall stop`.
+> Presets wie *SSH* oder *PVE Access* ohne Quelle öffnen 22/8006 wieder für alle und heben Lockdown damit auf.
+
+Entfernen von Lockdown stellt die vorherige Policy wieder her. Ein schon vorhandener, selbst angelegter Alias
+`local_network` wird nie überschrieben (dann Fehlermeldung).
 
 ### 2.5 Reverse Proxy (NPMplus)
 
@@ -138,6 +166,98 @@ Hinweise darunter sagen, was als Nächstes zu tun ist.
 - **Delete** – löscht den gewählten Host (das Zertifikat bleibt in NPMplus).
 - **Open NPMplus** – für alles Weitere (Zertifikate, Streams, Weiterleitungen, Einstellungen).
 
+### 2.6 Host Backup (Proxmox Backup Server)
+
+Sichert Dateien des Hosts selbst (nicht die VMs) auf einen Proxmox Backup Server. Gut für den Fall, dass der Host
+neu installiert werden muss: Netzwerk-Konfiguration, VM-/CT-Konfigurationen, Skripte usw. sind dann gesichert.
+
+**Vorbereitung auf dem PBS (einmalig)**
+
+1. Unter *Configuration → Access Control* einen Benutzer anlegen (z. B. `backup@pbs`) und für ihn ein **API-Token**
+   erzeugen (z. B. `pve-host`). Das Secret wird nur einmal angezeigt.
+2. Unter *Datastore → Permissions* dem Token die Rolle **DatastoreBackup** geben. Soll das Plugin auch alte Backups
+   aufräumen (Aufbewahrung, siehe unten), zusätzlich **DatastorePowerUser** (enthält *Datastore.Prune*).
+
+**Einrichten im Tab:** *Configure*
+
+- *Backup Server*: Server, Port (8007), Datastore, optional Namespace, Benutzer bzw. Token
+  (`backup@pbs!pve-host`) und Passwort bzw. Token-Secret. Bei selbstsigniertem Zertifikat den **Fingerprint**:
+  *Read* holt ihn vom Server, vergleiche ihn mit dem Dashboard des PBS (*Show Fingerprint*), bevor du ihn übernimmst.
+  *Encryption* verschlüsselt die Backups auf dem Host (siehe unten).
+- *Paths*: Vorschläge zum Anhaken, voreingestellt sind
+  - `/etc` – Systemkonfiguration, u. a. **`/etc/network/interfaces`**, hosts, fstab, apt, ssh
+  - `/etc/pve` – PVE-Konfiguration (VM-/CT-Konfigurationen, storage.cfg, Firewall, Benutzer)
+  - `/root`, `/var/spool/cron` (Crontabs), `/usr/local` (eigene Skripte)
+
+  Optional: `/var/lib/pve-cluster`, `/var/lib/vz/snippets`, `/opt`, `/home`. Darunter beliebige **weitere Pfade**
+  (ein Pfad pro Zeile, ohne Leerzeichen) und **Ausschlüsse** (z. B. `*.tmp`).
+  Jeder Pfad wird ein eigenes Archiv. `/etc/pve` ist ein eigenes Dateisystem und steckt deshalb **nicht** in `/etc`,
+  es muss extra angehakt sein (ist voreingestellt).
+- *Schedule & Retention*: **Zeitplan** an/aus und wann (z. B. täglich 02:30, alle 6 Stunden, sonntags 03:00 oder
+  eigene Angabe in systemd-Schreibweise wie `Mon..Fri *-*-* 22:00`). War der Host zur geplanten Zeit aus, wird das
+  Backup nach dem Start nachgeholt. **Aufbewahrung** (keep last/daily/weekly/monthly/yearly): leer lassen, wenn du
+  auf dem PBS einen Prune-Job eingerichtet hast.
+
+*Save* speichert und richtet den Zeitplan ein. Danach *Test connection*: zeigt den freien Platz auf dem Datastore.
+
+**Bedienung**
+
+- **Back up now** – startet sofort ein Backup, das Task-Fenster zeigt den Fortschritt. Geplante Backups stehen
+  genauso unter *Knoten → Tasks* („Host backup“).
+- Statuskarten: Ziel, Zeitplan mit nächstem Lauf, letztes Ergebnis, Verschlüsselung.
+- Die Liste zeigt alle Host-Backups dieses Knotens auf dem PBS.
+- **Restore archive** – stellt ein Archiv (z. B. `etc.pxar`) aus dem gewählten Backup in einen **neuen Ordner**
+  `/root/host-backup-restore/<Zeit>-<Archiv>` wieder her. Am laufenden System wird nichts überschrieben; die
+  benötigten Dateien kopierst du selbst zurück (z. B. `/etc/network/interfaces`).
+
+**Verschlüsselung:** Beim ersten Speichern mit *Encryption* erzeugt das Plugin einen Schlüssel. **Sofort mit
+*Export key* sichern** (Passwortmanager oder Ausdruck des Paper-Keys). Ohne den Schlüssel lassen sich die Backups
+nicht wiederherstellen, und nach einer Neuinstallation des Hosts ist er sonst weg.
+
+**Wiederherstellen nach Neuinstallation** (Plugin noch nicht installiert), auf dem neuen Host:
+
+```bash
+export PBS_REPOSITORY='backup@pbs!pve-host@192.168.1.50:datastore1'
+export PBS_PASSWORD='<token-secret>'
+proxmox-backup-client snapshot list
+proxmox-backup-client restore host/<knoten>/<zeit> etc.pxar /root/restore-etc     # ggf. --keyfile <schlüssel>
+```
+
+### 2.7 Port Forwarding
+
+Für Gäste in einem privaten Netz hinter einer öffentlichen IP, z. B. ein Root-Server mit `vmbr0` (öffentlich) und
+`vmbr1` (privat, `10.10.10.1/24`). Die Bridge `vmbr1` legst du vorher unter *System → Network* an.
+
+- Oben: Status (Regeln aktiv, IP-Forwarding) und die IP-Adressen des Hosts.
+- **Port forwards → Add**: eingehende Schnittstelle (öffentlich, vorausgewählt die mit der Standardroute), Protokoll
+  (TCP, UDP, beides), öffentlicher Port oder Bereich (`60000-60010`), Ziel-IP des Gastes und optional Ziel-Port.
+  **Presets**: Web (80 + 443), SSH auf 2222 → 22, WireGuard (51820/udp), Plex (32400), Minecraft (25565) – dann nur
+  noch Schnittstelle und Ziel-IP angeben.
+- **Masquerading → Add**: privates Netz (`10.10.10.0/24`) und ausgehende Schnittstelle (`vmbr0`). Damit kommen die
+  Gäste ins Internet.
+- **Delete** entfernt die gewählte Regel sofort.
+
+Die Regeln liegen in einer eigenen nftables-Tabelle und gelten sofort und nach jedem Neustart. Weitergeleitete Ports
+gehen am Host vorbei direkt zum Gast – den Gast selbst schützen (Firewall im Gast oder Gast-Firewall in PVE).
+Gäste im privaten Netz brauchen als Gateway die IP des Hosts auf `vmbr1` (z. B. `10.10.10.1`).
+
+### 2.8 IP Overview
+
+Alle Netzwerkkarten aller Gäste dieses Knotens: Bridge, VLAN, MAC, eingestellte IP (bei CTs `ip=`, bei VMs
+Cloud-Init) und die tatsächlich genutzte IP (bei VMs nur mit installiertem und aktiviertem QEMU Guest Agent). Oben
+die IPs des Hosts. **Doppelt vergebene Adressen** werden rot markiert.
+
+### 2.9 Disk Health
+
+SMART-Werte aller Platten auf einen Blick: Zustand, Temperatur, Betriebsstunden, Verschleiß (SSD/NVMe),
+defekte/ausstehende Sektoren, NVMe-Medienfehler. Auffällige Werte stehen in der Spalte *Warnings*. Platten im
+Standby werden nicht aufgeweckt (*standby*). Darunter ZFS-Pools mit Zustand, Belegung und letztem Scrub.
+
+### 2.10 Certificates
+
+Ablaufdaten der Zertifikate: PVE-Zertifikate aller Cluster-Knoten (selbstsigniert und eigenes/ACME), die Cluster-CA
+und alle Zertifikate in NPMplus. Weniger als 30 Tage Restlaufzeit werden orange, weniger als 14 Tage rot angezeigt.
+
 ---
 
 ## 3. Betrieb im Cluster (z. B. 2 Knoten)
@@ -145,13 +265,16 @@ Hinweise darunter sagen, was als Nächstes zu tun ist.
 - **Auf jedem Knoten installieren.** Die Patches liegen in lokalen Dateien jedes Knotens. Fehlt das Plugin auf
   einem Knoten, sind die Tabs zwar sichtbar, aber die Aufrufe für diesen Knoten schlagen fehl.
   Ablauf: Ordner auf jeden Knoten kopieren und dort `bash install.sh install` ausführen.
-- **Tabs gelten pro Knoten.** *Network Storage*, *Backup Tasks* und *Single Node* zeigen und ändern nur den Knoten,
-  den du links ausgewählt hast.
-- **Firewall-Presets gelten für den ganzen Cluster.** Sie landen in `cluster.fw` und wirken auf allen Knoten mit
-  aktivierter Firewall. Gleichzeitige Änderungen werden clusterweit gesperrt (Lock).
-- **Reverse Proxy:** CT-ID und NPMplus-Login liegen in `/etc/pve` und sind auf allen Knoten gleich. Der NPMplus-CT
-  läuft aber auf genau einem Knoten, und das Plugin erreicht ihn nur von dort. Den Tab *Reverse Proxy* also auf
-  dem Knoten öffnen, auf dem der CT läuft. Nach einer Migration des CT einfach dort weiterarbeiten.
+- **Tabs gelten pro Knoten.** *Network Storage*, *Backup Tasks*, *Single Node*, *Host Backup*, *Port Forwarding*,
+  *IP Overview* und *Disk Health* zeigen und ändern nur den Knoten, den du links ausgewählt hast (die Anfrage wird an
+  diesen Knoten weitergeleitet, dort muss das Plugin also auch installiert sein). Host-Backups und Port-Weiterleitungen
+  richtest du je Knoten einzeln ein.
+- **Firewall-Presets** gelten wahlweise für den ganzen Cluster (`cluster.fw`) oder nur für einen Knoten (`host.fw`).
+  Lockdown gilt immer für alle Knoten: das Verwaltungsnetz muss dann alle Knoten enthalten (Cluster-Kommunikation
+  über Corosync erlaubt PVE automatisch). Gleichzeitige Änderungen werden clusterweit gesperrt (Lock).
+- **Reverse Proxy:** CT-ID und NPMplus-Login liegen in `/etc/pve` und sind auf allen Knoten gleich. Der Tab
+  funktioniert auf jedem Knoten: Das Plugin leitet die Anfragen automatisch an den Knoten weiter, auf dem der
+  NPMplus-CT gerade läuft (Karte *Node*), auch nach einer Migration.
 - **HA ausschalten (*Single Node*)** ist für einen echten Cluster meist nicht sinnvoll. Wenn doch, auf beiden Knoten
   ausschalten und nur, wenn keine HA-Ressourcen eingerichtet sind.
 - **Quorum bei 2 Knoten:** Fällt ein Knoten aus, verliert der andere das Quorum. Dann ist `/etc/pve` nur lesbar,
@@ -167,7 +290,13 @@ Hinweise darunter sagen, was als Nächstes zu tun ist.
 |---|---|
 | `/etc/pve/homelab-tools/npmplus.json` | CT-ID und Port des NPMplus-Containers |
 | `/etc/pve/priv/homelab-tools/npmplus-credentials.json` | NPMplus-Login (nur root) |
-| `/etc/pve/firewall/cluster.fw` | Regeln aus den Firewall-Presets |
+| `/etc/pve/firewall/cluster.fw`, `/etc/pve/nodes/<knoten>/host.fw` | Regeln aus den Firewall-Presets, Lockdown-Alias |
+| `/etc/pve/homelab-tools/firewall-state.json` | vorherige Eingangs-Policy (für das Entfernen von Lockdown) |
+| `/etc/pve/homelab-tools/host-backup/<knoten>.json` | Host-Backup-Einstellungen (ohne Passwort) |
+| `/etc/pve/priv/homelab-tools/host-backup-<knoten>.json` / `.key` | PBS-Passwort/Token-Secret, Schlüssel (nur root) |
+| `/etc/systemd/system/pve-homelab-host-backup.timer` | Zeitplan der Host-Backups (pro Knoten) |
+| `/etc/pve/homelab-tools/nat/<knoten>.json` | Port-Weiterleitungen und Masquerading |
+| `/etc/pve-homelab-tools/nat.nft`, `pve-homelab-nat.service` | erzeugte nftables-Regeln, Laden beim Start (pro Knoten) |
 
 `/etc/pve` wird im Cluster automatisch auf alle Knoten verteilt.
 
@@ -182,3 +311,9 @@ Hinweise darunter sagen, was als Nächstes zu tun ist.
 | „NPMplus login failed“ | E-Mail/Passwort prüfen; Konto ohne 2FA verwenden |
 | Zertifikat schlägt fehl | DNS-Eintrag und Port 80/443 zum Proxy prüfen; Details in NPMplus |
 | Container-Erstellung bricht ab | Task-Log ansehen (*Knoten → Tasks*), Internetzugang des Hosts prüfen |
+| Host-Backup: „fingerprint … not verified“ | Fingerprint im Tab eintragen (*Read*) |
+| Host-Backup: „permission check failed“ | Rechte des Tokens auf dem Datastore prüfen (DatastoreBackup) |
+| Host-Backup: Prune schlägt fehl | Token braucht *Datastore.Prune* oder Aufbewahrung leer lassen |
+| Zeitplan läuft nicht | `systemctl status pve-homelab-host-backup.timer`, `systemctl list-timers` |
+| Port-Weiterleitung geht nicht | Gateway des Gastes = Host-IP auf der privaten Bridge? Firewall im Gast? `nft list table ip pve_homelab_nat` |
+| Lockdown hat ausgesperrt | An der Host-Konsole: `pve-firewall stop`, dann Lockdown im Tab entfernen |

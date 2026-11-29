@@ -5,7 +5,7 @@ Name gewählt 2026-11-27. Interne Kennungen bleiben bewusst `homelab`/`pve-homel
 „Proxmox“ nur als „for Proxmox VE“ verwenden (Marke).
 
 GUI-Plugin für **Proxmox VE 9.x**, das HomeLab-Funktionen als zusätzliche Tabs in der Node-Ansicht einbaut.
-Stand: **v0.7.0** — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
+Stand: **v0.8.0** — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
 **noch nicht auf einem echten PVE-Host getestet** → `docs/TESTING.md`, `tests/smoke-test.sh`.
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
@@ -35,13 +35,18 @@ Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und 
 ```
 metadata.json                 Modul-Registry + Version
 install.sh                    install | uninstall | status (Marker-Blöcke, Ladeprüfung, Rollback)
-PVE/API2/HomelabTools.pm      alle API-Endpunkte (~2000 Zeilen)
-www/00-HomelabCommon.js       gemeinsame Helfer (addNodeTab, startAutoRefresh) – muss zuerst laden
+PVE/API2/HomelabTools.pm      alle API-Endpunkte (~3300 Zeilen)
+www/00-HomelabCommon.js       gemeinsame Helfer (addNodeTab inkl. Rechteprüfung, formWindow, request, showTask, card) – muss zuerst laden
 www/StorageReconnect.js       Tab "Network Storage"
 www/BackupForceStop.js        Tab "Backup Tasks"
 www/SingleNodeMode.js         Tab "Single Node" (Status + HA-Dienste an/aus)
 www/SimpleFirewall.js         Tab "Simple Firewall"
 www/ReverseProxy.js           Tab "Reverse Proxy"
+www/HostBackup.js             Tab "Host Backup" (proxmox-backup-client -> PBS)
+www/PortForwarding.js         Tab "Port Forwarding" (nftables DNAT/masquerade)
+www/IpOverview.js             Tab "IP Overview"
+www/DiskHealth.js             Tab "Disk Health"
+www/Certificates.js           Tab "Certificates"
 docs/API.md                   REST-Referenz
 docs/TESTING.md               Testanleitung für PVE-Testhost
 docs/HANDBUCH.md              Benutzerhandbuch (Deutsch, Installation + Bedienung)
@@ -59,7 +64,10 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Storage Reconnect | `GET storage-status`, `POST storage-reconnect` | Datastore.Audit / .Allocate |
 | Backup Force Stop | `GET backup-status`, `POST backup-kill` (stop\|kill\|clean-locks) | Sys.Audit / Sys.Modify |
 | Single Node Mode | `GET single-node-status`, `POST single-node-apply` (disable-ha\|enable-ha) | Sys.Audit / Sys.Modify |
-| Simple Firewall | `GET firewall-overview`, `POST firewall-preset` | Sys.Audit / Sys.Modify |
+| Simple Firewall | `GET firewall-overview`, `POST/DELETE firewall-preset` (scope cluster\|host, source) | Sys.Audit / Sys.Modify |
+| Host Backup | `GET host-backup-status/-snapshots/-fingerprint/-key`, `POST host-backup-config/-test/-run/-restore` (run/restore = Worker-Task) | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
+| Port Forwarding | `GET nat-status`, `POST/DELETE nat-forward`, `POST/DELETE nat-masquerade` | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
+| IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET disk-health`, `GET certificates` | Sys.Audit |
 | Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST/DELETE proxy-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück) | Sys.Audit / Sys.Modify (+VM.Allocate) |
 
 Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in eigenem LXC, Caddy komplett entfernt.
@@ -72,6 +80,24 @@ Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) i
 - LXC-Erstellung: Worker lädt `install/proxmox.sh` + `install/install.sh` vom gepinnten Commit
   (`$NPMPLUS_INSTALLER_REF`) und startet `proxmox.sh` mit `NONINTERACTIVE=1` + Env-Variablen.
 - NPMplus hat keinen Default-Admin: Admin wird einmal im NPMplus-UI angelegt, dann Login im Tab eintragen.
+
+Weitere Regeln (seit 0.8.0):
+- **protected vs. pveproxy:** nicht-protected Calls laufen in pveproxy als `www-data`. Alles, was root braucht
+  (`pct`, `qm guest`, `smartctl`, `nft`, `systemctl enable`, `/etc/pve/priv`), muss `protected => 1` haben.
+- **Knotenlokales** (Host Backup, NAT, IP Overview, Disk Health) hat `proxyto => 'node'`; Reverse Proxy nutzt
+  `proxyto_callback` → Knoten des NPMplus-CT (`get_vmlist`). Plugin muss auf allen Knoten installiert sein.
+- **Firewall-Presets:** Tag `(homelab-preset:<id>)` im Regelkommentar (bleibt beim Neuschreiben durch PVE erhalten),
+  Erkennen/Entfernen nur über den Tag. Lockdown = Alias `local_network` (PVE fügt ihn immer ins `management`-IPSet
+  ein) + `policy_in: DROP`; vorherige Policy in `/etc/pve/homelab-tools/firewall-state.json`.
+- **Host Backup:** Config `/etc/pve/homelab-tools/host-backup/<node>.json`, Secret/Key in `/etc/pve/priv/homelab-tools/`
+  (Key erst in `/run` erzeugen, pmxcfs kann kein chmod). Timer `pve-homelab-host-backup.timer` ruft
+  `pvesh create /nodes/<node>/homelab-tools/host-backup-run` (Task im Log). Uninstall deaktiviert den Timer,
+  Install aktiviert ihn wieder. Secret nur per `PBS_PASSWORD`-Env, nie argv.
+- **NAT:** eigene Tabelle `ip pve_homelab_nat`, Datei `/etc/pve-homelab-tools/nat.nft`, `pve-homelab-nat.service`;
+  Änderung wird erst mit `nft -c` geprüft, Config nur bei Erfolg gespeichert. Bleibt nach Uninstall aktiv.
+- **Lokaler Test ohne PVE:** echte `pve-common`-Quellen (`git clone github.com/proxmox/pve-common`) + Stubs für
+  `PVE::Cluster`/`PVE::RPCEnvironment`/`PVE::Storage`, dann `PVE::RESTHandler::validate_method_schemas()` und die
+  Methoden direkt aufrufen (`PVE::API2::HomelabTools->firewall_preset({...})`). JS: `node --check www/*.js`.
 
 ## Neues Modul hinzufügen
 
@@ -107,19 +133,23 @@ VMID alle vzdump-Prozesse; erkannte keine echten Locks). **0.7.0:** Caddy → NP
 - Installer-Ref ist gepinnt; bei neuen NPMplus-Installer-Versionen `$NPMPLUS_INSTALLER_REF` nachziehen.
 - Alter Caddy-CT und `proxy-routes.json` aus ≤0.6.0 werden nicht mehr verwaltet (nicht gelöscht).
 
+**Erledigt in 0.8.0:** Lockdown wirksam (Alias `local_network`), Presets für `host.fw`, Preset entfernen,
+Tabs nach Rechten, Reverse Proxy im Cluster (`proxyto_callback`), fehlendes `protected` bei proxy-GETs.
+
+**Offen aus 0.8.0 – auf dem Testhost verifizieren**
+- Host Backup gegen echten PBS: Archive (`/etc/pve` als pxar auf FUSE), Prune-Rechte, Verschlüsselung,
+  `snapshot list`-JSON (Feld `files`), Timer → `pvesh` → Task im Log, Restore.
+- NAT: Zusammenspiel mit aktiver PVE-Firewall (iptables/nftables) bei weitergeleitetem Verkehr; kein Hairpin-NAT.
+- IP Overview: `qm guest cmd` braucht laufenden Agent (Timeout 8 s je VM), `lxc-info` je CT.
+- Disk Health: `smartctl -j` Felder bei SAS/USB-Platten.
+- GUI aller neuen Tabs nur per `node --check` geprüft, nicht im Browser.
+
 **Wichtig (noch nicht umgesetzt)**
-- Firewall-Preset „Lockdown“ sperrt nichts (fügt nur ACCEPT 8006 hinzu). Regeln landen in `cluster.fw`
-  (gelten für alle Hosts) — ggf. `host.fw` anbieten. Kein „Preset entfernen“ vorhanden.
-  PVE schreibt `cluster.fw` beim Speichern im GUI neu und entfernt dabei unsere `# -- homelab-preset`-Kommentarzeilen
-  (Regelkommentare bleiben) – Duplikat-Erkennung arbeitet deshalb pro exakter Regelzeile.
 - Backup-Kill: Temp-Dateien liegen meist im Dump-Verzeichnis des Ziel-Storage, nicht in `/var/tmp`.
-- Tabs werden unabhängig von Benutzerrechten angezeigt (API prüft Rechte, GUI nicht).
-- Cluster: Reverse Proxy funktioniert nur auf dem Knoten, auf dem der NPMplus-CT liegt (`pct exec`, `/etc/pve/lxc` ist
-  knotenlokal). Besser: Owner-Node per `PVE::Cluster::get_vmlist()` ermitteln und im Status anzeigen bzw. Aufruf an
-  diesen Knoten weiterleiten (`proxyto`).
+- 11 Plugin-Tabs im Knotenmenü: ggf. unter einem Eltern-Eintrag gruppieren (`groups` in insertNodes).
 
 **Später**
-- Geplante Module: Port Forwarding/NAT (#1), Hetzner-Netzwerk-Wizard (#2).
+- Geplante Module: Hetzner-Netzwerk-Wizard. Ideen: Hairpin-NAT, IPv6-Forwarding, Host-Backup-Benachrichtigung.
 - Optional: als `.deb` paketieren statt Patch-Installer (übersteht Updates besser), apt-Hook für Re-Patch.
 
 ## Konventionen

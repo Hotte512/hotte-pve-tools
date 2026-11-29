@@ -4,7 +4,7 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 
 **HomeLab convenience tools for Proxmox VE 9.x** — a GUI plugin collection for single-node and small-cluster setups.
 
-> **Version 0.7.0** · PVE 9.x (code checked against pve-manager 9.3.1; host test pending, see [docs/TESTING.md](docs/TESTING.md)) · [CHANGELOG](CHANGELOG.md)
+> **Version 0.8.0** · PVE 9.x (code checked against pve-manager 9.3.1; host test pending, see [docs/TESTING.md](docs/TESTING.md)) · [CHANGELOG](CHANGELOG.md)
 
 ---
 
@@ -16,9 +16,16 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 | [Backup Force Stop](#-backup-force-stop) | 0.2.0 | ✅ Active | Kill hanging backups + cleanup locks |
 | [Single Node Mode](#-single-node-mode) | 0.3.0 | ✅ Active | Cluster/quorum status, disable HA services |
 | [Simple Firewall](#-simple-firewall) | 0.4.0 | ✅ Active | Preset-based firewall rules + overview |
-| [Reverse Proxy](#-reverse-proxy-manager) | 0.7.0 | ✅ Active | NPMplus LXC + proxy host GUI |
-| Port Forwarding | — | 🔲 Planned | NAT/DNAT rules for VMs |
+| [Reverse Proxy](#-reverse-proxy-manager) | 0.8.0 | ✅ Active | NPMplus LXC + proxy host GUI, works from every cluster node |
+| [Host Backup](#-host-backup-pbs) | 0.8.0 | 🆕 New | Host paths to Proxmox Backup Server, scheduled |
+| [Port Forwarding](#-port-forwarding--nat) | 0.8.0 | 🆕 New | DNAT/masquerade for guests (nftables), presets |
+| [IP Overview](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | All guest/host IPs, duplicate detection |
+| [Disk Health](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | SMART + ZFS pool summary |
+| [Certificates](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | Expiry of PVE and NPMplus certificates |
 | Hetzner Network | — | 🔲 Planned | Hetzner IP/vSwitch wizard |
+
+Tabs are only shown to users with the matching privilege (`Sys.Audit` on the node, `Datastore.Audit` for storage).
+In a cluster install the plugin on **every** node: node-local endpoints are forwarded to the selected node.
 
 ---
 
@@ -26,7 +33,7 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 
 ```bash
 # Download & extract
-tar xzf hotte-pve-tools-v0.7.0.tar.gz
+tar xzf hotte-pve-tools-v0.8.0.tar.gz
 cd hotte-pve-tools
 
 # Install (as root)
@@ -195,74 +202,114 @@ Adds a **"Simple Firewall"** tab to the node view — a simplified interface for
 
 ### Features
 
-- **Status Dashboard** — shows Datacenter/Host firewall enabled state + backend (iptables vs nftables)
-- **Lockout Warning** — prominent banner if DC firewall is disabled (or warns before enabling without rules)
-- **8 Quick Presets** — one-click rule sets that append to `/etc/pve/firewall/cluster.fw`
+- **Status Dashboard** — Datacenter/host firewall state, input policy, management network, backend (iptables/nftables)
+- **Presets for all nodes or one node** — rules go to `cluster.fw` (all nodes) or `host.fw` of the selected node
+- **Source restriction** — optional "only from" (IP, CIDR or `+ipset`) per preset
+- **Lockdown** — management access (8006, 22, 3128, VNC, migration) only from one network
+- **Remove presets** — list of applied presets with a *Remove* link
 - **Guest Overview** — table of all VMs/CTs showing firewall on/off, rule count, inbound policy
-- **Duplicate Detection** — presets are tagged; re-applying the same preset does nothing
-- **Safe by Design** — only adds ACCEPT rules, never changes policies, never deletes rules
+- **Duplicate Detection** — identical rule lines are not added twice
 
 ### Presets
 
-| Preset | Ports Opened | Use Case |
-|--------|-------------|----------|
-| **Web Server** | 80, 443 | HTTP/HTTPS services |
-| **SSH** | 22 | Remote shell access |
-| **Mail Server** | 25, 587, 993, 995 | SMTP + IMAP + POP3 |
-| **DNS** | 53 (TCP+UDP) | DNS resolver/server |
-| **Database** | 3306, 5432 | MySQL + PostgreSQL |
-| **Monitoring** | 3000, 9090, 9100 | Grafana + Prometheus + Node Exporter |
-| **PVE Access** | 8006, 22, 3128 | PVE GUI + SSH + SPICE |
-| **Lockdown** | 8006 only | Minimal access |
+| Preset | Ports | Notes |
+|--------|-------|-------|
+| **Web Server / Reverse Proxy** | 80, 443 | |
+| **SSH** | 22 | |
+| **Mail Server** | 25, 587, 993, 995 | |
+| **DNS** | 53 TCP+UDP | |
+| **Database** | 3306, 5432 | |
+| **Monitoring** | 3000, 9090, 9100 | |
+| **PVE Access** | 8006, 22, 3128, 5900-5999 | |
+| **Cluster network** | Corosync 5405-5412/udp, 22, 8006, 3128, 60000-60050 | source required |
+| **Backup Server** | 8007 | |
+| **Ping** | ICMP echo (macro `Ping`) | |
+| **WireGuard** | 51820/udp | |
+| **Lockdown** | — | cluster only, source required |
 
-All preset rules are tagged with `# (homelab-preset:<id>)` comments for easy identification.
+Rules are tagged `# <label> (homelab-preset:<id>)`. PVE keeps rule comments when it rewrites the file, so the tag is
+used to detect and remove preset rules.
 
-### GUI Layout
+### How Lockdown works
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  Node: pve1  │  Simple Firewall                             │
-├──────────────┼──────────────────────────────────────────────┤
-│ ...          │ [↻ Refresh]                                   │
-│ ▶ Simple     │──────────────────────────────────────────────│
-│   Firewall   │ ┌──────────┐ ┌──────────┐ ┌──────────┐      │
-│              │ │ DC: ✅ On │ │Host: ✅On│ │ nftables │      │
-│              │ └──────────┘ └──────────┘ └──────────┘      │
-│              │──────────────────────────────────────────────│
-│              │ Quick Presets                                 │
-│              │ ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌───┐│
-│              │ │🌐 Web    │ │🔑 SSH   │ │📧 Mail  │ │DNS││
-│              │ │ 80+443   │ │ 22      │ │ 25+587..│ │53 ││
-│              │ └──────────┘ └──────────┘ └──────────┘ └───┘│
-│              │ ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌───┐│
-│              │ │💾 DB     │ │📊 Mon   │ │🔒 PVE   │ │🛡️ ││
-│              │ │ 3306+5432│ │ 3000+.. │ │ 8006+.. │ │LCK││
-│              │ └──────────┘ └──────────┘ └──────────┘ └───┘│
-│              │──────────────────────────────────────────────│
-│              │ Guest Firewall Status                         │
-│              │ VMID│Name     │Type│Firewall│Rules│Policy In │
-│              │ 100 │webproxy │ VM │ 🛡️ On  │  3  │ DROP     │
-│              │ 101 │pihole   │ CT │ 🛡️ On  │  2  │ ACCEPT   │
-│              │ 102 │nas      │ VM │ 🛡️ Off │  0  │ ACCEPT   │
-└──────────────┴──────────────────────────────────────────────┘
-```
-
-### How It Works
-
-The Simple Firewall does **not** replace PVE's built-in firewall. It:
-
-1. **Reads** status from `/etc/pve/firewall/cluster.fw`, `host.fw`, and `<vmid>.fw`
-2. **Appends** preset rules to the `[RULES]` section of `cluster.fw`
-3. Rules are immediately picked up by `pve-firewall` or `proxmox-firewall`
-4. **Never** modifies policies, never deletes existing rules
-5. Tagged rules can be manually removed by editing `cluster.fw`
+PVE always allows the management ports from the `management` ipset, and it always adds the alias `local_network`
+(auto-detected otherwise) to that ipset. Lockdown sets `local_network` in `cluster.fw` to the given network (tagged
+comment) and sets `policy_in: DROP` if it was `ACCEPT` (the previous value is restored on removal). An existing
+`local_network` alias that was not created by the plugin is never overwritten. Presets that open 22/8006 to everyone
+(*SSH*, *PVE Access* without source) undo the effect — remove them or give them a source.
 
 ### API Endpoints
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/nodes/{node}/homelab-tools/firewall-overview` | DC/host status, backend, guest firewall states |
-| `POST` | `/nodes/{node}/homelab-tools/firewall-preset` | Apply preset (`preset`: webserver, ssh, mail, dns, database, monitoring, pveaccess, lockdown) |
+| `GET` | `/nodes/{node}/homelab-tools/firewall-overview` | Status, presets, applied presets, guest firewall states |
+| `POST` | `/nodes/{node}/homelab-tools/firewall-preset` | Apply preset (`preset`, `scope` cluster\|host, `source`) |
+| `DELETE` | `/nodes/{node}/homelab-tools/firewall-preset` | Remove preset (`preset`, `scope`) |
+
+---
+
+## 💾 Host Backup (PBS)
+
+Backs up host files with `proxmox-backup-client` (preinstalled on PVE) as backup type `host` to a Proxmox Backup Server.
+
+- **Paths**: suggestions (`/etc` incl. `/etc/network/interfaces`, `/etc/pve`, `/root`, `/var/spool/cron`,
+  `/usr/local`, …) plus any additional absolute paths. Each path becomes its own `.pxar` archive — mount points
+  inside a path are not followed, therefore `/etc/pve` (pmxcfs) is a separate archive.
+- **Schedule** managed by the plugin: systemd timer `pve-homelab-host-backup.timer` (calendar syntax,
+  `Persistent=true`), which calls `pvesh create /nodes/<node>/homelab-tools/host-backup-run` — scheduled runs appear in
+  the PVE task log like manual runs.
+- **Credentials**: password or API token secret in `/etc/pve/priv/homelab-tools/host-backup-<node>.json` (root only),
+  passed to the client via `PBS_PASSWORD` (never in argv). Optional certificate fingerprint (*Read* button shows the
+  fingerprint for comparison with the PBS dashboard).
+- **Encryption** (optional): key created with `--kdf none`, stored root-only in `/etc/pve/priv`, *Export key* shows the
+  key and a paper key.
+- **Retention** (optional): `prune` with keep-last/daily/weekly/monthly/yearly after each backup (needs
+  `Datastore.Prune`); otherwise use a prune job on the PBS.
+- **Snapshots** list, **Restore archive** into `/root/host-backup-restore/<time>-<archive>` (never over the live system),
+  **Test connection**.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `host-backup-status` | Settings (no secrets), timer, last result |
+| `POST` | `host-backup-config` | Save settings + apply timer |
+| `POST` | `host-backup-test` | Datastore status with the stored settings |
+| `GET` | `host-backup-fingerprint` | Read PBS certificate fingerprint |
+| `POST` | `host-backup-run` | Backup now (task) |
+| `GET` | `host-backup-snapshots` | Snapshots of this node |
+| `POST` | `host-backup-restore` | Restore one archive (task) |
+| `GET` | `host-backup-key` | Export encryption key |
+
+---
+
+## 🔀 Port Forwarding / NAT
+
+For guests on a private bridge (e.g. `vmbr1` with `10.10.10.1/24`) behind one public IP.
+
+- **Port forwards** (DNAT): incoming interface, TCP/UDP/both, port or range, target IP and port.
+  Presets: Web (80+443), SSH 2222→22, WireGuard 51820/udp, Plex 32400, Minecraft 25565.
+- **Masquerading** (SNAT): private network → outgoing interface.
+- Rules live in an own nftables table `ip pve_homelab_nat` (never touches the PVE firewall tables), generated into
+  `/etc/pve-homelab-tools/nat.nft`, checked with `nft -c` before they are loaded, and loaded at boot by
+  `pve-homelab-nat.service`. `net.ipv4.ip_forward=1` is set via `/etc/sysctl.d/99-pve-homelab-nat.conf`.
+- Config per node: `/etc/pve/homelab-tools/nat/<node>.json`.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `nat-status` | Rules, applied state, host interfaces, presets |
+| `POST` / `DELETE` | `nat-forward` | Add (fields or `preset`) / delete (`id`) |
+| `POST` / `DELETE` | `nat-masquerade` | Add / delete (`id`) |
+
+---
+
+## 📋 IP Overview, Disk Health, Certificates
+
+- **IP Overview** — every NIC of every guest on the node: bridge, VLAN, MAC, configured IP (CT `ip=`, cloud-init
+  `ipconfigN`), live IPs (QEMU guest agent / `lxc-info`), host addresses; addresses used twice are marked.
+  `GET ip-overview`
+- **Disk Health** — SMART health, temperature, power-on hours, wearout, reallocated/pending sectors, NVMe media
+  errors (`smartctl -n standby`, sleeping disks are not woken up) and ZFS pool health/scrub. `GET disk-health`
+- **Certificates** — expiry of `pve-ssl.pem` / `pveproxy-ssl.pem` of all cluster nodes, the cluster CA and all
+  NPMplus certificates. `GET certificates`
 
 ---
 
@@ -334,16 +381,26 @@ hotte-pve-tools/
 ├── README.md                   # This file
 ├── CHANGELOG.md                # Version history
 ├── docs/
-│   └── API.md                  # REST API reference
+│   ├── API.md                  # REST API reference
+│   ├── HANDBUCH.md             # User manual (German)
+│   └── TESTING.md              # Test guide for a PVE test host
+├── tests/
+│   └── smoke-test.sh           # Automated smoke test (run on the host)
 ├── PVE/
 │   └── API2/
 │       └── HomelabTools.pm     # Perl REST API (all endpoints)
 └── www/
+    ├── 00-HomelabCommon.js     # Shared helpers (tab registration, dialogs) - loads first
     ├── StorageReconnect.js     # ExtJS panel: Network Storage
     ├── BackupForceStop.js      # ExtJS panel: Backup Tasks
     ├── SingleNodeMode.js       # ExtJS panel: Single Node status
     ├── SimpleFirewall.js       # ExtJS panel: Simple Firewall + presets
-    └── ReverseProxy.js         # ExtJS panel: Reverse Proxy Manager
+    ├── ReverseProxy.js         # ExtJS panel: Reverse Proxy Manager
+    ├── HostBackup.js           # ExtJS panel: Host Backup (PBS)
+    ├── PortForwarding.js       # ExtJS panel: Port Forwarding / NAT
+    ├── IpOverview.js           # ExtJS panel: IP Overview
+    ├── DiskHealth.js           # ExtJS panel: Disk Health
+    └── Certificates.js         # ExtJS panel: Certificates
 ```
 
 ### How It Works
@@ -356,7 +413,8 @@ hotte-pve-tools/
 1. `/usr/share/pve-manager/index.html.tpl` — adds `<script>` tags for our JS files
 2. `/usr/share/perl5/PVE/API2/Nodes.pm` — registers the API sub-path
 
-Both files are backed up with `.distrib` suffixes for clean rollback.
+Both patches are marked blocks; uninstall removes only these blocks. Calls that need root (`pct`, `smartctl`, `nft`,
+`/etc/pve/priv`) are `protected` and run in `pvedaemon`; node-local calls use `proxyto => 'node'`.
 
 ---
 

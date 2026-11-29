@@ -248,6 +248,9 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                     'fa-exchange', s.npmplus_running ? (s.admin_setup ? '#27ae60' : '#e67e22') : '#e74c3c'));
                 html.push(me.card(gettext('Plugin login'), s.credentials_set ? gettext('Stored') : gettext('Missing'),
                     'fa-key', s.credentials_set ? '#27ae60' : '#e67e22'));
+                if (s.owner_node) {
+                    html.push(me.card(gettext('Node'), s.owner_node, 'fa-server', '#3498db'));
+                }
                 html.push('</div>');
 
                 var hint = '';

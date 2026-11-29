@@ -221,6 +221,9 @@ Stored data:
 
 Use an NPMplus account **without 2FA** – TOTP accounts cannot log in through the API.
 
+**Cluster:** all proxy endpoints except `proxy-create-lxc` are forwarded (`proxyto_callback`) to the node that runs
+the NPMplus CT (or the CT given as `ctid`), so the tab works on every node where the plugin is installed.
+
 ### `GET /nodes/{node}/homelab-tools/proxy-status`
 
 | Field | Type | Description |
@@ -234,6 +237,7 @@ Use an NPMplus account **without 2FA** – TOTP accounts cannot log in through t
 | `credentials_set` | boolean | plugin login is stored |
 | `ip` | string | first IPv4 of the CT |
 | `installer_ref` | string | default git ref used by `proxy-create-lxc` |
+| `owner_node` | string | node the NPMplus CT runs on |
 
 ### `POST /nodes/{node}/homelab-tools/proxy-config`
 
@@ -309,104 +313,165 @@ Permissions: `Sys.Modify` on `/` and `VM.Allocate` on `/vms/{ctid}`.
 
 ### `GET /nodes/{node}/homelab-tools/firewall-overview`
 
-Get firewall status overview: datacenter/host enabled state, backend type, per-guest firewall status.
-
 **Permissions:** `Sys.Audit` on `/`
 
-**Detection method:**
-1. Parse `/etc/pve/firewall/cluster.fw` for `enable: 1` in `[OPTIONS]`
-2. Parse `/etc/pve/nodes/<node>/host.fw` for `enable: 1` and `nftables: 1`
-4. Scan `/etc/pve/qemu-server/*.conf` + `/etc/pve/lxc/*.conf` for `firewall=1`
-5. Parse `/etc/pve/firewall/<vmid>.fw` for rule counts and policy_in
-
-**Response:**
-
 | Field | Type | Description |
-|-------|------|-------------|
-| `datacenter_enabled` | boolean | DC-level firewall enabled |
-| `host_enabled` | boolean | Host-level firewall enabled |
-| `backend` | string | `iptables` or `nftables` |
-| `guests` | array | Guest firewall info (see below) |
-
-**Guest object:**
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `vmid` | integer | VM/CT ID |
-| `name` | string | Guest hostname |
-| `type` | string | `qemu` or `lxc` |
-| `firewall_enabled` | boolean | Firewall enabled on any NIC |
-| `rule_count` | integer | Rules in `<vmid>.fw` |
-| `policy_in` | string | Inbound policy: `ACCEPT`, `DROP`, `REJECT` |
-
-**Example:**
-```json
-{
-    "datacenter_enabled": true,
-    "host_enabled": true,
-    "backend": "nftables",
-    "guests": [
-        {
-            "vmid": 100,
-            "name": "webproxy",
-            "type": "qemu",
-            "firewall_enabled": true,
-            "rule_count": 3,
-            "policy_in": "DROP"
-        },
-        {
-            "vmid": 101,
-            "name": "pihole",
-            "type": "lxc",
-            "firewall_enabled": true,
-            "rule_count": 2,
-            "policy_in": "ACCEPT"
-        }
-    ]
-}
-```
-
----
+|---|---|---|
+| `datacenter_enabled` | boolean | `enable: 1` in cluster.fw |
+| `host_enabled` | boolean | host firewall of this node (on unless `enable: 0` in host.fw) |
+| `backend` | string | `iptables` or `nftables` (`nftables: 1` in host.fw) |
+| `policy_in` | string | cluster input policy (default `DROP`) |
+| `management_net` | string | value of the `local_network` alias, empty = auto-detected |
+| `presets` | array | `{ id, name, ports, need_source, cluster_only }` |
+| `applied` | object | `{ cluster: { <preset>: <count> }, host: { ... } }` |
+| `guests` | array | `{ vmid, name, type, firewall_enabled, rule_count, policy_in }` |
 
 ### `POST /nodes/{node}/homelab-tools/firewall-preset`
 
-Apply a firewall rule preset. Appends tagged rules to `/etc/pve/firewall/cluster.fw`.
+**Permissions:** `Sys.Modify` on `/` (protected)
 
-**Permissions:** `Sys.Modify` on `/`
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `preset` | enum | yes | `webserver`, `ssh`, `mail`, `dns`, `database`, `monitoring`, `pveaccess`, `cluster`, `pbs`, `ping`, `wireguard`, `lockdown` |
+| `scope` | enum | no | `cluster` (default, cluster.fw) or `host` (host.fw of `{node}`); `lockdown` is always cluster |
+| `source` | string | for `cluster`, `lockdown` | IP, CIDR or `+ipset` the rules are limited to |
 
-**Parameters:**
+Rules are inserted at the top of `[RULES]` under the cluster/host firewall lock, tagged
+`# <label> (homelab-preset:<id>)`; identical lines are skipped. `lockdown` writes
+`local_network <source> # management network (homelab-preset:lockdown)` into `[ALIASES]` and sets
+`policy_in: DROP` (previous value saved in `/etc/pve/homelab-tools/firewall-state.json`). It refuses to overwrite a
+`local_network` alias not created by the plugin.
 
-| Parameter | Type | Required | Values |
-|-----------|------|----------|--------|
-| `preset` | enum | yes | `webserver`, `ssh`, `mail`, `dns`, `database`, `monitoring`, `pveaccess`, `lockdown` |
+**Response:** `{ success, message, rules_added }`
 
-**Preset details:**
+### `DELETE /nodes/{node}/homelab-tools/firewall-preset`
 
-| Preset | Rules Added |
-|--------|-------------|
-| `webserver` | IN ACCEPT tcp 80, 443 |
-| `ssh` | IN ACCEPT tcp 22 |
-| `mail` | IN ACCEPT tcp 25, 587, 993, 995 |
-| `dns` | IN ACCEPT tcp 53, udp 53 |
-| `database` | IN ACCEPT tcp 3306, 5432 |
-| `monitoring` | IN ACCEPT tcp 3000, 9090, 9100 |
-| `pveaccess` | IN ACCEPT tcp 8006, 22, 3128 |
-| `lockdown` | IN ACCEPT tcp 8006 |
+Removes every line tagged with the preset (rules, header comments, the lockdown alias) from cluster.fw or host.fw;
+for `lockdown` the saved `policy_in` is restored. Parameters `preset`, `scope`.
 
-**Behavior:**
-- Rules appended to `[RULES]` section with comment tag `(homelab-preset:<id>)`
-- Duplicate detection: if tag already exists, no rules added
-- Creates `cluster.fw` and `[RULES]` section if missing
-- Does NOT enable firewall or change policies
+**Response:** `{ success, removed, message }`
 
-**Response:**
-```json
-{
-    "success": true,
-    "message": "Preset 'Web Server' applied: 2 rule(s) added.",
-    "rules_added": 2
-}
-```
+---
+
+## Host Backup (PBS)
+
+Per node. All endpoints use `proxyto => 'node'`; the status/snapshot calls are `protected` because they read
+`/etc/pve/priv`.
+
+| File | Content |
+|---|---|
+| `/etc/pve/homelab-tools/host-backup/<node>.json` | settings (no secrets) |
+| `/etc/pve/priv/homelab-tools/host-backup-<node>.json` | `{ secret }` password or API token secret (0600) |
+| `/etc/pve/priv/homelab-tools/host-backup-<node>.key` | encryption key (optional) |
+| `/etc/systemd/system/pve-homelab-host-backup.{service,timer}` | schedule (node-local) |
+| `/var/lib/pve-homelab-tools/host-backup-last.json` | result of the last run |
+
+### `GET host-backup-status` — `Sys.Audit` on `/nodes/{node}`
+
+`{ configured, client_installed, client_version, config, repository, backup_id, secret_set, key_present, archives[],
+suggested_paths[], default_excludes[], timer_active, next_run, last_trigger, last }` (times as epoch seconds).
+
+### `POST host-backup-config` — `Sys.Modify`
+
+Full replace of the settings; optional values that are omitted are cleared, `secret` is kept if omitted.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `server` | string | yes | PBS host name / IP |
+| `port` | integer | no | default 8007 |
+| `datastore` | string | yes | |
+| `namespace` | string | no | |
+| `username` | string | yes | `user@realm` or API token `user@realm!token` |
+| `secret` | string | first save | password / token secret |
+| `fingerprint` | string | no | SHA-256 `AA:BB:…` (self-signed PBS) |
+| `backup-id` | string | no | default: node name |
+| `paths` | string | yes | absolute paths, comma/newline separated (max 50, no spaces) |
+| `excludes` | string | no | pxar exclude patterns |
+| `encrypt` | boolean | no | client-side encryption, key is created on first save |
+| `schedule_enabled`, `schedule` | boolean, string | no | systemd calendar event, validated with `systemd-analyze calendar` |
+| `keep-last/daily/weekly/monthly/yearly` | integer | no | prune after each backup |
+
+### `POST host-backup-test` — `Sys.Audit`
+
+Runs `proxmox-backup-client status`. **Response:** `{ success, message, total, used, avail }`
+
+### `GET host-backup-fingerprint` — `Sys.Modify`
+
+Parameters `server`, `port`. Reads the certificate fingerprint without verifying it: `{ fingerprint }`.
+
+### `POST host-backup-run` — `Sys.Modify`
+
+Worker task `homelabhostbackup` (UPID). `proxmox-backup-client backup <name>.pxar:<path> … --backup-type host
+--backup-id <id> [--ns] [--keyfile|--crypt-mode none] [--exclude …]`, then `prune` if retention is set.
+Missing paths are skipped with a warning. Also called by the timer via `pvesh`.
+
+### `GET host-backup-snapshots` — `Sys.Audit`
+
+`[{ snapshot, time, size, archives[], encrypted, protected, verified, comment }]`, newest first.
+
+### `POST host-backup-restore` — `Sys.Modify`
+
+Parameters `snapshot` (`host/<id>/<RFC3339 time>`), `archive` (`<name>.pxar`). Worker task `homelabhostrestore`,
+restores into `/root/host-backup-restore/<time>-<name>` (must not exist).
+
+### `GET host-backup-key` — `Sys.Modify`, protected
+
+`{ key, paperkey }`.
+
+---
+
+## Port Forwarding / NAT
+
+Per node (`proxyto => 'node'`, protected). Config `/etc/pve/homelab-tools/nat/<node>.json`; rules in nftables table
+`ip pve_homelab_nat` (`/etc/pve-homelab-tools/nat.nft`, loaded by `pve-homelab-nat.service`). Every change is
+checked with `nft -c` and only saved if it applies.
+
+### `GET nat-status` — `Sys.Audit`
+
+`{ forwards[], masquerade[], applied, nft_installed, ip_forward, interfaces[{ name, ips[], default_route }], presets[] }`
+
+### `POST nat-forward` — `Sys.Modify`
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `iface` | string | yes | incoming interface |
+| `to_ip` | string | yes | target IPv4 |
+| `preset` | enum | no | `web`, `ssh`, `wireguard`, `plex`, `minecraft` (replaces proto/dport/to_port) |
+| `proto` | enum | no | `tcp` (default), `udp`, `both` |
+| `dport` | string | without preset | port or range `60000-60010` |
+| `to_port` | integer | no | default: same port (not with a range) |
+| `comment` | string | no | |
+
+### `DELETE nat-forward` — parameter `id`
+
+### `POST nat-masquerade` — parameters `source` (CIDR), `oif`, `comment`
+
+### `DELETE nat-masquerade` — parameter `id`
+
+---
+
+## IP Overview
+
+### `GET ip-overview` — `Sys.Audit` on `/nodes/{node}`, protected, proxied
+
+`{ guests: [{ vmid, name, type, running, net, bridge, vlan, mac, config_ip, live_ips[], duplicate, firewall }],
+host: [{ name, ips[], default_route }] }`. Live IPs come from the QEMU guest agent (only if `agent` is enabled) and
+`lxc-info`. `duplicate` lists addresses that are used by more than one guest/host interface.
+
+## Disk Health
+
+### `GET disk-health` — `Sys.Audit` on `/nodes/{node}`, protected, proxied
+
+`{ disks: [{ dev, model, serial, size, type, health, temperature, power_on_hours, wearout, warnings[] }],
+pools: [{ name, health, size, alloc, free, frag, cap, scan, errors }], smartctl }`.
+`health` is `PASSED`, `FAILED`, `STANDBY` (not woken up) or `UNKNOWN`.
+
+## Certificates
+
+### `GET certificates` — `Sys.Audit` on `/`, protected
+
+`{ certificates: [{ source, name, domains, issuer, subject, notafter, days_left, file }], note }` — PVE certificates
+of all nodes, the cluster CA and NPMplus certificates (only on the node that runs the NPMplus CT, otherwise `note`).
 
 ---
 
