@@ -1,0 +1,279 @@
+/*
+ * Hotte Lab Tools for Proxmox VE - Port Forwarding / NAT
+ *
+ * Port forwards (DNAT) from a public interface to guests on a private bridge,
+ * and masquerading (outgoing NAT) of private networks. Typical for a root
+ * server with one public IP. Presets: Web, SSH 2222, WireGuard, Plex, Minecraft.
+ *
+ * Integrates into: Node -> "Port Forwarding" tab
+ * API endpoints:
+ *   GET           /nodes/{node}/homelab-tools/nat-status
+ *   POST, DELETE  /nodes/{node}/homelab-tools/nat-forward
+ *   POST, DELETE  /nodes/{node}/homelab-tools/nat-masquerade
+ */
+
+Ext.define('PVE.homelab.PortForwardingPanel', {
+    extend: 'Ext.panel.Panel',
+    alias: 'widget.pveHomelabPortForwarding',
+
+    title: gettext('Port Forwarding / NAT'),
+    layout: { type: 'vbox', align: 'stretch' },
+
+    controller: {
+        xclass: 'Ext.app.ViewController',
+
+        init: function(view) {
+            this.load();
+        },
+
+        api: function(path) {
+            return PVE.homelab.api(this.getView(), path);
+        },
+
+        setStatus: function(html) {
+            this.getView().down('#statusBar')?.setHtml(html);
+        },
+
+        load: function() {
+            var me = this;
+            var view = me.getView();
+            Proxmox.Utils.API2Request({
+                url: me.api('nat-status'),
+                method: 'GET',
+                success: function(response) {
+                    var d = response.result.data;
+                    me.status = d;
+                    view.down('#fwdGrid').getStore().loadData(d.forwards || []);
+                    view.down('#masqGrid').getStore().loadData(d.masquerade || []);
+                    me.renderStatus(d);
+                },
+                failure: function(response) {
+                    view.down('#statusContent').setHtml(PVE.homelab.hint(response.htmlStatus, 'error'));
+                },
+            });
+        },
+
+        renderStatus: function(d) {
+            var html = ['<div style="display: flex; gap: 12px; flex-wrap: wrap;">'];
+            var active = (d.forwards || []).length || (d.masquerade || []).length;
+            html.push(PVE.homelab.card(gettext('NAT rules'),
+                active ? (d.applied ? gettext('active') : gettext('not loaded!')) : gettext('none'),
+                'fa-random', active ? (d.applied ? '#27ae60' : '#e74c3c') : '#999'));
+            html.push(PVE.homelab.card('IP forwarding', d.ip_forward ? gettext('on') : gettext('off'),
+                'fa-exchange', d.ip_forward ? '#27ae60' : '#e67e22'));
+            (d.interfaces || []).forEach(function(i) {
+                html.push(PVE.homelab.card(i.name + (i.default_route ? ' (' + gettext('default route') + ')' : ''),
+                    (i.ips || []).join(', '), 'fa-sitemap', '#3498db'));
+            });
+            html.push('</div>');
+            if (!d.nft_installed) {
+                html.push(PVE.homelab.hint(gettext('nftables is not installed: apt install nftables'), 'error'));
+            } else if (active && !d.applied) {
+                html.push(PVE.homelab.hint(gettext('Rules are configured but not loaded. Check: systemctl status pve-homelab-nat'), 'error'));
+            }
+            html.push(PVE.homelab.hint(gettext('Forwarded ports bypass the host firewall (they are routed to the guest). Protect the guest itself, e.g. with the guest firewall.'), 'info'));
+            this.getView().down('#statusContent').setHtml(html.join(''));
+        },
+
+        ifaceItems: function() {
+            var list = ((this.status || {}).interfaces || []).map(function(i) { return [i.name, i.name + ' (' + (i.ips || []).join(', ') + ')']; });
+            var def = ((this.status || {}).interfaces || []).find(function(i) { return i.default_route; });
+            return { items: list.length ? list : [['vmbr0', 'vmbr0']], def: def ? def.name : (list.length ? list[0][0] : 'vmbr0') };
+        },
+
+        onAddForward: function() {
+            var me = this;
+            var ifs = me.ifaceItems();
+            var presets = ((me.status || {}).presets || []).map(function(p) { return [p.id, p.name]; });
+            PVE.homelab.formWindow(gettext('Add port forward'), 520, [
+                {
+                    xtype: 'proxmoxKVComboBox', name: 'preset', fieldLabel: gettext('Preset'), value: '__none__',
+                    comboItems: [['__none__', gettext('none (enter ports)')]].concat(presets),
+                    listeners: {
+                        change: function(f, v) {
+                            var form = f.up('form');
+                            ['proto', 'dport', 'to_port'].forEach(function(n) {
+                                var fld = form.down('[name=' + n + ']');
+                                fld.setDisabled(v !== '__none__');
+                            });
+                        },
+                    },
+                },
+                { xtype: 'proxmoxKVComboBox', name: 'iface', fieldLabel: gettext('Incoming interface'), comboItems: ifs.items, value: ifs.def, editable: true, allowBlank: false },
+                { xtype: 'proxmoxKVComboBox', name: 'proto', fieldLabel: gettext('Protocol'), value: 'tcp', comboItems: [['tcp', 'TCP'], ['udp', 'UDP'], ['both', 'TCP + UDP']] },
+                { xtype: 'textfield', name: 'dport', fieldLabel: gettext('Public port'), allowBlank: false, emptyText: '8080 or 60000-60010', regex: /^\d{1,5}([-:]\d{1,5})?$/ },
+                { xtype: 'textfield', name: 'to_ip', fieldLabel: gettext('Guest IP'), allowBlank: false, emptyText: '10.10.10.2', vtype: 'IPAddress' },
+                { xtype: 'proxmoxintegerfield', name: 'to_port', fieldLabel: gettext('Guest port'), minValue: 1, maxValue: 65535, emptyText: gettext('same as public port') },
+                { xtype: 'textfield', name: 'comment', fieldLabel: gettext('Comment'), maxLength: 64, regex: /^[A-Za-z0-9 _.,:()/+-]*$/ },
+            ], gettext('Add'), function(values, win) {
+                if (values.preset === '__none__') {
+                    delete values.preset;
+                } else {
+                    delete values.proto;
+                    delete values.dport;
+                    delete values.to_port;
+                }
+                PVE.homelab.request({
+                    url: me.api('nat-forward'),
+                    params: values,
+                    win: win,
+                    success: function(data) {
+                        me.setStatus(PVE.homelab.resultHtml(true, data.message));
+                        me.load();
+                    },
+                });
+            });
+        },
+
+        onDeleteForward: function() {
+            var me = this;
+            var rec = me.getView().down('#fwdGrid').getSelection()[0];
+            if (!rec) { return; }
+            Ext.Msg.confirm(gettext('Delete port forward'),
+                Ext.String.format(gettext('Delete forward {0}/{1} -> {2}?'), Ext.htmlEncode(rec.data.dport), rec.data.proto, Ext.htmlEncode(rec.data.to_ip)),
+                function(btn) {
+                    if (btn !== 'yes') { return; }
+                    PVE.homelab.request({
+                        url: me.api('nat-forward'),
+                        method: 'DELETE',
+                        params: { id: rec.data.id },
+                        success: function(data) {
+                            me.setStatus(PVE.homelab.resultHtml(true, data.message));
+                            me.load();
+                        },
+                    });
+                });
+        },
+
+        onAddMasq: function() {
+            var me = this;
+            var ifs = me.ifaceItems();
+            PVE.homelab.formWindow(gettext('Add masquerading'), 520, [
+                {
+                    xtype: 'component',
+                    html: '<div style="color: #666; margin-bottom: 10px;">' +
+                        gettext('Guests in the private network reach the internet through the outgoing interface (source NAT). The private bridge (e.g. vmbr1 with 10.10.10.1/24) must already exist under System → Network.') +
+                        '</div>',
+                },
+                { xtype: 'textfield', name: 'source', fieldLabel: gettext('Private network'), allowBlank: false, emptyText: '10.10.10.0/24', vtype: 'IPCIDRAddress' },
+                { xtype: 'proxmoxKVComboBox', name: 'oif', fieldLabel: gettext('Outgoing interface'), comboItems: ifs.items, value: ifs.def, editable: true, allowBlank: false },
+                { xtype: 'textfield', name: 'comment', fieldLabel: gettext('Comment'), maxLength: 64, regex: /^[A-Za-z0-9 _.,:()/+-]*$/ },
+            ], gettext('Add'), function(values, win) {
+                PVE.homelab.request({
+                    url: me.api('nat-masquerade'),
+                    params: values,
+                    win: win,
+                    success: function(data) {
+                        me.setStatus(PVE.homelab.resultHtml(true, data.message));
+                        me.load();
+                    },
+                });
+            });
+        },
+
+        onDeleteMasq: function() {
+            var me = this;
+            var rec = me.getView().down('#masqGrid').getSelection()[0];
+            if (!rec) { return; }
+            Ext.Msg.confirm(gettext('Delete masquerading'),
+                Ext.String.format(gettext('Stop masquerading {0} via {1}? Guests in that network lose internet access.'), Ext.htmlEncode(rec.data.source), Ext.htmlEncode(rec.data.oif)),
+                function(btn) {
+                    if (btn !== 'yes') { return; }
+                    PVE.homelab.request({
+                        url: me.api('nat-masquerade'),
+                        method: 'DELETE',
+                        params: { id: rec.data.id },
+                        success: function(data) {
+                            me.setStatus(PVE.homelab.resultHtml(true, data.message));
+                            me.load();
+                        },
+                    });
+                });
+        },
+
+        onRefresh: function() {
+            this.setStatus('');
+            this.load();
+        },
+    },
+
+    tbar: [
+        { text: gettext('Refresh'), iconCls: 'fa fa-refresh', handler: 'onRefresh' },
+        '->',
+        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #666;' },
+    ],
+
+    items: [
+        {
+            xtype: 'component',
+            itemId: 'statusContent',
+            padding: '10 15',
+            html: '<i class="fa fa-spinner fa-spin"></i> ' + gettext('Loading...'),
+        },
+        {
+            xtype: 'grid',
+            itemId: 'fwdGrid',
+            title: gettext('Port forwards'),
+            flex: 2,
+            minHeight: 150,
+            emptyText: gettext('No port forwards.'),
+            viewConfig: { deferEmptyText: false },
+            store: { fields: ['id', 'iface', 'proto', 'dport', 'to_ip', 'to_port', 'comment', 'enabled'], data: [] },
+            tbar: [
+                { text: gettext('Add'), iconCls: 'fa fa-plus', handler: 'onAddForward' },
+                { text: gettext('Delete'), iconCls: 'fa fa-trash-o', itemId: 'fwdDel', disabled: true, handler: 'onDeleteForward' },
+            ],
+            listeners: {
+                selectionchange: function(sm, sel) { this.down('#fwdDel').setDisabled(!sel.length); },
+            },
+            columns: [
+                { text: gettext('Interface'), dataIndex: 'iface', width: 110, renderer: Ext.htmlEncode },
+                { text: gettext('Protocol'), dataIndex: 'proto', width: 90, renderer: function(v) { return v === 'both' ? 'TCP+UDP' : Ext.htmlEncode(String(v).toUpperCase()); } },
+                { text: gettext('Public port'), dataIndex: 'dport', width: 120, renderer: Ext.htmlEncode },
+                {
+                    text: gettext('Target'), dataIndex: 'to_ip', flex: 1,
+                    renderer: function(v, m, r) { return Ext.htmlEncode(v + ':' + (r.data.to_port || r.data.dport)); },
+                },
+                { text: gettext('Comment'), dataIndex: 'comment', flex: 1, renderer: Ext.htmlEncode },
+            ],
+        },
+        {
+            xtype: 'grid',
+            itemId: 'masqGrid',
+            title: gettext('Masquerading (outgoing NAT)'),
+            flex: 1,
+            minHeight: 120,
+            emptyText: gettext('No masquerading.'),
+            viewConfig: { deferEmptyText: false },
+            store: { fields: ['id', 'source', 'oif', 'comment'], data: [] },
+            tbar: [
+                { text: gettext('Add'), iconCls: 'fa fa-plus', handler: 'onAddMasq' },
+                { text: gettext('Delete'), iconCls: 'fa fa-trash-o', itemId: 'masqDel', disabled: true, handler: 'onDeleteMasq' },
+            ],
+            listeners: {
+                selectionchange: function(sm, sel) { this.down('#masqDel').setDisabled(!sel.length); },
+            },
+            columns: [
+                { text: gettext('Private network'), dataIndex: 'source', flex: 1, renderer: Ext.htmlEncode },
+                { text: gettext('Outgoing interface'), dataIndex: 'oif', width: 160, renderer: Ext.htmlEncode },
+                { text: gettext('Comment'), dataIndex: 'comment', flex: 1, renderer: Ext.htmlEncode },
+            ],
+        },
+    ],
+});
+
+Ext.define('PVE.homelab.PortForwardingTab', {
+    override: 'PVE.node.Config',
+
+    initComponent: function() {
+        var me = this;
+        me.callParent();
+
+        PVE.homelab.addNodeTab(me, {
+            xtype: 'pveHomelabPortForwarding',
+            title: gettext('Port Forwarding'),
+            iconCls: 'fa fa-random',
+            itemId: 'homelab-nat',
+        });
+    },
+});

@@ -7,6 +7,44 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [0.8.0] - 2026-11-29
+
+Not yet tested on a real host (see `docs/TESTING.md`, items 7a/7b and 15-26).
+
+### Added
+- **Host Backup** tab: backs up host paths with `proxmox-backup-client` (backup type `host`) to a Proxmox Backup
+  Server. Suggested paths (`/etc` incl. `/etc/network/interfaces`, `/etc/pve`, `/root`, `/var/spool/cron`,
+  `/usr/local`, ...) plus free paths and exclude patterns; each path is its own `.pxar` archive. Schedule via a
+  systemd timer managed by the plugin (runs as PVE task through `pvesh`), optional retention (prune), optional
+  client-side encryption with key export (incl. paper key), connection test, fingerprint helper, snapshot list and
+  restore of single archives into `/root/host-backup-restore/`. Password/token secret stored root-only.
+- **Port Forwarding** tab: DNAT port forwards (TCP/UDP/both, port ranges) and masquerading in an own nftables table
+  `ip pve_homelab_nat`, checked with `nft -c` before loading, persistent via `pve-homelab-nat.service`. Presets:
+  Web, SSH 2222→22, WireGuard, Plex, Minecraft.
+- **IP Overview** tab: configured and live IPs (guest agent / lxc-info) of all guests, bridge/VLAN/MAC, host
+  addresses, duplicate detection.
+- **Disk Health** tab: SMART summary (health, temperature, power-on hours, wearout, sector/media errors) without
+  waking sleeping disks, ZFS pool health and last scrub.
+- **Certificates** tab: expiry of the PVE certificates of all cluster nodes, the cluster CA and NPMplus certificates.
+- **Simple Firewall:** presets for all nodes (`cluster.fw`) or only the selected node (`host.fw`), optional source
+  (IP/CIDR/+ipset), new presets *Cluster network*, *Backup Server*, *Ping*, *WireGuard*, list of applied presets
+  and **removal** of a preset (`DELETE firewall-preset`).
+- Tabs are only shown to users with the needed privilege (GuiCap, `Sys.Audit` / `Datastore.Audit`).
+- Task descriptions for the plugin's worker tasks in the PVE task list.
+
+### Fixed
+- **Firewall "Lockdown" did nothing** (only added ACCEPT 8006). It now sets the alias `local_network` to the given
+  management network (PVE allows 8006/22/3128/VNC/migration only from there) and the input policy to DROP; removal
+  restores the previous policy. A user-defined `local_network` is never overwritten.
+- Host firewall was shown as disabled when `host.fw` existed without an `enable` line (PVE default is enabled).
+- `proxy-status`, `proxy-routes`, `proxy-access-lists` were not `protected`: pveproxy runs them as www-data, where
+  `pct` and `/etc/pve/priv` are not usable.
+- **Reverse Proxy in a cluster:** all proxy endpoints are forwarded to the node that runs the NPMplus CT
+  (`proxyto_callback`), so the tab works on every node; status shows that node. `proxy-config` accepts a CT on
+  any node.
+- Installer: uninstall disables the host backup timer (calls the plugin API), install re-enables it; warns that
+  port forwards stay active.
+
 ## [0.7.0] - 2026-11-27
 
 ### Changed

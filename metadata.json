@@ -2,7 +2,7 @@
     "name": "hotte-pve-tools",
     "display_name": "Hotte Lab Tools for Proxmox VE",
     "internal_id": "pve-homelab-tools",
-    "version": "0.7.0",
+    "version": "0.8.0",
     "description": "HomeLab convenience tools for Proxmox VE single-node and small cluster setups",
     "author": "HomeLab Community",
     "license": "AGPL-3.0-or-later",
@@ -29,13 +29,43 @@
         {
             "id": "simple-firewall",
             "name": "Simple Firewall",
-            "description": "Simplified firewall rule management with presets",
+            "description": "Firewall presets for cluster or host, lockdown, preset removal",
             "enabled": true
         },
         {
             "id": "reverse-proxy",
             "name": "Reverse Proxy Manager",
-            "description": "Manage NPMplus (Hotte) proxy hosts; creates the NPMplus LXC",
+            "description": "Manage NPMplus (Hotte) proxy hosts; creates the NPMplus LXC; works from every cluster node",
+            "enabled": true
+        },
+        {
+            "id": "host-backup",
+            "name": "Host Backup",
+            "description": "Back up host paths (/etc, /etc/pve, /root, ...) to a Proxmox Backup Server on a schedule",
+            "enabled": true
+        },
+        {
+            "id": "port-forwarding",
+            "name": "Port Forwarding / NAT",
+            "description": "Port forwards and masquerading for guests on a private bridge (nftables) with presets",
+            "enabled": true
+        },
+        {
+            "id": "ip-overview",
+            "name": "IP Overview",
+            "description": "IP addresses of all guests and the host, duplicate detection",
+            "enabled": true
+        },
+        {
+            "id": "disk-health",
+            "name": "Disk Health",
+            "description": "SMART summary of all disks and ZFS pool health",
+            "enabled": true
+        },
+        {
+            "id": "certificates",
+            "name": "Certificates",
+            "description": "Expiry overview of PVE and NPMplus certificates",
             "enabled": true
         }
     ]

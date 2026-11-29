@@ -253,6 +253,7 @@ Ext.define('PVE.homelab.StorageReconnectTab', {
             xtype: 'pveHomelabStorageReconnect',
             title: gettext('Network Storage'),
             iconCls: 'fa fa-plug',
+            requiredCaps: ['storage', 'Datastore.Audit'],
             itemId: 'homelab-storage',
         });
     },

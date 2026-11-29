@@ -11,6 +11,7 @@ use PVE::RPCEnvironment;
 use PVE::INotify;
 use PVE::Cluster;
 use PVE::ProcFSTools;
+use PVE::Certificate;
 use POSIX qw(strftime);
 use JSON;
 
@@ -56,6 +57,20 @@ __PACKAGE__->register_method({
             { subdir => 'proxy-access-lists' },
             { subdir => 'proxy-route' },
             { subdir => 'proxy-create-lxc' },
+            { subdir => 'host-backup-status' },
+            { subdir => 'host-backup-config' },
+            { subdir => 'host-backup-test' },
+            { subdir => 'host-backup-fingerprint' },
+            { subdir => 'host-backup-run' },
+            { subdir => 'host-backup-snapshots' },
+            { subdir => 'host-backup-restore' },
+            { subdir => 'host-backup-key' },
+            { subdir => 'nat-status' },
+            { subdir => 'nat-forward' },
+            { subdir => 'nat-masquerade' },
+            { subdir => 'ip-overview' },
+            { subdir => 'disk-health' },
+            { subdir => 'certificates' },
         ];
     },
 });
@@ -703,279 +718,6 @@ __PACKAGE__->register_method({
 });
 
 # ################################################################
-# MODULE: Simple Firewall
-# ################################################################
-
-# ============================================================
-# GET /api2/json/nodes/{node}/homelab-tools/firewall-overview
-# ============================================================
-__PACKAGE__->register_method({
-    name      => 'firewall_overview',
-    path      => 'firewall-overview',
-    method    => 'GET',
-    description => 'Get firewall status overview: DC/host status, backend, guest firewall states.',
-    permissions => {
-        check => ['perm', '/', ['Sys.Audit']],
-    },
-    parameters => {
-        additionalProperties => 0,
-        properties => {
-            node => get_standard_option('pve-node'),
-        },
-    },
-    returns => {
-        type       => 'object',
-        properties => {
-            datacenter_enabled => { type => 'boolean' },
-            host_enabled       => { type => 'boolean' },
-            backend            => { type => 'string' },
-            guests             => {
-                type  => 'array',
-                items => {
-                    type       => 'object',
-                    properties => {
-                        vmid             => { type => 'integer' },
-                        name             => { type => 'string' },
-                        type             => { type => 'string' },
-                        firewall_enabled => { type => 'boolean' },
-                        rule_count       => { type => 'integer' },
-                        policy_in        => { type => 'string' },
-                    },
-                },
-            },
-        },
-    },
-    code => sub {
-        my ($param) = @_;
-
-        my $node = $param->{node};
-
-        # --- Datacenter firewall status ---
-        my $dc_enabled = 0;
-        my $cluster_fw = '/etc/pve/firewall/cluster.fw';
-        if (-f $cluster_fw) {
-            my $content = '';
-            eval { $content = file_get_contents($cluster_fw); };
-            if ($content =~ /^\s*enable:\s*1\s*$/m) {
-                $dc_enabled = 1;
-            }
-        }
-
-        # --- Host firewall status ---
-        my $host_enabled = 0;
-        my $host_fw = "/etc/pve/nodes/$node/host.fw";
-        if (-f $host_fw) {
-            my $content = '';
-            eval { $content = file_get_contents($host_fw); };
-            # Host firewall is enabled if not explicitly disabled
-            # (inherits from DC if no local override)
-            if ($content =~ /^\s*enable:\s*1\s*$/m) {
-                $host_enabled = 1;
-            }
-        }
-        # If host.fw doesn't exist but DC is enabled, host inherits
-        $host_enabled = $dc_enabled if !-f $host_fw;
-
-        # --- Backend detection ---
-        my $backend = 'iptables';
-        my $node_options = "/etc/pve/nodes/$node/host.fw";
-        if (-f $node_options) {
-            my $content = '';
-            eval { $content = file_get_contents($node_options); };
-            if ($content =~ /^\s*nftables:\s*1\s*$/m) {
-                $backend = 'nftables';
-            }
-        }
-        # Note: proxmox-firewall.service runs on every PVE 8.2+/9 host but only
-        # applies rules when 'nftables: 1' is set in host.fw, so the option decides.
-
-        # --- Guest firewall overview ---
-        my @guests;
-
-        # Scan QEMU VMs
-        my $qemu_dir = '/etc/pve/qemu-server';
-        if (-d $qemu_dir && opendir(my $dh, $qemu_dir)) {
-            while (my $f = readdir($dh)) {
-                next unless $f =~ /^(\d+)\.conf$/;
-                my $vmid = int($1);
-                my $info = _get_guest_firewall_info($vmid, 'qemu');
-                push @guests, $info if $info;
-            }
-            closedir($dh);
-        }
-
-        # Scan LXC CTs
-        my $lxc_dir = '/etc/pve/lxc';
-        if (-d $lxc_dir && opendir(my $dh, $lxc_dir)) {
-            while (my $f = readdir($dh)) {
-                next unless $f =~ /^(\d+)\.conf$/;
-                my $vmid = int($1);
-                my $info = _get_guest_firewall_info($vmid, 'lxc');
-                push @guests, $info if $info;
-            }
-            closedir($dh);
-        }
-
-        @guests = sort { $a->{vmid} <=> $b->{vmid} } @guests;
-
-        return {
-            datacenter_enabled => $dc_enabled ? 1 : 0,
-            host_enabled       => $host_enabled ? 1 : 0,
-            backend            => $backend,
-            guests             => \@guests,
-        };
-    },
-});
-
-# ============================================================
-# POST /api2/json/nodes/{node}/homelab-tools/firewall-preset
-# Apply a firewall rule preset
-# ============================================================
-__PACKAGE__->register_method({
-    name      => 'firewall_preset',
-    path      => 'firewall-preset',
-    method    => 'POST',
-    description => 'Apply a firewall preset (adds rules to cluster.fw).',
-    protected  => 1,
-    permissions => {
-        check => ['perm', '/', ['Sys.Modify']],
-    },
-    parameters => {
-        additionalProperties => 0,
-        properties => {
-            node => get_standard_option('pve-node'),
-            preset => {
-                type        => 'string',
-                description => 'Preset to apply.',
-                enum        => [
-                    'webserver', 'ssh', 'mail', 'dns',
-                    'database', 'monitoring', 'pveaccess', 'lockdown',
-                ],
-            },
-        },
-    },
-    returns => {
-        type       => 'object',
-        properties => {
-            success    => { type => 'boolean' },
-            message    => { type => 'string' },
-            rules_added => { type => 'integer', optional => 1 },
-        },
-    },
-    code => sub {
-        my ($param) = @_;
-
-        my $preset = $param->{preset};
-
-        # Define presets: each is an array of rule lines for cluster.fw [RULES] section
-        my $presets = {
-            webserver => {
-                name  => 'Web Server',
-                rules => [
-                    'IN ACCEPT -p tcp -dport 80 -log nolog # HTTP (homelab-preset:webserver)',
-                    'IN ACCEPT -p tcp -dport 443 -log nolog # HTTPS (homelab-preset:webserver)',
-                ],
-            },
-            ssh => {
-                name  => 'SSH',
-                rules => [
-                    'IN ACCEPT -p tcp -dport 22 -log nolog # SSH (homelab-preset:ssh)',
-                ],
-            },
-            mail => {
-                name  => 'Mail Server',
-                rules => [
-                    'IN ACCEPT -p tcp -dport 25 -log nolog # SMTP (homelab-preset:mail)',
-                    'IN ACCEPT -p tcp -dport 587 -log nolog # SMTP Submission (homelab-preset:mail)',
-                    'IN ACCEPT -p tcp -dport 993 -log nolog # IMAPS (homelab-preset:mail)',
-                    'IN ACCEPT -p tcp -dport 995 -log nolog # POP3S (homelab-preset:mail)',
-                ],
-            },
-            dns => {
-                name  => 'DNS',
-                rules => [
-                    'IN ACCEPT -p tcp -dport 53 -log nolog # DNS TCP (homelab-preset:dns)',
-                    'IN ACCEPT -p udp -dport 53 -log nolog # DNS UDP (homelab-preset:dns)',
-                ],
-            },
-            database => {
-                name  => 'Database',
-                rules => [
-                    'IN ACCEPT -p tcp -dport 3306 -log nolog # MySQL (homelab-preset:database)',
-                    'IN ACCEPT -p tcp -dport 5432 -log nolog # PostgreSQL (homelab-preset:database)',
-                ],
-            },
-            monitoring => {
-                name  => 'Monitoring',
-                rules => [
-                    'IN ACCEPT -p tcp -dport 3000 -log nolog # Grafana (homelab-preset:monitoring)',
-                    'IN ACCEPT -p tcp -dport 9090 -log nolog # Prometheus (homelab-preset:monitoring)',
-                    'IN ACCEPT -p tcp -dport 9100 -log nolog # Node Exporter (homelab-preset:monitoring)',
-                ],
-            },
-            pveaccess => {
-                name  => 'PVE Access',
-                rules => [
-                    'IN ACCEPT -p tcp -dport 8006 -log nolog # PVE Web GUI (homelab-preset:pveaccess)',
-                    'IN ACCEPT -p tcp -dport 22 -log nolog # SSH (homelab-preset:pveaccess)',
-                    'IN ACCEPT -p tcp -dport 3128 -log nolog # SPICE Proxy (homelab-preset:pveaccess)',
-                ],
-            },
-            lockdown => {
-                name  => 'Lockdown',
-                rules => [
-                    'IN ACCEPT -p tcp -dport 8006 -log nolog # PVE GUI only (homelab-preset:lockdown)',
-                ],
-            },
-        };
-
-        my $p = $presets->{$preset};
-        die "Unknown preset '$preset'.\n" unless $p;
-
-        my $cluster_fw = '/etc/pve/firewall/cluster.fw';
-
-        # Read-modify-write under the cluster firewall lock (same lock the PVE
-        # firewall API uses), so concurrent GUI edits are not lost.
-        my $new_rules = PVE::Cluster::cfs_lock_firewall('cluster', 10, sub {
-            my $content = -f $cluster_fw ? file_get_contents($cluster_fw) : '';
-
-            # Skip rules whose exact line already exists
-            my @new = grep {
-                my $re = quotemeta($_);
-                $content !~ /^\s*$re\s*$/m;
-            } @{$p->{rules}};
-            return [] if !@new;
-
-            # Ensure [RULES] section exists
-            $content .= "\n[RULES]\n" if $content !~ /^\[RULES\]/m;
-
-            # Insert at the top of [RULES] (rules are evaluated top-down)
-            my $rules_block = "# -- homelab-preset:$preset ($p->{name}) --\n" . join("\n", @new) . "\n";
-            $content =~ s/^(\[RULES\][^\n]*\n)/$1\n$rules_block/m;
-
-            mkdir('/etc/pve/firewall', 0755) if !-d '/etc/pve/firewall';
-            PVE::Tools::file_set_contents($cluster_fw, $content);
-            return \@new;
-        });
-        die $@ if $@;
-
-        if (!@$new_rules) {
-            return {
-                success     => 1,
-                message     => "Preset '$p->{name}' rules already exist. No changes made.",
-                rules_added => 0,
-            };
-        }
-
-        return {
-            success     => 1,
-            message     => "Preset '$p->{name}' applied: " . scalar(@$new_rules) . " rule(s) added.",
-            rules_added => scalar(@$new_rules),
-        };
-    },
-});
-
-# ################################################################
 # MODULE: Reverse Proxy Manager (NPMplus · Hotte in an LXC)
 # ################################################################
 
@@ -1148,6 +890,23 @@ sub _npm_api {
     return $data;
 }
 
+# Node that runs the NPMplus CT. pct exec only works there, so the proxy
+# endpoints are forwarded to it (plugin must be installed on that node too).
+sub _proxy_owner_node {
+    my $ctid = _proxy_get_ctid() or return undef;
+    my $vm = (PVE::Cluster::get_vmlist() // {})->{ids}->{$ctid};
+    return ($vm && $vm->{type} eq 'lxc') ? $vm->{node} : undef;
+}
+
+my $proxy_proxyto = sub {
+    my ($rpcenv, $proxyto, $param) = @_;
+    if (defined(my $ctid = $param->{ctid})) {
+        my $vm = (PVE::Cluster::get_vmlist() // {})->{ids}->{$ctid};
+        return $vm->{node} if $vm && $vm->{node};
+    }
+    return _proxy_owner_node() // 'localhost';
+};
+
 sub _proxy_parse_domains {
     my ($str) = @_;
     my @d = grep { length } split(/[\s,]+/, $str // '');
@@ -1165,6 +924,8 @@ sub _proxy_parse_domains {
 # ============================================================
 __PACKAGE__->register_method({
     name      => 'proxy_status',
+    proxyto_callback => $proxy_proxyto,
+    protected => 1, # pct status/exec + /etc/pve/priv need root (pvedaemon)
     path      => 'proxy-status',
     method    => 'GET',
     description => 'Get NPMplus LXC status.',
@@ -1193,6 +954,7 @@ __PACKAGE__->register_method({
             credentials_set => _proxy_get_credentials() ? 1 : 0,
             ip              => '',
             installer_ref   => $NPMPLUS_INSTALLER_REF,
+            owner_node      => _proxy_owner_node() // '',
         };
         return $res if !$ctid;
 
@@ -1215,6 +977,7 @@ __PACKAGE__->register_method({
 # ============================================================
 __PACKAGE__->register_method({
     name      => 'proxy_config',
+    proxyto_callback => $proxy_proxyto,
     path      => 'proxy-config',
     method    => 'POST',
     description => 'Set the NPMplus LXC (existing container) and/or the NPMplus login used by the plugin.',
@@ -1251,7 +1014,8 @@ __PACKAGE__->register_method({
         if (defined($param->{ctid}) || defined($param->{port})) {
             my $cfg = _proxy_get_config();
             if (defined(my $ctid = $param->{ctid})) {
-                die "CT $ctid does not exist on this node.\n" if !-f "/etc/pve/lxc/$ctid.conf";
+                my $vm = (PVE::Cluster::get_vmlist() // {})->{ids}->{$ctid};
+                die "CT $ctid does not exist.\n" if !$vm || ($vm->{type} // '') ne 'lxc';
                 $cfg->{ctid} = int($ctid);
             }
             $cfg->{port} = int($param->{port}) if defined($param->{port});
@@ -1279,6 +1043,8 @@ __PACKAGE__->register_method({
 # ============================================================
 __PACKAGE__->register_method({
     name      => 'proxy_routes',
+    proxyto_callback => $proxy_proxyto,
+    protected => 1, # pct status/exec + /etc/pve/priv need root (pvedaemon)
     path      => 'proxy-routes',
     method    => 'GET',
     description => 'List NPMplus proxy hosts.',
@@ -1323,6 +1089,8 @@ __PACKAGE__->register_method({
 # ============================================================
 __PACKAGE__->register_method({
     name      => 'proxy_access_lists',
+    proxyto_callback => $proxy_proxyto,
+    protected => 1, # pct status/exec + /etc/pve/priv need root (pvedaemon)
     path      => 'proxy-access-lists',
     method    => 'GET',
     description => 'List NPMplus access lists (for the route dialog).',
@@ -1347,6 +1115,7 @@ __PACKAGE__->register_method({
 # ============================================================
 __PACKAGE__->register_method({
     name      => 'proxy_route_add',
+    proxyto_callback => $proxy_proxyto,
     path      => 'proxy-route',
     method    => 'POST',
     description => 'Create an NPMplus proxy host.',
@@ -1430,6 +1199,7 @@ __PACKAGE__->register_method({
 # ============================================================
 __PACKAGE__->register_method({
     name      => 'proxy_route_delete',
+    proxyto_callback => $proxy_proxyto,
     path      => 'proxy-route',
     method    => 'DELETE',
     description => 'Delete an NPMplus proxy host (its certificate stays in NPMplus).',
@@ -1603,6 +1373,1947 @@ __PACKAGE__->register_method({
         };
 
         return $rpcenv->fork_worker('homelabnpm', $ctid, $authuser, $worker);
+    },
+});
+
+# ################################################################
+# MODULE: Simple Firewall
+# ################################################################
+#
+# Presets are plain PVE firewall rules, tagged in the rule comment with
+# "(homelab-preset:<id>)". PVE keeps rule comments when it rewrites a .fw file
+# (it drops our "# -- homelab-preset" header lines), so the tag is what we use
+# to find, de-duplicate and remove preset rules.
+#
+# Scope 'cluster' writes /etc/pve/firewall/cluster.fw (all nodes),
+# scope 'host' writes /etc/pve/nodes/<node>/host.fw (this node only).
+#
+# 'lockdown' restricts the management access PVE allows by itself (8006, 22,
+# 3128, VNC, migration) to one network: PVE always adds the alias
+# 'local_network' to the 'management' ipset, so we set that alias (cluster.fw)
+# to the given source and make sure the input policy is DROP.
+
+my $FW_CLUSTER_FILE = '/etc/pve/firewall/cluster.fw';
+my $FW_STATE_FILE = "$PROXY_CONFIG_DIR/firewall-state.json";
+
+# rule: [direction, action, proto, dport, label] or [direction, 'macro:Name(ACTION)', undef, undef, label]
+my $FW_PRESETS = {
+    webserver  => { name => 'Web Server / Reverse Proxy', rules => [
+        ['IN', 'ACCEPT', 'tcp', '80', 'HTTP'], ['IN', 'ACCEPT', 'tcp', '443', 'HTTPS'] ] },
+    ssh        => { name => 'SSH', rules => [ ['IN', 'ACCEPT', 'tcp', '22', 'SSH'] ] },
+    mail       => { name => 'Mail Server', rules => [
+        ['IN', 'ACCEPT', 'tcp', '25', 'SMTP'], ['IN', 'ACCEPT', 'tcp', '587', 'SMTP Submission'],
+        ['IN', 'ACCEPT', 'tcp', '993', 'IMAPS'], ['IN', 'ACCEPT', 'tcp', '995', 'POP3S'] ] },
+    dns        => { name => 'DNS', rules => [
+        ['IN', 'ACCEPT', 'tcp', '53', 'DNS TCP'], ['IN', 'ACCEPT', 'udp', '53', 'DNS UDP'] ] },
+    database   => { name => 'Database', rules => [
+        ['IN', 'ACCEPT', 'tcp', '3306', 'MySQL'], ['IN', 'ACCEPT', 'tcp', '5432', 'PostgreSQL'] ] },
+    monitoring => { name => 'Monitoring', rules => [
+        ['IN', 'ACCEPT', 'tcp', '3000', 'Grafana'], ['IN', 'ACCEPT', 'tcp', '9090', 'Prometheus'],
+        ['IN', 'ACCEPT', 'tcp', '9100', 'Node Exporter'] ] },
+    pveaccess  => { name => 'PVE Access', rules => [
+        ['IN', 'ACCEPT', 'tcp', '8006', 'PVE Web GUI'], ['IN', 'ACCEPT', 'tcp', '22', 'SSH'],
+        ['IN', 'ACCEPT', 'tcp', '3128', 'SPICE Proxy'], ['IN', 'ACCEPT', 'tcp', '5900:5999', 'VNC console'] ] },
+    cluster    => { name => 'Cluster network', need_source => 1, rules => [
+        ['IN', 'ACCEPT', 'udp', '5405:5412', 'Corosync'], ['IN', 'ACCEPT', 'tcp', '22', 'SSH'],
+        ['IN', 'ACCEPT', 'tcp', '8006', 'PVE API'], ['IN', 'ACCEPT', 'tcp', '3128', 'SPICE Proxy'],
+        ['IN', 'ACCEPT', 'tcp', '60000:60050', 'Migration'] ] },
+    pbs        => { name => 'Backup Server', rules => [ ['IN', 'ACCEPT', 'tcp', '8007', 'Proxmox Backup Server'] ] },
+    ping       => { name => 'Ping', rules => [ ['IN', 'macro:Ping(ACCEPT)', undef, undef, 'Ping'] ] },
+    wireguard  => { name => 'WireGuard', rules => [ ['IN', 'ACCEPT', 'udp', '51820', 'WireGuard'] ] },
+    lockdown   => { name => 'Lockdown (management only from one network)', need_source => 1, cluster_only => 1, rules => [] },
+};
+
+my $fw_source_re = qr/^(?:\d{1,3}(?:\.\d{1,3}){3}(?:\/\d{1,2})?|[0-9a-fA-F:]+(?:\/\d{1,3})?|\+(?:dc\/|guest\/)?[A-Za-z][A-Za-z0-9_\-]{0,30})$/;
+
+sub _fw_file {
+    my ($scope, $node) = @_;
+    return $scope eq 'host' ? "/etc/pve/nodes/$node/host.fw" : $FW_CLUSTER_FILE;
+}
+
+sub _fw_lock {
+    my ($scope, $node, $code) = @_;
+    my $res = PVE::Cluster::cfs_lock_firewall($scope eq 'host' ? "host-$node" : 'cluster', 10, $code);
+    die $@ if $@;
+    return $res;
+}
+
+sub _fw_tag { return "homelab-preset:$_[0]"; }
+
+sub _fw_rule_line {
+    my ($rule, $source, $preset) = @_;
+    my ($dir, $action, $proto, $dport, $label) = @$rule;
+    my $line = $dir;
+    $line .= $action =~ /^macro:(.+)$/ ? " $1" : " $action";
+    $line .= " -source $source" if $source;
+    $line .= " -p $proto" if $proto;
+    $line .= " -dport $dport" if $dport;
+    $line .= " -log nolog";
+    $line .= " # $label (" . _fw_tag($preset) . ")";
+    return $line;
+}
+
+# Insert lines directly below a section header; create the section (in PVE's
+# section order) if it does not exist.
+sub _fw_section_add {
+    my ($content, $header, $lines) = @_;
+    my $hre = quotemeta($header);
+    my $block = join("\n", @$lines) . "\n";
+    if ($content =~ /^$hre[^\n]*\n/m) {
+        $content =~ s/^($hre[^\n]*\n)/$1\n$block/m;
+        return $content;
+    }
+    my @order = ('[OPTIONS]', '[ALIASES]', '[IPSET', '[RULES]', '[group');
+    my ($idx) = grep { $order[$_] eq $header } 0 .. $#order;
+    foreach my $later (@order[($idx // $#order) + 1 .. $#order]) {
+        my $lre = quotemeta($later);
+        if ($content =~ /^$lre/m) {
+            $content =~ s/^($lre)/$header\n\n$block\n$1/m;
+            return $content;
+        }
+    }
+    $content .= "\n" if length($content) && $content !~ /\n$/;
+    $content .= "\n$header\n\n$block";
+    return $content;
+}
+
+sub _fw_get_option {
+    my ($content, $opt) = @_;
+    my $in = 0;
+    foreach my $line (split(/\n/, $content)) {
+        if ($line =~ /^\[/) { $in = ($line =~ /^\[OPTIONS\]/i) ? 1 : 0; next; }
+        return lc($1) if $in && $line =~ /^\s*\Q$opt\E:\s*(\S+)/i;
+    }
+    return undef;
+}
+
+sub _fw_set_option {
+    my ($content, $opt, $value) = @_;
+    my $out = '';
+    my ($in, $done) = (0, 0);
+    foreach my $line (split(/\n/, $content, -1)) {
+        if ($line =~ /^\[/) { $in = ($line =~ /^\[OPTIONS\]/i) ? 1 : 0; }
+        elsif ($in && $line =~ /^\s*\Q$opt\E:/i) {
+            $line = defined($value) ? "$opt: $value" : undef;
+            $done = 1;
+        }
+        $out .= "$line\n" if defined($line);
+    }
+    $out =~ s/\n$//;
+    return $out if $done || !defined($value);
+    return _fw_section_add($out, '[OPTIONS]', ["$opt: $value"]);
+}
+
+# preset id => number of tagged lines, per file content
+sub _fw_applied_presets {
+    my ($content) = @_;
+    my %res;
+    $res{$1}++ while $content =~ /\(homelab-preset:([a-z]+)\)/g;
+    return \%res;
+}
+
+sub _fw_read_state {
+    return {} if !-f $FW_STATE_FILE;
+    my $s = eval { decode_json(file_get_contents($FW_STATE_FILE)) };
+    return ref($s) eq 'HASH' ? $s : {};
+}
+
+sub _fw_write_state {
+    my ($state) = @_;
+    mkdir($PROXY_CONFIG_DIR, 0755) if !-d $PROXY_CONFIG_DIR;
+    PVE::Tools::file_set_contents($FW_STATE_FILE, JSON->new->canonical->encode($state));
+}
+
+# ============================================================
+# GET /api2/json/nodes/{node}/homelab-tools/firewall-overview
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'firewall_overview',
+    path      => 'firewall-overview',
+    method    => 'GET',
+    description => 'Get firewall status overview: DC/host status, backend, applied presets, guest firewall states.',
+    permissions => {
+        check => ['perm', '/', ['Sys.Audit']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+
+        my $node = $param->{node};
+        my $read = sub { my $f = shift; return -f $f ? (eval { file_get_contents($f) } // '') : ''; };
+
+        my $cluster = $read->($FW_CLUSTER_FILE);
+        my $host = $read->(_fw_file('host', $node));
+
+        my $dc_enabled = (_fw_get_option($cluster, 'enable') // '0') eq '1' ? 1 : 0;
+        # host firewall is on by default; only 'enable: 0' in host.fw turns it off
+        my $host_opt = _fw_get_option($host, 'enable');
+        my $host_enabled = (defined($host_opt) && $host_opt eq '0') ? 0 : 1;
+        my $backend = (_fw_get_option($host, 'nftables') // '0') eq '1' ? 'nftables' : 'iptables';
+        my $policy_in = uc(_fw_get_option($cluster, 'policy_in') // 'DROP');
+
+        my ($mgmt_net) = $cluster =~ /^\s*local_network\s+(\S+)/mi;
+
+        my $presets = [];
+        foreach my $id (sort keys %$FW_PRESETS) {
+            my $p = $FW_PRESETS->{$id};
+            push @$presets, {
+                id => $id, name => $p->{name},
+                need_source => $p->{need_source} ? 1 : 0,
+                cluster_only => $p->{cluster_only} ? 1 : 0,
+                ports => join(', ', map { $_->[1] =~ /^macro:(\w+)/ ? $1 : uc($_->[2]) . " $_->[3]" } @{ $p->{rules} }),
+            };
+        }
+
+        # --- Guest firewall overview (guests of this node) ---
+        my @guests;
+        foreach my $d (['/etc/pve/qemu-server', 'qemu'], ['/etc/pve/lxc', 'lxc']) {
+            my ($dir, $type) = @$d;
+            next if !-d $dir || !opendir(my $dh, $dir);
+            while (my $f = readdir($dh)) {
+                next unless $f =~ /^(\d+)\.conf$/;
+                my $info = _get_guest_firewall_info(int($1), $type);
+                push @guests, $info if $info;
+            }
+            closedir($dh);
+        }
+        @guests = sort { $a->{vmid} <=> $b->{vmid} } @guests;
+
+        return {
+            datacenter_enabled => $dc_enabled,
+            host_enabled       => $host_enabled,
+            backend            => $backend,
+            policy_in          => $policy_in,
+            management_net     => $mgmt_net // '',
+            presets            => $presets,
+            applied            => {
+                cluster => _fw_applied_presets($cluster),
+                host    => _fw_applied_presets($host),
+            },
+            guests             => \@guests,
+        };
+    },
+});
+
+# ============================================================
+# POST /api2/json/nodes/{node}/homelab-tools/firewall-preset
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'firewall_preset',
+    path      => 'firewall-preset',
+    method    => 'POST',
+    description => 'Apply a firewall preset to cluster.fw (all nodes) or host.fw (this node).',
+    protected  => 1,
+    permissions => {
+        check => ['perm', '/', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            preset => { type => 'string', enum => [sort keys %$FW_PRESETS], description => 'Preset to apply.' },
+            scope => {
+                type => 'string', enum => ['cluster', 'host'], optional => 1, default => 'cluster',
+                description => 'cluster.fw (all nodes) or host.fw of this node.',
+            },
+            source => {
+                type => 'string', optional => 1, maxLength => 64,
+                description => 'Only allow from this source (IP, CIDR or +ipset). Required for lockdown/cluster.',
+            },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+
+        my ($node, $preset) = ($param->{node}, $param->{preset});
+        my $p = $FW_PRESETS->{$preset} or die "Unknown preset '$preset'.\n";
+        my $scope = $p->{cluster_only} ? 'cluster' : ($param->{scope} // 'cluster');
+        my $source = $param->{source};
+        if (defined($source) && length($source)) {
+            die "Invalid source '$source'.\n" if $source !~ $fw_source_re;
+        } else {
+            undef $source;
+        }
+        die "Preset '$p->{name}' needs a source network.\n" if $p->{need_source} && !$source;
+
+        my $file = _fw_file($scope, $node);
+
+        if ($preset eq 'lockdown') {
+            die "Lockdown needs an IPv4/IPv6 network, not an ipset.\n" if $source =~ /^\+/;
+            my $msg = _fw_lock('cluster', $node, sub {
+                my $content = -f $file ? file_get_contents($file) : '';
+                my @msg;
+                my ($cur) = $content =~ /^\s*local_network\s+(\S+)/mi;
+                if (defined($cur) && $content !~ /^\s*local_network\s+\S+\s*#.*homelab-preset:lockdown/mi) {
+                    die "Alias 'local_network' is already defined ($cur) outside of this plugin. "
+                        . "Change it under Datacenter -> Firewall -> Alias.\n";
+                }
+                $content =~ s/^\s*local_network\s+\S+[^\n]*\n//mi;
+                $content = _fw_section_add($content, '[ALIASES]',
+                    ["local_network $source # management network (" . _fw_tag('lockdown') . ")"]);
+                push @msg, "management access (8006, 22, 3128, VNC, migration) only from $source";
+
+                my $policy = uc(_fw_get_option($content, 'policy_in') // 'DROP');
+                if ($policy ne 'DROP') {
+                    my $state = _fw_read_state();
+                    $state->{lockdown_prev_policy_in} = $policy;
+                    _fw_write_state($state);
+                    $content = _fw_set_option($content, 'policy_in', 'DROP');
+                    push @msg, "input policy $policy -> DROP";
+                }
+                mkdir('/etc/pve/firewall', 0755) if !-d '/etc/pve/firewall';
+                PVE::Tools::file_set_contents($file, $content);
+                return join(', ', @msg);
+            });
+            my $dc = -f $file ? (_fw_get_option(file_get_contents($file), 'enable') // '0') : '0';
+            $msg .= $dc eq '1' ? '.' : '. Note: the datacenter firewall is disabled, nothing is enforced yet.';
+            return { success => 1, message => "Lockdown applied: $msg", rules_added => 0 };
+        }
+
+        my @lines = map { _fw_rule_line($_, $source, $preset) } @{ $p->{rules} };
+
+        my $new_rules = _fw_lock($scope, $node, sub {
+            my $content = -f $file ? file_get_contents($file) : '';
+            my @new = grep { my $re = quotemeta($_); $content !~ /^\s*$re\s*$/m } @lines;
+            return [] if !@new;
+            $content = _fw_section_add($content, '[RULES]',
+                ["# -- " . _fw_tag($preset) . " ($p->{name}) --", @new]);
+            mkdir('/etc/pve/firewall', 0755) if $scope eq 'cluster' && !-d '/etc/pve/firewall';
+            PVE::Tools::file_set_contents($file, $content);
+            return \@new;
+        });
+
+        my $where = $scope eq 'host' ? "host.fw of $node" : 'cluster.fw';
+        return {
+            success     => 1,
+            message     => @$new_rules
+                ? "Preset '$p->{name}' applied to $where: " . scalar(@$new_rules) . " rule(s) added."
+                : "Preset '$p->{name}' rules already exist in $where. No changes made.",
+            rules_added => scalar(@$new_rules),
+        };
+    },
+});
+
+# ============================================================
+# DELETE /api2/json/nodes/{node}/homelab-tools/firewall-preset
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'firewall_preset_remove',
+    path      => 'firewall-preset',
+    method    => 'DELETE',
+    description => 'Remove all rules of a preset (identified by their homelab-preset tag) from cluster.fw or host.fw.',
+    protected  => 1,
+    permissions => {
+        check => ['perm', '/', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            preset => { type => 'string', enum => [sort keys %$FW_PRESETS] },
+            scope => { type => 'string', enum => ['cluster', 'host'], optional => 1, default => 'cluster' },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my ($node, $preset) = ($param->{node}, $param->{preset});
+        my $p = $FW_PRESETS->{$preset};
+        my $scope = $p->{cluster_only} ? 'cluster' : ($param->{scope} // 'cluster');
+        my $file = _fw_file($scope, $node);
+        my $tag = quotemeta(_fw_tag($preset));
+
+        my $removed = _fw_lock($scope, $node, sub {
+            return 0 if !-f $file;
+            my $content = file_get_contents($file);
+            my $n = 0;
+            my @keep;
+            foreach my $line (split(/\n/, $content, -1)) {
+                if ($line =~ /\($tag\)/ || $line =~ /^#\s*--\s*$tag\b/) {
+                    $n++ if $line !~ /^#/;
+                    next;
+                }
+                push @keep, $line;
+            }
+            $content = join("\n", @keep);
+            if ($preset eq 'lockdown') {
+                my $state = _fw_read_state();
+                if (my $prev = delete $state->{lockdown_prev_policy_in}) {
+                    $content = _fw_set_option($content, 'policy_in', $prev);
+                    _fw_write_state($state);
+                }
+            }
+            $content =~ s/\n{3,}/\n\n/g;
+            PVE::Tools::file_set_contents($file, $content) if $n;
+            return $n;
+        });
+
+        my $where = $scope eq 'host' ? "host.fw of $node" : 'cluster.fw';
+        return {
+            success => 1,
+            removed => $removed,
+            message => $removed
+                ? "Preset '$p->{name}' removed from $where ($removed entr" . ($removed == 1 ? 'y' : 'ies') . ")."
+                : "No rules of preset '$p->{name}' found in $where.",
+        };
+    },
+});
+
+# ################################################################
+# MODULE: Host Backup (proxmox-backup-client -> Proxmox Backup Server)
+# ################################################################
+#
+# Backs up host paths (e.g. /etc, /etc/pve, /root) as pxar archives of
+# backup type 'host' to a PBS datastore. Config and timer are per node:
+#   /etc/pve/homelab-tools/host-backup/<node>.json      settings (no secrets)
+#   /etc/pve/priv/homelab-tools/host-backup-<node>.json  { secret } (root only)
+#   /etc/pve/priv/homelab-tools/host-backup-<node>.key   encryption key (optional)
+#   /etc/systemd/system/pve-homelab-host-backup.{service,timer}  (node-local)
+# The timer calls 'pvesh create .../host-backup-run', so scheduled runs show up
+# in the PVE task log like manual runs.
+
+my $HB_CONFIG_DIR = "$PROXY_CONFIG_DIR/host-backup";
+my $HB_UNIT = 'pve-homelab-host-backup';
+my $HB_UNIT_DIR = '/etc/systemd/system';
+my $HB_STATE_DIR = '/var/lib/pve-homelab-tools';
+my $HB_STATE_FILE = "$HB_STATE_DIR/host-backup-last.json";
+my $HB_LOCK_FILE = '/run/lock/pve-homelab-host-backup.lck';
+my $HB_RESTORE_BASE = '/root/host-backup-restore';
+my $PBS_CLIENT = '/usr/bin/proxmox-backup-client';
+
+# Suggested paths shown in the GUI (default => preselected for a new config)
+my $HB_SUGGESTED_PATHS = [
+    { path => '/etc',                 default => 1, label => 'System configuration (network/interfaces, hosts, fstab, apt, ssh, ...)' },
+    { path => '/etc/pve',             default => 1, label => 'PVE configuration (VM/CT configs, storage.cfg, firewall, users) - own filesystem, needs its own archive' },
+    { path => '/root',                default => 1, label => 'Home of root (scripts, ssh keys)' },
+    { path => '/var/spool/cron',      default => 1, label => 'Crontabs' },
+    { path => '/usr/local',           default => 1, label => 'Locally installed scripts and tools' },
+    { path => '/var/lib/pve-cluster', default => 0, label => 'pmxcfs database (config.db) - /etc/pve already covers its content' },
+    { path => '/var/lib/vz/snippets', default => 0, label => 'Cloud-init snippets / hook scripts' },
+    { path => '/opt',                 default => 0, label => 'Optional software' },
+    { path => '/home',                default => 0, label => 'User home directories' },
+];
+
+my $HB_DEFAULT_EXCLUDES = ['/root/host-backup-restore', '*.tmp', '/root/.cache'];
+
+my $hb_path_re = qr!^/(?:[A-Za-z0-9._\-+@]+/?)*$!;
+my $hb_exclude_re = qr{^[A-Za-z0-9._\-+@/*?\[\]!]{1,200}$};
+
+sub _hb_config_file { return "$HB_CONFIG_DIR/$_[0].json"; }
+sub _hb_secret_file { return "$PROXY_PRIV_DIR/host-backup-$_[0].json"; }
+sub _hb_key_file    { return "$PROXY_PRIV_DIR/host-backup-$_[0].key"; }
+
+sub _hb_get_config {
+    my ($node) = @_;
+    my $f = _hb_config_file($node);
+    return {} if !-f $f;
+    my $cfg = eval { decode_json(file_get_contents($f)) };
+    return ref($cfg) eq 'HASH' ? $cfg : {};
+}
+
+sub _hb_save_config {
+    my ($node, $cfg) = @_;
+    PVE::Cluster::cfs_lock_domain($PROXY_LOCK_DOMAIN, 10, sub {
+        mkdir($PROXY_CONFIG_DIR, 0755) if !-d $PROXY_CONFIG_DIR;
+        mkdir($HB_CONFIG_DIR, 0755) if !-d $HB_CONFIG_DIR;
+        PVE::Tools::file_set_contents(_hb_config_file($node), JSON->new->canonical->pretty->encode($cfg));
+    });
+    die $@ if $@;
+}
+
+sub _hb_get_secret {
+    my ($node) = @_;
+    my $f = _hb_secret_file($node);
+    return undef if !-f $f;
+    my $s = eval { decode_json(file_get_contents($f)) };
+    return (ref($s) eq 'HASH' && defined($s->{secret}) && length($s->{secret})) ? $s->{secret} : undef;
+}
+
+sub _hb_save_secret {
+    my ($node, $secret) = @_;
+    mkdir($PROXY_PRIV_DIR, 0700) if !-d $PROXY_PRIV_DIR;
+    PVE::Tools::file_set_contents(_hb_secret_file($node), encode_json({ secret => $secret }), 0600);
+}
+
+# user@realm[!token]@server[:port]:datastore
+sub _hb_repository {
+    my ($cfg) = @_;
+    die "PBS target not configured.\n" if !$cfg->{server} || !$cfg->{datastore} || !$cfg->{username};
+    my $server = $cfg->{server};
+    $server = "[$server]" if $server =~ /:/; # IPv6
+    my $port = $cfg->{port} && $cfg->{port} != 8007 ? ":$cfg->{port}" : '';
+    return "$cfg->{username}\@$server$port:$cfg->{datastore}";
+}
+
+# Archive name for a path: /etc -> etc.pxar, /etc/pve -> etc_pve.pxar, / -> rootfs.pxar
+sub _hb_archive_names {
+    my ($paths) = @_;
+    my (%used, @res);
+    foreach my $p (@$paths) {
+        my $name = $p;
+        $name =~ s!^/+!!;
+        $name =~ s!/+$!!;
+        $name =~ s![^A-Za-z0-9_\-]+!_!g;
+        $name = 'rootfs' if $name eq '';
+        $name = substr($name, 0, 60);
+        my $n = $name;
+        my $i = 2;
+        $n = "${name}_" . $i++ while $used{$n};
+        $used{$n} = 1;
+        push @res, ["$n.pxar", $p];
+    }
+    return \@res;
+}
+
+sub _hb_parse_list {
+    my ($str, $re, $what, $max) = @_;
+    my @items = grep { length } split(/[\s,;]+/, $str // '');
+    my (%seen, @res);
+    foreach my $i (@items) {
+        die "Invalid $what '$i'.\n" if $i !~ $re || $i =~ m!(?:^|/)\.\.?(?:/|$)!;
+        $i =~ s!(.)/+$!$1! if $what eq 'path';
+        push @res, $i if !$seen{$i}++;
+    }
+    die "Too many entries for $what (max $max).\n" if @res > $max;
+    return \@res;
+}
+
+# Environment for proxmox-backup-client (secret never in argv)
+sub _hb_env {
+    my ($node, $cfg) = @_;
+    my $secret = _hb_get_secret($node) // die "No PBS password/token secret stored.\n";
+    my %env = (PBS_REPOSITORY => _hb_repository($cfg), PBS_PASSWORD => $secret);
+    $env{PBS_FINGERPRINT} = $cfg->{fingerprint} if $cfg->{fingerprint};
+    return %env;
+}
+
+sub _hb_common_args {
+    my ($cfg) = @_;
+    my @args;
+    push @args, '--ns', $cfg->{namespace} if $cfg->{namespace};
+    return @args;
+}
+
+sub _hb_crypt_args {
+    my ($node, $cfg) = @_;
+    if ($cfg->{encrypt}) {
+        my $key = _hb_key_file($node);
+        die "Encryption is enabled but the key file $key is missing.\n" if !-f $key;
+        return ('--keyfile', $key);
+    }
+    return ('--crypt-mode', 'none');
+}
+
+# Run proxmox-backup-client; returns stdout. Dies with the client's error text.
+sub _hb_client {
+    my ($node, $cfg, $args, %opts) = @_;
+    die "proxmox-backup-client not found (apt install proxmox-backup-client).\n" if !-x $PBS_CLIENT;
+    my %env = _hb_env($node, $cfg);
+    my ($out, $err) = ('', '');
+    local @ENV{keys %env} = values %env;
+    eval {
+        run_command([$PBS_CLIENT, @$args],
+            outfunc => $opts{outfunc} // sub { $out .= "$_[0]\n"; },
+            errfunc => $opts{errfunc} // sub { $err .= "$_[0]\n"; },
+            timeout => $opts{timeout} // 60,
+        );
+    };
+    if (my $e = $@) {
+        $err =~ s/\s+$//;
+        $err = substr($err, -600) if length($err) > 600;
+        die(($err ne '' ? "$err\n" : $e));
+    }
+    return $out;
+}
+
+sub _hb_systemd_show {
+    my ($unit) = @_;
+    my $res = {};
+    eval {
+        run_command(['systemctl', 'show', '--timestamp=unix', $unit,
+                '-p', 'ActiveState', '-p', 'UnitFileState', '-p', 'NextElapseUSecRealtime', '-p', 'LastTriggerUSec'],
+            outfunc => sub { $res->{$1} = $2 if $_[0] =~ /^(\w+)=(.*)$/; }, noerr => 1, timeout => 10);
+    };
+    foreach my $k (qw(NextElapseUSecRealtime LastTriggerUSec)) {
+        $res->{$k} = ($res->{$k} // '') =~ /^@(\d+)/ ? int($1) : undef;
+    }
+    if (!defined($res->{NextElapseUSecRealtime}) && ($res->{ActiveState} // '') eq 'active') {
+        # fallback: list-timers JSON has 'next' in microseconds
+        my $json = '';
+        eval {
+            run_command(['systemctl', 'list-timers', '--all', '--output=json', $unit],
+                outfunc => sub { $json .= $_[0]; }, errfunc => sub {}, noerr => 1, timeout => 10);
+        };
+        my $list = eval { decode_json($json) } // [];
+        my $next = (ref($list) eq 'ARRAY' && ref($list->[0]) eq 'HASH') ? $list->[0]->{next} : undef;
+        $res->{NextElapseUSecRealtime} = int($next / 1_000_000) if $next && $next =~ /^\d+$/;
+    }
+    return $res;
+}
+
+sub _hb_validate_schedule {
+    my ($schedule) = @_;
+    die "Invalid schedule '$schedule'.\n" if $schedule !~ /^[A-Za-z0-9 ,.:*\/~\-]{1,100}$/;
+    my $ok = 0;
+    eval {
+        run_command(['systemd-analyze', 'calendar', $schedule], outfunc => sub {}, errfunc => sub {}, timeout => 10);
+        $ok = 1;
+    };
+    die "Invalid schedule '$schedule' (systemd calendar syntax, e.g. '*-*-* 02:30' or 'Sun 03:00').\n" if !$ok;
+}
+
+# Write/enable or disable the systemd timer for this node
+sub _hb_apply_timer {
+    my ($node, $cfg) = @_;
+    my $service = "$HB_UNIT_DIR/$HB_UNIT.service";
+    my $timer = "$HB_UNIT_DIR/$HB_UNIT.timer";
+
+    if (!$cfg->{schedule_enabled} || !$cfg->{schedule}) {
+        if (-f $timer) {
+            run_command(['systemctl', 'disable', '--now', "$HB_UNIT.timer"], noerr => 1, timeout => 30);
+        }
+        return 'schedule disabled';
+    }
+
+    PVE::Tools::file_set_contents($service, <<"UNIT");
+# generated by Hotte Lab Tools for Proxmox VE - edit in the GUI (Node -> Host Backup)
+[Unit]
+Description=Hotte Lab Tools: host backup to Proxmox Backup Server
+After=network-online.target pve-cluster.service pvedaemon.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/pvesh create /nodes/$node/homelab-tools/host-backup-run
+Nice=10
+IOSchedulingClass=idle
+UNIT
+
+    PVE::Tools::file_set_contents($timer, <<"UNIT");
+# generated by Hotte Lab Tools for Proxmox VE - edit in the GUI (Node -> Host Backup)
+[Unit]
+Description=Hotte Lab Tools: scheduled host backup
+
+[Timer]
+OnCalendar=$cfg->{schedule}
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+    run_command(['systemctl', 'daemon-reload'], timeout => 30);
+    run_command(['systemctl', 'enable', "$HB_UNIT.timer"], timeout => 30);
+    run_command(['systemctl', 'restart', "$HB_UNIT.timer"], timeout => 30);
+    return "schedule '$cfg->{schedule}' active";
+}
+
+sub _hb_write_state {
+    my ($state) = @_;
+    eval {
+        mkdir($HB_STATE_DIR, 0755) if !-d $HB_STATE_DIR;
+        PVE::Tools::file_set_contents($HB_STATE_FILE, encode_json($state));
+    };
+    warn "could not write $HB_STATE_FILE: $@" if $@;
+}
+
+sub _hb_read_state {
+    return undef if !-f $HB_STATE_FILE;
+    my $s = eval { decode_json(file_get_contents($HB_STATE_FILE)) };
+    return ref($s) eq 'HASH' ? $s : undef;
+}
+
+sub _hb_backup_id {
+    my ($node, $cfg) = @_;
+    return $cfg->{'backup-id'} || $node;
+}
+
+# ============================================================
+# GET /api2/json/nodes/{node}/homelab-tools/host-backup-status
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'host_backup_status',
+    protected => 1, # reads /etc/pve/priv, runs as root in pvedaemon
+    path      => 'host-backup-status',
+    method    => 'GET',
+    proxyto   => 'node',
+    description => 'Host backup configuration (without secrets), schedule and last result.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Audit']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my $node = $param->{node};
+
+        my $cfg = _hb_get_config($node);
+        my $version = '';
+        if (-x $PBS_CLIENT) {
+            eval {
+                run_command([$PBS_CLIENT, 'version'], outfunc => sub { $version .= $_[0]; },
+                    errfunc => sub {}, noerr => 1, timeout => 10);
+            };
+            $version = $1 if $version =~ /version:\s*(\S+)/i || $version =~ /(\d+\.\d+\.\d+\S*)/;
+        }
+
+        my $timer = -f "$HB_UNIT_DIR/$HB_UNIT.timer" ? _hb_systemd_show("$HB_UNIT.timer") : {};
+
+        my $configured = ($cfg->{server} && $cfg->{datastore} && $cfg->{username}) ? 1 : 0;
+        return {
+            configured       => $configured,
+            client_installed => -x $PBS_CLIENT ? 1 : 0,
+            client_version   => $version,
+            config           => $cfg,
+            repository       => $configured ? _hb_repository($cfg) : '',
+            backup_id        => _hb_backup_id($node, $cfg),
+            secret_set       => _hb_get_secret($node) ? 1 : 0,
+            key_present      => -f _hb_key_file($node) ? 1 : 0,
+            archives         => [map { { archive => $_->[0], path => $_->[1] } } @{ _hb_archive_names($cfg->{paths} // []) }],
+            suggested_paths  => $HB_SUGGESTED_PATHS,
+            default_excludes => $HB_DEFAULT_EXCLUDES,
+            timer_active     => ($timer->{ActiveState} // '') eq 'active' ? 1 : 0,
+            next_run         => $timer->{NextElapseUSecRealtime},
+            last_trigger     => $timer->{LastTriggerUSec},
+            last             => _hb_read_state(),
+        };
+    },
+});
+
+# ============================================================
+# POST /api2/json/nodes/{node}/homelab-tools/host-backup-config
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'host_backup_config',
+    path      => 'host-backup-config',
+    method    => 'POST',
+    proxyto   => 'node',
+    protected => 1,
+    description => 'Save the host backup settings (full replace; omitted optional values are cleared, the secret is kept if omitted) and apply the schedule.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            server => {
+                type => 'string', maxLength => 253, pattern => '[A-Za-z0-9.\-]+|[0-9A-Fa-f:]+',
+                description => 'PBS host name or IP.',
+            },
+            port => { type => 'integer', minimum => 1, maximum => 65535, optional => 1, default => 8007 },
+            datastore => {
+                type => 'string', maxLength => 64, pattern => '[A-Za-z0-9_][A-Za-z0-9._\-]*',
+            },
+            namespace => {
+                type => 'string', optional => 1, maxLength => 255,
+                pattern => '[A-Za-z0-9_][A-Za-z0-9._\-]*(?:/[A-Za-z0-9_][A-Za-z0-9._\-]*){0,7}',
+            },
+            username => {
+                type => 'string', maxLength => 128,
+                pattern => '[^\s:@!]+@[A-Za-z0-9.\-_]+(?:![A-Za-z0-9._\-]+)?',
+                description => 'PBS user (user@realm) or API token (user@realm!token).',
+            },
+            secret => {
+                type => 'string', optional => 1, minLength => 1, maxLength => 512,
+                description => 'Password or API token secret. Stored root-only; kept if omitted.',
+            },
+            fingerprint => {
+                type => 'string', optional => 1, pattern => '(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}',
+                description => 'SHA-256 fingerprint of the PBS certificate (needed for self-signed certificates).',
+            },
+            'backup-id' => {
+                type => 'string', optional => 1, maxLength => 64, pattern => '[A-Za-z0-9_][A-Za-z0-9._\-]*',
+                description => 'Backup ID (default: node name).',
+            },
+            paths => {
+                type => 'string', maxLength => 8192,
+                description => 'Absolute paths to back up, separated by comma or newline. Each path becomes its own archive.',
+            },
+            excludes => {
+                type => 'string', optional => 1, maxLength => 8192,
+                description => 'Exclude patterns (pxar match patterns), separated by comma or newline.',
+            },
+            encrypt => {
+                type => 'boolean', optional => 1, default => 0,
+                description => 'Encrypt client-side. A key is created on first use (export it!).',
+            },
+            schedule_enabled => { type => 'boolean', optional => 1, default => 0 },
+            schedule => {
+                type => 'string', optional => 1, maxLength => 100,
+                description => 'systemd calendar event, e.g. "*-*-* 02:30", "daily", "Sun 03:00".',
+            },
+            map { ("keep-$_" => { type => 'integer', minimum => 1, maximum => 9999, optional => 1 }) }
+                qw(last daily weekly monthly yearly),
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my $node = $param->{node};
+
+        my $paths = _hb_parse_list($param->{paths}, $hb_path_re, 'path', 50);
+        die "At least one path is required.\n" if !@$paths;
+        my $excludes = _hb_parse_list($param->{excludes}, $hb_exclude_re, 'exclude pattern', 50);
+
+        my $cfg = {
+            server    => $param->{server},
+            port      => int($param->{port} // 8007),
+            datastore => $param->{datastore},
+            username  => $param->{username},
+            paths     => $paths,
+            excludes  => $excludes,
+            encrypt   => $param->{encrypt} ? 1 : 0,
+            schedule_enabled => $param->{schedule_enabled} ? 1 : 0,
+        };
+        foreach my $k (qw(namespace fingerprint backup-id schedule)) {
+            $cfg->{$k} = $param->{$k} if defined($param->{$k}) && length($param->{$k});
+        }
+        foreach my $k (qw(last daily weekly monthly yearly)) {
+            $cfg->{"keep-$k"} = int($param->{"keep-$k"}) if $param->{"keep-$k"};
+        }
+        if ($cfg->{schedule_enabled}) {
+            die "A schedule is required when the schedule is enabled.\n" if !$cfg->{schedule};
+            _hb_validate_schedule($cfg->{schedule});
+        }
+        die "No password/token secret stored yet - enter it.\n"
+            if !defined($param->{secret}) && !_hb_get_secret($node);
+
+        my @msg;
+        if ($cfg->{encrypt} && !-f _hb_key_file($node)) {
+            die "proxmox-backup-client not found.\n" if !-x $PBS_CLIENT;
+            # create in tmpfs first (pmxcfs does not support chmod), then copy to /etc/pve/priv
+            my $tmp = "/run/pve-homelab-hb-key-$$";
+            mkdir($tmp, 0700) or die "mkdir $tmp: $!\n";
+            eval {
+                run_command([$PBS_CLIENT, 'key', 'create', "$tmp/key", '--kdf', 'none'],
+                    outfunc => sub {}, errfunc => sub {}, timeout => 30);
+                my $key = file_get_contents("$tmp/key");
+                mkdir($PROXY_PRIV_DIR, 0700) if !-d $PROXY_PRIV_DIR;
+                PVE::Tools::file_set_contents(_hb_key_file($node), $key, 0600);
+            };
+            my $err = $@;
+            unlink("$tmp/key");
+            rmdir($tmp);
+            die "Creating the encryption key failed: $err" if $err;
+            push @msg, 'encryption key created - export and store it safely (Export key)';
+        }
+
+        _hb_save_secret($node, $param->{secret}) if defined($param->{secret});
+        _hb_save_config($node, $cfg);
+        push @msg, _hb_apply_timer($node, $cfg);
+
+        return { success => 1, message => 'Settings saved, ' . join(', ', @msg) . '.' };
+    },
+});
+
+# ============================================================
+# POST /api2/json/nodes/{node}/homelab-tools/host-backup-test
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'host_backup_test',
+    path      => 'host-backup-test',
+    method    => 'POST',
+    proxyto   => 'node',
+    protected => 1,
+    description => 'Test the PBS connection with the stored settings (datastore usage).',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Audit']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my $node = $param->{node};
+        my $cfg = _hb_get_config($node);
+        my $out = _hb_client($node, $cfg, ['status', '--output-format', 'json'], timeout => 60);
+        my $st = eval { decode_json($out) } // {};
+        my $gib = sub { defined($_[0]) ? sprintf('%.1f GiB', $_[0] / 1024**3) : '?' };
+        return {
+            success => 1,
+            total => $st->{total}, used => $st->{used}, avail => $st->{avail},
+            message => 'Connected to ' . _hb_repository($cfg) . ': ' . $gib->($st->{avail}) . ' free of ' . $gib->($st->{total}) . '.',
+        };
+    },
+});
+
+# ============================================================
+# GET /api2/json/nodes/{node}/homelab-tools/host-backup-fingerprint
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'host_backup_fingerprint',
+    path      => 'host-backup-fingerprint',
+    method    => 'GET',
+    proxyto   => 'node',
+    description => 'Read the SHA-256 certificate fingerprint of a PBS (compare it with the PBS dashboard before trusting it).',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            server => { type => 'string', maxLength => 253, pattern => '[A-Za-z0-9.\-]+|[0-9A-Fa-f:]+' },
+            port => { type => 'integer', minimum => 1, maximum => 65535, optional => 1, default => 8007 },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        require IO::Socket::SSL;
+        my $sock = IO::Socket::SSL->new(
+            PeerHost => $param->{server},
+            PeerPort => $param->{port} // 8007,
+            SSL_verify_mode => 0, # we only read the fingerprint, nothing is sent
+            Timeout => 10,
+        ) or die "Cannot connect to $param->{server}: " . ($IO::Socket::SSL::SSL_ERROR || $!) . "\n";
+        my $fp = $sock->get_fingerprint('sha256') // '';
+        $sock->close();
+        $fp =~ s/^sha256\$//;
+        die "Could not read the certificate fingerprint.\n" if $fp !~ /^[0-9a-f]{64}$/i;
+        return { fingerprint => join(':', map { uc } ($fp =~ /(..)/g)) };
+    },
+});
+
+# ============================================================
+# POST /api2/json/nodes/{node}/homelab-tools/host-backup-run
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'host_backup_run',
+    path      => 'host-backup-run',
+    method    => 'POST',
+    proxyto   => 'node',
+    protected => 1,
+    description => 'Run the host backup now (worker task, also used by the timer). Returns a task UPID.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+        },
+    },
+    returns => { type => 'string' },
+    code => sub {
+        my ($param) = @_;
+        my $node = $param->{node};
+        my $rpcenv = PVE::RPCEnvironment::get();
+        my $authuser = $rpcenv->get_user();
+
+        my $cfg = _hb_get_config($node);
+        die "Host backup is not configured.\n" if !$cfg->{server} || !@{ $cfg->{paths} // [] };
+        my $backup_id = _hb_backup_id($node, $cfg);
+
+        my $worker = sub {
+            my $upid = shift;
+            my $start = time();
+            _hb_write_state({ status => 'running', start => $start, upid => $upid });
+
+            my $res = PVE::Tools::lock_file($HB_LOCK_FILE, 10, sub {
+                my @specs;
+                foreach my $a (@{ _hb_archive_names($cfg->{paths}) }) {
+                    my ($archive, $path) = @$a;
+                    if (!-e $path) {
+                        print "WARN: $path does not exist - skipped\n";
+                        next;
+                    }
+                    die "$path is not a directory (only directories can be backed up as .pxar).\n" if !-d $path;
+                    push @specs, "$archive:$path";
+                    print "archive $archive <- $path\n";
+                }
+                die "None of the configured paths exists.\n" if !@specs;
+
+                my @args = ('backup', @specs, '--backup-type', 'host', '--backup-id', $backup_id,
+                    _hb_common_args($cfg), _hb_crypt_args($node, $cfg));
+                push @args, '--exclude', $_ foreach @{ $cfg->{excludes} // [] };
+
+                print "repository: " . _hb_repository($cfg) . ($cfg->{namespace} ? ", namespace $cfg->{namespace}" : '') . "\n";
+                print "backup-id: $backup_id, encryption: " . ($cfg->{encrypt} ? 'on' : 'off') . "\n\n";
+
+                my $print = sub { print "$_[0]\n"; };
+                _hb_client($node, $cfg, \@args, timeout => 6 * 3600, outfunc => $print, errfunc => $print);
+
+                my @keep = map { ("--keep-$_", $cfg->{"keep-$_"}) } grep { $cfg->{"keep-$_"} } qw(last daily weekly monthly yearly);
+                if (@keep) {
+                    print "\nprune host/$backup_id @keep\n";
+                    eval {
+                        _hb_client($node, $cfg, ['prune', "host/$backup_id", @keep, _hb_common_args($cfg)],
+                            timeout => 600, outfunc => $print, errfunc => $print);
+                    };
+                    if (my $err = $@) {
+                        # backup itself succeeded; the PBS user may lack Datastore.Prune
+                        print "WARN: prune failed: $err";
+                        return 'prune failed';
+                    }
+                }
+                return 'ok';
+            });
+            my $err = $@;
+
+            _hb_write_state({
+                status  => $err ? 'error' : ($res eq 'ok' ? 'ok' : 'warning'),
+                message => $err ? "$err" : ($res eq 'ok' ? 'Backup finished.' : "Backup finished, $res."),
+                start   => $start,
+                end     => time(),
+                upid    => $upid,
+            });
+            die $err if $err;
+            print "\nHost backup finished.\n";
+        };
+
+        return $rpcenv->fork_worker('homelabhostbackup', $backup_id, $authuser, $worker);
+    },
+});
+
+# ============================================================
+# GET /api2/json/nodes/{node}/homelab-tools/host-backup-snapshots
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'host_backup_snapshots',
+    protected => 1, # reads /etc/pve/priv, runs as root in pvedaemon
+    path      => 'host-backup-snapshots',
+    method    => 'GET',
+    proxyto   => 'node',
+    description => 'List the host backup snapshots of this node on the PBS.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Audit']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+        },
+    },
+    returns => { type => 'array', items => { type => 'object' } },
+    code => sub {
+        my ($param) = @_;
+        my $node = $param->{node};
+        my $cfg = _hb_get_config($node);
+        return [] if !$cfg->{server};
+
+        my $backup_id = _hb_backup_id($node, $cfg);
+        my $out = _hb_client($node, $cfg,
+            ['snapshot', 'list', "host/$backup_id", '--output-format', 'json', _hb_common_args($cfg)], timeout => 60);
+        my $list = eval { decode_json($out) } // [];
+        my $res = [];
+        foreach my $s (@$list) {
+            next if ref($s) ne 'HASH';
+            my @files = map { ref($_) eq 'HASH' ? $_ : { filename => $_ } } @{ $s->{files} // [] };
+            my $time = $s->{'backup-time'};
+            push @$res, {
+                snapshot  => "host/$backup_id/" . strftime('%Y-%m-%dT%H:%M:%SZ', gmtime($time)),
+                time      => $time,
+                size      => $s->{size},
+                protected => $s->{protected} ? 1 : 0,
+                comment   => $s->{comment} // '',
+                encrypted => (grep { ($_->{'crypt-mode'} // '') eq 'encrypt' } @files) ? 1 : 0,
+                archives  => [map { my $f = $_->{filename}; $f =~ s/\.didx$//; $f } grep { $_->{filename} =~ /\.pxar\.didx$/ } @files],
+                verified  => (ref($s->{verification}) eq 'HASH') ? ($s->{verification}->{state} // '') : '',
+            };
+        }
+        return [sort { $b->{time} <=> $a->{time} } @$res];
+    },
+});
+
+# ============================================================
+# POST /api2/json/nodes/{node}/homelab-tools/host-backup-restore
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'host_backup_restore',
+    path      => 'host-backup-restore',
+    method    => 'POST',
+    proxyto   => 'node',
+    protected => 1,
+    description => "Restore one archive of a snapshot into a new folder below $HB_RESTORE_BASE (never over the live system). Returns a task UPID.",
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            snapshot => {
+                type => 'string', maxLength => 200,
+                pattern => 'host/[A-Za-z0-9_][A-Za-z0-9._\-]*/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ',
+            },
+            archive => { type => 'string', maxLength => 80, pattern => '[A-Za-z0-9_\-]+\.pxar' },
+        },
+    },
+    returns => { type => 'string' },
+    code => sub {
+        my ($param) = @_;
+        my $node = $param->{node};
+        my $rpcenv = PVE::RPCEnvironment::get();
+        my $authuser = $rpcenv->get_user();
+        my $cfg = _hb_get_config($node);
+
+        my ($snap, $archive) = ($param->{snapshot}, $param->{archive});
+        (my $stamp = $snap) =~ s!^.*/!!;
+        $stamp =~ s/[:]/-/g;
+        (my $aname = $archive) =~ s/\.pxar$//;
+        my $target = "$HB_RESTORE_BASE/$stamp-$aname";
+        die "$target already exists.\n" if -e $target;
+
+        my $worker = sub {
+            mkdir($HB_RESTORE_BASE, 0700) if !-d $HB_RESTORE_BASE;
+            print "restoring $snap $archive -> $target\n";
+            my $print = sub { print "$_[0]\n"; };
+            my @crypt = $cfg->{encrypt} && -f _hb_key_file($node) ? ('--keyfile', _hb_key_file($node)) : ();
+            _hb_client($node, $cfg, ['restore', $snap, $archive, $target, _hb_common_args($cfg), @crypt],
+                timeout => 6 * 3600, outfunc => $print, errfunc => $print);
+            print "\nRestored to $target - copy what you need from there.\n";
+        };
+        return $rpcenv->fork_worker('homelabhostrestore', $aname, $authuser, $worker);
+    },
+});
+
+# ============================================================
+# GET /api2/json/nodes/{node}/homelab-tools/host-backup-key
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'host_backup_key',
+    path      => 'host-backup-key',
+    method    => 'GET',
+    proxyto   => 'node',
+    protected => 1,
+    description => 'Export the encryption key (JSON and paper key). Without it encrypted backups cannot be restored.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my $file = _hb_key_file($param->{node});
+        die "No encryption key exists for this node.\n" if !-f $file;
+        my $paper = '';
+        eval {
+            run_command([$PBS_CLIENT, 'key', 'paperkey', $file, '--output-format', 'text'],
+                outfunc => sub { $paper .= "$_[0]\n"; }, errfunc => sub {}, timeout => 30);
+        };
+        return { key => file_get_contents($file), paperkey => $paper };
+    },
+});
+
+# ################################################################
+# MODULE: Port Forwarding / NAT
+# ################################################################
+#
+# Port forwards (DNAT) and masquerading (SNAT) for guests on a private bridge,
+# e.g. a single root server with one public IP. Rules live in an own nftables
+# table 'ip pve_homelab_nat', so they never touch the PVE firewall tables.
+#   /etc/pve/homelab-tools/nat/<node>.json     config (per node)
+#   /etc/pve-homelab-tools/nat.nft             generated ruleset (node-local)
+#   /etc/systemd/system/pve-homelab-nat.service  loads it at boot
+#   /etc/sysctl.d/99-pve-homelab-nat.conf      net.ipv4.ip_forward = 1
+
+my $NAT_CONFIG_DIR = "$PROXY_CONFIG_DIR/nat";
+my $NAT_LOCAL_DIR = '/etc/pve-homelab-tools';
+my $NAT_NFT_FILE = "$NAT_LOCAL_DIR/nat.nft";
+my $NAT_TABLE = 'pve_homelab_nat';
+my $NAT_UNIT = 'pve-homelab-nat';
+my $NAT_SYSCTL = '/etc/sysctl.d/99-pve-homelab-nat.conf';
+my $NFT = '/usr/sbin/nft';
+
+my $NAT_PRESETS = {
+    web       => { name => 'Web (80 + 443)', rules => [['tcp', '80', ''], ['tcp', '443', '']] },
+    ssh       => { name => 'SSH on 2222 -> 22', rules => [['tcp', '2222', '22']] },
+    wireguard => { name => 'WireGuard (51820/udp)', rules => [['udp', '51820', '']] },
+    plex      => { name => 'Plex (32400)', rules => [['tcp', '32400', '']] },
+    minecraft => { name => 'Minecraft (25565)', rules => [['tcp', '25565', '']] },
+};
+
+my $nat_iface_re = qr/^[A-Za-z][A-Za-z0-9_.\-]{0,14}$/;
+my $nat_port_re = qr/^(\d{1,5})(?:[-:](\d{1,5}))?$/;
+my $nat_comment_re = qr/^[A-Za-z0-9 _.,:()\/+\-]{0,64}$/;
+
+sub _nat_config_file { return "$NAT_CONFIG_DIR/$_[0].json"; }
+
+sub _nat_get_config {
+    my ($node) = @_;
+    my $f = _nat_config_file($node);
+    my $cfg = -f $f ? eval { decode_json(file_get_contents($f)) } : undef;
+    $cfg = {} if ref($cfg) ne 'HASH';
+    $cfg->{forwards} //= [];
+    $cfg->{masquerade} //= [];
+    return $cfg;
+}
+
+sub _nat_save_config {
+    my ($node, $cfg) = @_;
+    mkdir($PROXY_CONFIG_DIR, 0755) if !-d $PROXY_CONFIG_DIR;
+    mkdir($NAT_CONFIG_DIR, 0755) if !-d $NAT_CONFIG_DIR;
+    PVE::Tools::file_set_contents(_nat_config_file($node), JSON->new->canonical->pretty->encode($cfg));
+}
+
+# Read-modify-write of the node's NAT config, then apply it
+sub _nat_update {
+    my ($node, $code) = @_;
+    my $res = PVE::Cluster::cfs_lock_domain($PROXY_LOCK_DOMAIN, 10, sub {
+        my $cfg = _nat_get_config($node);
+        my $r = $code->($cfg);
+        _nat_apply($cfg); # validates with 'nft -c' first; config is only saved if it applies
+        _nat_save_config($node, $cfg);
+        return $r;
+    });
+    die $@ if $@;
+    return $res;
+}
+
+sub _nat_parse_ports {
+    my ($str, $what) = @_;
+    my ($p1, $p2) = ($str // '') =~ $nat_port_re or die "Invalid $what '$str'.\n";
+    foreach my $p ($p1, $p2 // $p1) { die "Invalid $what '$str'.\n" if $p < 1 || $p > 65535; }
+    die "Invalid $what range '$str'.\n" if defined($p2) && $p2 <= $p1;
+    return defined($p2) ? int($p1) . '-' . int($p2) : int($p1) . '';
+}
+
+sub _nat_check_ipv4 {
+    my ($ip, $cidr) = @_;
+    my ($addr, $len) = split('/', $ip // '', 2);
+    die "Invalid IPv4 address '$ip'.\n"
+        if !defined($addr) || $addr !~ /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/
+            || grep { $_ > 255 } ($1, $2, $3, $4);
+    if ($cidr) {
+        die "Network '$ip' needs a prefix length, e.g. 10.10.10.0/24.\n" if !defined($len);
+        die "Invalid prefix length in '$ip'.\n" if $len !~ /^\d{1,2}$/ || $len > 32;
+    } elsif (defined($len)) {
+        die "'$ip' must be a single address.\n";
+    }
+    return $ip;
+}
+
+sub _nat_ruleset {
+    my ($cfg) = @_;
+    my $q = sub { my $c = shift // ''; $c =~ s/"//g; return qq("$c"); };
+    my @pre;
+    foreach my $f (@{ $cfg->{forwards} }) {
+        next if defined($f->{enabled}) && !$f->{enabled};
+        my $l4 = $f->{proto} eq 'both' ? 'meta l4proto { tcp, udp }' : "meta l4proto $f->{proto}";
+        my $to = $f->{to_ip} . ($f->{to_port} ? ":$f->{to_port}" : '');
+        push @pre, "        iifname " . $q->($f->{iface}) . " $l4 th dport $f->{dport} dnat to $to"
+            . " comment " . $q->(join(' ', grep { length } ('fwd', $f->{id}, $f->{comment})));
+    }
+    my @post;
+    foreach my $m (@{ $cfg->{masquerade} }) {
+        push @post, "        ip saddr $m->{source} oifname " . $q->($m->{oif}) . " masquerade"
+            . " comment " . $q->(join(' ', grep { length } ('masq', $m->{id}, $m->{comment})));
+    }
+    return join("\n",
+        "# generated by Hotte Lab Tools for Proxmox VE - edit in the GUI (Node -> Port Forwarding)",
+        "table ip $NAT_TABLE {}",
+        "delete table ip $NAT_TABLE",
+        "table ip $NAT_TABLE {",
+        "    chain prerouting {",
+        "        type nat hook prerouting priority dstnat; policy accept;",
+        @pre,
+        "    }",
+        "    chain postrouting {",
+        "        type nat hook postrouting priority srcnat; policy accept;",
+        @post,
+        "    }",
+        "}", "");
+}
+
+sub _nat_apply {
+    my ($cfg) = @_;
+    die "nftables is not installed (apt install nftables).\n" if !-x $NFT;
+    my $active = @{ $cfg->{forwards} } || @{ $cfg->{masquerade} };
+    my $unit = "/etc/systemd/system/$NAT_UNIT.service";
+
+    if (!$active) {
+        run_command(['systemctl', 'disable', '--now', "$NAT_UNIT.service"], noerr => 1, timeout => 30) if -f $unit;
+        run_command([$NFT, 'delete', 'table', 'ip', $NAT_TABLE], noerr => 1, outfunc => sub {}, errfunc => sub {}, timeout => 10);
+        unlink($NAT_NFT_FILE);
+        return;
+    }
+
+    mkdir($NAT_LOCAL_DIR, 0755) if !-d $NAT_LOCAL_DIR;
+    my $tmp = "$NAT_NFT_FILE.new";
+    PVE::Tools::file_set_contents($tmp, _nat_ruleset($cfg));
+    my $err = '';
+    eval { run_command([$NFT, '-c', '-f', $tmp], errfunc => sub { $err .= "$_[0]\n"; }, outfunc => sub {}, timeout => 20); };
+    if ($@) {
+        unlink($tmp);
+        die "nftables rejected the generated rules: " . ($err || $@);
+    }
+    rename($tmp, $NAT_NFT_FILE) or die "rename $tmp: $!\n";
+
+    if (!-f $NAT_SYSCTL) {
+        PVE::Tools::file_set_contents($NAT_SYSCTL,
+            "# generated by Hotte Lab Tools for Proxmox VE (Port Forwarding)\nnet.ipv4.ip_forward = 1\n");
+    }
+    run_command(['sysctl', '-q', '-w', 'net.ipv4.ip_forward=1'], timeout => 10);
+
+    PVE::Tools::file_set_contents($unit, <<"UNIT") if !-f $unit;
+# generated by Hotte Lab Tools for Proxmox VE (Port Forwarding)
+[Unit]
+Description=Hotte Lab Tools: port forwarding / NAT rules
+After=network-pre.target
+Before=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=$NFT -f $NAT_NFT_FILE
+ExecReload=$NFT -f $NAT_NFT_FILE
+ExecStop=-$NFT delete table ip $NAT_TABLE
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+    run_command(['systemctl', 'daemon-reload'], timeout => 30);
+    run_command(['systemctl', 'enable', "$NAT_UNIT.service"], outfunc => sub {}, errfunc => sub {}, timeout => 30);
+    run_command(['systemctl', 'restart', "$NAT_UNIT.service"], timeout => 30);
+}
+
+sub _nat_next_id {
+    my ($list) = @_;
+    my $max = 0;
+    foreach (@$list) { $max = $_->{id} if $_->{id} > $max; }
+    return $max + 1;
+}
+
+# Host interfaces with IPv4 addresses ({ name, ips, default_route })
+sub _host_ipv4_ifaces {
+    my $json = '';
+    eval { run_command(['ip', '-j', '-4', 'addr', 'show'], outfunc => sub { $json .= $_[0]; }, timeout => 10); };
+    my $list = eval { decode_json($json) } // [];
+    my $route = '';
+    eval { run_command(['ip', '-j', '-4', 'route', 'show', 'default'], outfunc => sub { $route .= $_[0]; }, timeout => 10); };
+    my $def = eval { decode_json($route) } // [];
+    my $defdev = (ref($def) eq 'ARRAY' && @$def) ? ($def->[0]->{dev} // '') : '';
+    my $res = [];
+    foreach my $i (@$list) {
+        next if ref($i) ne 'HASH' || ($i->{ifname} // '') eq 'lo';
+        my @ips = map { "$_->{local}/$_->{prefixlen}" } grep { ($_->{family} // '') eq 'inet' } @{ $i->{addr_info} // [] };
+        next if !@ips;
+        push @$res, { name => $i->{ifname}, ips => \@ips, default_route => $i->{ifname} eq $defdev ? 1 : 0 };
+    }
+    return $res;
+}
+
+# ============================================================
+# GET /api2/json/nodes/{node}/homelab-tools/nat-status
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'nat_status',
+    path      => 'nat-status',
+    method    => 'GET',
+    proxyto   => 'node',
+    protected => 1, # nft needs root
+    description => 'Port forwards and masquerade rules of this node, applied state and host interfaces.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Audit']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my $cfg = _nat_get_config($param->{node});
+
+        my $applied = 0;
+        if (-x $NFT) {
+            eval {
+                run_command([$NFT, 'list', 'table', 'ip', $NAT_TABLE], outfunc => sub {}, errfunc => sub {}, timeout => 10);
+                $applied = 1;
+            };
+        }
+        my $fwd = PVE::Tools::file_read_firstline('/proc/sys/net/ipv4/ip_forward') // '0';
+
+        return {
+            forwards     => $cfg->{forwards},
+            masquerade   => $cfg->{masquerade},
+            applied      => $applied,
+            nft_installed => -x $NFT ? 1 : 0,
+            ip_forward   => $fwd eq '1' ? 1 : 0,
+            interfaces   => _host_ipv4_ifaces(),
+            presets      => [map { { id => $_, name => $NAT_PRESETS->{$_}->{name} } } sort keys %$NAT_PRESETS],
+        };
+    },
+});
+
+# ============================================================
+# POST /api2/json/nodes/{node}/homelab-tools/nat-forward
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'nat_forward_add',
+    path      => 'nat-forward',
+    method    => 'POST',
+    proxyto   => 'node',
+    protected => 1,
+    description => 'Add a port forward (or all forwards of a preset) to a guest IP and apply the rules.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            preset => { type => 'string', enum => [sort keys %$NAT_PRESETS], optional => 1,
+                description => 'Use the ports of a preset instead of proto/dport/to_port.' },
+            iface => { type => 'string', maxLength => 15, description => 'Incoming interface (public side, e.g. vmbr0).' },
+            proto => { type => 'string', enum => ['tcp', 'udp', 'both'], optional => 1, default => 'tcp' },
+            dport => { type => 'string', optional => 1, maxLength => 11, description => 'Public port or range (80, 60000-60010).' },
+            to_ip => { type => 'string', maxLength => 15, description => 'Target guest IPv4.' },
+            to_port => { type => 'integer', minimum => 1, maximum => 65535, optional => 1,
+                description => 'Target port (default: same as public port).' },
+            comment => { type => 'string', optional => 1, maxLength => 64 },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        die "Invalid interface '$param->{iface}'.\n" if $param->{iface} !~ $nat_iface_re;
+        _nat_check_ipv4($param->{to_ip}, 0);
+        my $comment = $param->{comment} // '';
+        die "Comment may only contain letters, digits and ' _.,:()/+-'.\n" if $comment !~ $nat_comment_re;
+
+        my @rules;
+        if (my $pid = $param->{preset}) {
+            my $p = $NAT_PRESETS->{$pid};
+            @rules = map { { proto => $_->[0], dport => $_->[1], to_port => $_->[2] } } @{ $p->{rules} };
+            $comment = $p->{name} if $comment eq '';
+            $comment =~ s/[^A-Za-z0-9 _.,:()\/+\-]//g;
+        } else {
+            die "Public port is required.\n" if !defined($param->{dport});
+            my $dport = _nat_parse_ports($param->{dport}, 'public port');
+            die "A target port cannot be combined with a port range.\n" if $dport =~ /-/ && $param->{to_port};
+            @rules = ({ proto => $param->{proto} // 'tcp', dport => $dport, to_port => $param->{to_port} // '' });
+        }
+
+        my $added = _nat_update($param->{node}, sub {
+            my $cfg = shift;
+            my $n = 0;
+            foreach my $r (@rules) {
+                my $clash = grep {
+                    $_->{iface} eq $param->{iface} && $_->{dport} eq $r->{dport}
+                        && ($_->{proto} eq $r->{proto} || $_->{proto} eq 'both' || $r->{proto} eq 'both')
+                } @{ $cfg->{forwards} };
+                die "Port $r->{dport}/$r->{proto} on $param->{iface} is already forwarded.\n" if $clash;
+                push @{ $cfg->{forwards} }, {
+                    id => _nat_next_id($cfg->{forwards}), iface => $param->{iface}, proto => $r->{proto},
+                    dport => $r->{dport}, to_ip => $param->{to_ip}, to_port => $r->{to_port} ? int($r->{to_port}) : '',
+                    comment => $comment, enabled => 1,
+                };
+                $n++;
+            }
+            return $n;
+        });
+        return { success => 1, message => "$added port forward(s) added and applied." };
+    },
+});
+
+# ============================================================
+# DELETE /api2/json/nodes/{node}/homelab-tools/nat-forward
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'nat_forward_delete',
+    path      => 'nat-forward',
+    method    => 'DELETE',
+    proxyto   => 'node',
+    protected => 1,
+    description => 'Delete a port forward and apply the rules.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            id => { type => 'integer', minimum => 1 },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        _nat_update($param->{node}, sub {
+            my $cfg = shift;
+            my $before = @{ $cfg->{forwards} };
+            $cfg->{forwards} = [grep { $_->{id} != $param->{id} } @{ $cfg->{forwards} }];
+            die "Port forward $param->{id} not found.\n" if @{ $cfg->{forwards} } == $before;
+        });
+        return { success => 1, message => "Port forward removed." };
+    },
+});
+
+# ============================================================
+# POST /api2/json/nodes/{node}/homelab-tools/nat-masquerade
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'nat_masquerade_add',
+    path      => 'nat-masquerade',
+    method    => 'POST',
+    proxyto   => 'node',
+    protected => 1,
+    description => 'Masquerade (outgoing NAT) a private guest network behind an outgoing interface.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            source => { type => 'string', maxLength => 18, description => 'Private network, e.g. 10.10.10.0/24.' },
+            oif => { type => 'string', maxLength => 15, description => 'Outgoing interface (public side, e.g. vmbr0).' },
+            comment => { type => 'string', optional => 1, maxLength => 64 },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        _nat_check_ipv4($param->{source}, 1);
+        die "Invalid interface '$param->{oif}'.\n" if $param->{oif} !~ $nat_iface_re;
+        my $comment = $param->{comment} // '';
+        die "Comment may only contain letters, digits and ' _.,:()/+-'.\n" if $comment !~ $nat_comment_re;
+        _nat_update($param->{node}, sub {
+            my $cfg = shift;
+            die "$param->{source} via $param->{oif} is already masqueraded.\n"
+                if grep { $_->{source} eq $param->{source} && $_->{oif} eq $param->{oif} } @{ $cfg->{masquerade} };
+            push @{ $cfg->{masquerade} }, {
+                id => _nat_next_id($cfg->{masquerade}), source => $param->{source}, oif => $param->{oif}, comment => $comment,
+            };
+        });
+        return { success => 1, message => "Masquerading for $param->{source} via $param->{oif} active." };
+    },
+});
+
+# ============================================================
+# DELETE /api2/json/nodes/{node}/homelab-tools/nat-masquerade
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'nat_masquerade_delete',
+    path      => 'nat-masquerade',
+    method    => 'DELETE',
+    proxyto   => 'node',
+    protected => 1,
+    description => 'Delete a masquerade rule and apply the rules.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            id => { type => 'integer', minimum => 1 },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        _nat_update($param->{node}, sub {
+            my $cfg = shift;
+            my $before = @{ $cfg->{masquerade} };
+            $cfg->{masquerade} = [grep { $_->{id} != $param->{id} } @{ $cfg->{masquerade} }];
+            die "Masquerade rule $param->{id} not found.\n" if @{ $cfg->{masquerade} } == $before;
+        });
+        return { success => 1, message => "Masquerade rule removed." };
+    },
+});
+
+# ################################################################
+# MODULE: IP Overview
+# ################################################################
+
+sub _parse_kv_list {
+    my ($str) = @_;
+    my %h;
+    foreach my $kv (split(/,/, $str // '')) {
+        my ($k, $v) = split(/=/, $kv, 2);
+        $h{$k} = $v if defined($k);
+    }
+    return \%h;
+}
+
+sub _guest_config_lines {
+    my ($type, $vmid) = @_;
+    my $file = $type eq 'qemu' ? "/etc/pve/qemu-server/$vmid.conf" : "/etc/pve/lxc/$vmid.conf";
+    my $content = -f $file ? (eval { file_get_contents($file) } // '') : '';
+    $content =~ s/\n\[.*//s; # ignore snapshot sections
+    my %cfg;
+    foreach my $line (split(/\n/, $content)) {
+        $cfg{$1} = $2 if $line =~ /^([a-z0-9_\-]+):\s*(.*?)\s*$/;
+    }
+    return \%cfg;
+}
+
+sub _qemu_running {
+    my ($vmid) = @_;
+    my $pid = PVE::Tools::file_read_firstline("/var/run/qemu-server/$vmid.pid");
+    return ($pid && $pid =~ /^(\d+)$/ && -d "/proc/$1") ? 1 : 0;
+}
+
+# MAC (lowercase) => [ip/prefix, ...] from the QEMU guest agent
+sub _qemu_agent_ips {
+    my ($vmid) = @_;
+    my $json = '';
+    eval {
+        run_command(['qm', 'guest', 'cmd', $vmid, 'network-get-interfaces'],
+            outfunc => sub { $json .= $_[0]; }, errfunc => sub {}, timeout => 8);
+    };
+    my $list = eval { decode_json($json) } // [];
+    my %res;
+    foreach my $if (ref($list) eq 'ARRAY' ? @$list : ()) {
+        my $mac = lc($if->{'hardware-address'} // '');
+        next if !$mac || $mac eq '00:00:00:00:00:00';
+        foreach my $a (@{ $if->{'ip-addresses'} // [] }) {
+            my $ip = $a->{'ip-address'} // next;
+            next if $ip =~ /^(?:127\.|::1$|fe80:)/i;
+            push @{ $res{$mac} }, "$ip/" . ($a->{prefix} // '');
+        }
+    }
+    return \%res;
+}
+
+# (running, [ips]) for a CT via lxc-info
+sub _lxc_info {
+    my ($vmid) = @_;
+    my ($running, @ips) = (0);
+    eval {
+        run_command(['lxc-info', '-n', $vmid, '-s', '-i', '-H'], outfunc => sub {
+            my $l = $_[0];
+            if ($l =~ /^RUNNING$/) { $running = 1; }
+            elsif ($l =~ /^[0-9a-fA-F.:]+$/ && $l !~ /^(?:127\.|::1$|fe80:)/i) { push @ips, $l; }
+        }, errfunc => sub {}, noerr => 1, timeout => 5);
+    };
+    return ($running, \@ips);
+}
+
+__PACKAGE__->register_method({
+    name      => 'ip_overview',
+    path      => 'ip-overview',
+    method    => 'GET',
+    proxyto   => 'node',
+    protected => 1, # guest agent / lxc-info need root
+    description => 'IP addresses of all guests of this node (configured and live) and of the host, with duplicate detection.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Audit']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my $node = $param->{node};
+        my $vmlist = PVE::Cluster::get_vmlist() // {};
+        my @rows;
+
+        foreach my $vmid (sort { $a <=> $b } keys %{ $vmlist->{ids} // {} }) {
+            my $vm = $vmlist->{ids}->{$vmid};
+            next if ($vm->{node} // '') ne $node;
+            my $type = $vm->{type} // '';
+            next if $type ne 'qemu' && $type ne 'lxc';
+            my $cfg = _guest_config_lines($type, $vmid);
+            my $name = $type eq 'qemu' ? ($cfg->{name} // '') : ($cfg->{hostname} // '');
+
+            my ($running, $live, $ct_ips) = (0, {}, []);
+            if ($type eq 'qemu') {
+                $running = _qemu_running($vmid);
+                my $agent = _parse_kv_list($cfg->{agent} // '');
+                my $agent_on = ($cfg->{agent} // '') =~ /^1\b/ || ($agent->{enabled} // '') eq '1';
+                $live = _qemu_agent_ips($vmid) if $running && $agent_on;
+            } else {
+                ($running, $ct_ips) = _lxc_info($vmid);
+            }
+
+            my $found = 0;
+            foreach my $key (sort grep { /^net\d+$/ } keys %$cfg) {
+                my $net = _parse_kv_list($cfg->{$key});
+                my ($mac, $cfg_ip) = ('', '');
+                if ($type eq 'qemu') {
+                    foreach my $m (qw(virtio e1000 e1000e rtl8139 vmxnet3)) {
+                        $mac = $net->{$m}, last if $net->{$m};
+                    }
+                    (my $n = $key) =~ s/^net//;
+                    my $ipc = _parse_kv_list($cfg->{"ipconfig$n"} // '');
+                    $cfg_ip = join(' ', grep { $_ } ($ipc->{ip}, $ipc->{ip6}));
+                } else {
+                    $mac = $net->{hwaddr} // '';
+                    $cfg_ip = join(' ', grep { $_ } ($net->{ip}, $net->{ip6}));
+                }
+                my $live_ips = $type eq 'qemu' ? ($live->{lc($mac)} // []) : ($found ? [] : $ct_ips);
+                push @rows, {
+                    vmid => int($vmid), name => $name, type => $type, running => $running ? 1 : 0,
+                    net => $key, bridge => $net->{bridge} // '', vlan => $net->{tag} // '',
+                    mac => uc($mac), config_ip => $cfg_ip, live_ips => $live_ips,
+                    firewall => $net->{firewall} ? 1 : 0,
+                };
+                $found = 1;
+            }
+            push @rows, { vmid => int($vmid), name => $name, type => $type, running => $running ? 1 : 0,
+                net => '', bridge => '', vlan => '', mac => '', config_ip => '', live_ips => [], firewall => 0 }
+                if !$found;
+        }
+
+        my $host = _host_ipv4_ifaces();
+
+        # duplicate detection (address without prefix)
+        my %seen;
+        my $addrs_of = sub {
+            my ($r) = @_;
+            my @a = map { (split('/', $_))[0] } grep { $_ && !/^(?:dhcp|auto|manual)$/i } (split(/\s+/, $r->{config_ip} // ''), @{ $r->{live_ips} });
+            my %u = map { $_ => 1 } @a;
+            return keys %u;
+        };
+        foreach my $r (@rows) { push @{ $seen{$_} }, "$r->{vmid}" foreach $addrs_of->($r); }
+        foreach my $h (@$host) { push @{ $seen{(split('/', $_))[0]} }, "host:$h->{name}" foreach @{ $h->{ips} }; }
+        foreach my $r (@rows) {
+            my @dups = grep { my %o = map { $_ => 1 } @{ $seen{$_} }; scalar(keys %o) > 1 } $addrs_of->($r);
+            $r->{duplicate} = join(' ', @dups);
+        }
+
+        return { guests => \@rows, host => $host };
+    },
+});
+
+# ################################################################
+# MODULE: Disk Health
+# ################################################################
+
+sub _smart_attr {
+    my ($table, @ids) = @_;
+    foreach my $a (@{ $table // [] }) {
+        next if ref($a) ne 'HASH';
+        foreach my $id (@ids) {
+            return $a if ($a->{id} // -1) == $id;
+        }
+    }
+    return undef;
+}
+
+sub _disk_smart {
+    my ($dev, $rota) = @_;
+    my $json = '';
+    run_command(['smartctl', '-j', '-a', '-n', 'standby', "/dev/$dev"],
+        outfunc => sub { $json .= $_[0]; }, errfunc => sub {}, noerr => 1, timeout => 30);
+    my $s = eval { decode_json($json) } // {};
+    my $res = { health => 'UNKNOWN', warnings => [] };
+    my $msgs = join(' ', map { $_->{string} // '' } @{ $s->{smartctl}->{messages} // [] });
+    if ($msgs =~ /STANDBY/i) {
+        $res->{health} = 'STANDBY';
+        return $res;
+    }
+    if (ref($s->{smart_status}) eq 'HASH' && defined($s->{smart_status}->{passed})) {
+        $res->{health} = $s->{smart_status}->{passed} ? 'PASSED' : 'FAILED';
+    }
+    $res->{temperature} = $s->{temperature}->{current} if ref($s->{temperature}) eq 'HASH';
+    $res->{power_on_hours} = $s->{power_on_time}->{hours} if ref($s->{power_on_time}) eq 'HASH';
+
+    my $w = $res->{warnings};
+    my $table = (ref($s->{ata_smart_attributes}) eq 'HASH') ? $s->{ata_smart_attributes}->{table} : undef;
+    if ($table) {
+        my %names = (5 => 'reallocated sectors', 197 => 'pending sectors', 198 => 'uncorrectable sectors');
+        foreach my $id (5, 197, 198) {
+            my $a = _smart_attr($table, $id) or next;
+            my $raw = $a->{raw}->{value} // 0;
+            $res->{"attr_$id"} = $raw;
+            push @$w, "$raw $names{$id}" if $raw > 0;
+        }
+        # SSD wear: remaining life in normalized value of 177/231/233/202
+        if (my $a = _smart_attr($table, 177, 231, 233, 202)) {
+            $res->{wearout} = 100 - ($a->{value} // 100) if defined($a->{value}) && $a->{value} <= 100;
+        }
+    }
+    if (ref(my $nv = $s->{nvme_smart_health_information_log}) eq 'HASH') {
+        $res->{wearout} = $nv->{percentage_used} if defined($nv->{percentage_used});
+        $res->{media_errors} = $nv->{media_errors} // 0;
+        push @$w, "$nv->{media_errors} media errors" if ($nv->{media_errors} // 0) > 0;
+        push @$w, "critical warning $nv->{critical_warning}" if ($nv->{critical_warning} // 0) != 0;
+        push @$w, "spare $nv->{available_spare}%" if defined($nv->{available_spare}) && defined($nv->{available_spare_threshold})
+            && $nv->{available_spare} <= $nv->{available_spare_threshold};
+    }
+    push @$w, "wearout $res->{wearout}%" if defined($res->{wearout}) && $res->{wearout} >= 80;
+    my $tmax = $rota ? 55 : 70;
+    push @$w, "temperature $res->{temperature} C" if defined($res->{temperature}) && $res->{temperature} >= $tmax;
+    unshift @$w, 'SMART self-assessment FAILED' if $res->{health} eq 'FAILED';
+    return $res;
+}
+
+__PACKAGE__->register_method({
+    name      => 'disk_health',
+    path      => 'disk-health',
+    method    => 'GET',
+    proxyto   => 'node',
+    protected => 1, # smartctl / zpool need root
+    description => 'SMART summary of all disks (sleeping disks are not woken up) and ZFS pool health.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Audit']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my $json = '';
+        run_command(['lsblk', '-J', '-d', '-b', '-o', 'NAME,TYPE,SIZE,MODEL,SERIAL,ROTA,TRAN'],
+            outfunc => sub { $json .= $_[0]; }, timeout => 10);
+        my $devs = (eval { decode_json($json) } // {})->{blockdevices} // [];
+        my $have_smart = -x '/usr/sbin/smartctl' || -x '/sbin/smartctl';
+
+        my @disks;
+        foreach my $d (@$devs) {
+            next if ($d->{type} // '') ne 'disk';
+            next if $d->{name} =~ /^(?:loop|zram|rbd|nbd|zd|dm-)/;
+            my $rota = $d->{rota} ? 1 : 0; # JSON true/false or "1"/"0"
+            my $info = {
+                dev => "/dev/$d->{name}", model => $d->{model} // '', serial => $d->{serial} // '',
+                size => int($d->{size} // 0), type => ($d->{tran} // '') eq 'nvme' ? 'nvme' : ($rota ? 'hdd' : 'ssd'),
+                health => 'UNKNOWN', warnings => [],
+            };
+            if ($have_smart) {
+                my $s = eval { _disk_smart($d->{name}, $rota) };
+                $info = { %$info, %$s } if $s;
+            }
+            push @disks, $info;
+        }
+
+        my @pools;
+        if (-x '/sbin/zpool' || -x '/usr/sbin/zpool') {
+            eval {
+                run_command(['zpool', 'list', '-H', '-p', '-o', 'name,health,size,alloc,free,frag,cap'], outfunc => sub {
+                    my ($name, $health, $size, $alloc, $free, $frag, $cap) = split(/\t/, $_[0]);
+                    push @pools, { name => $name, health => $health, size => $size + 0, alloc => $alloc + 0,
+                        free => $free + 0, frag => $frag, cap => $cap };
+                }, errfunc => sub {}, timeout => 15);
+            };
+            foreach my $p (@pools) {
+                my ($scan, $errors) = ('', '');
+                eval {
+                    run_command(['zpool', 'status', $p->{name}], outfunc => sub {
+                        $scan = $1 if $_[0] =~ /^\s*scan:\s*(.*)$/;
+                        $errors = $1 if $_[0] =~ /^\s*errors:\s*(.*)$/;
+                    }, errfunc => sub {}, timeout => 15);
+                };
+                $p->{scan} = $scan;
+                $p->{errors} = $errors;
+            }
+        }
+
+        return { disks => \@disks, pools => \@pools, smartctl => $have_smart ? 1 : 0 };
+    },
+});
+
+# ################################################################
+# MODULE: Certificates
+# ################################################################
+
+sub _cert_row {
+    my ($source, $name, $file) = @_;
+    my $info = eval { PVE::Certificate::get_certificate_info($file) };
+    return { source => $source, name => $name, file => $file, error => "$@" =~ s/\s+$//r } if !$info;
+    my $notafter = $info->{notafter};
+    return {
+        source   => $source,
+        name     => $name,
+        file     => $file,
+        subject  => $info->{subject} // '',
+        issuer   => $info->{issuer} // '',
+        domains  => join(', ', @{ $info->{san} // [] }),
+        notafter => $notafter,
+        days_left => defined($notafter) ? int(($notafter - time()) / 86400) : undef,
+    };
+}
+
+__PACKAGE__->register_method({
+    name      => 'certificates',
+    path      => 'certificates',
+    method    => 'GET',
+    protected => 1, # NPMplus API via pct exec needs root
+    description => 'Expiry overview: PVE certificates of all cluster nodes and the certificates of NPMplus.',
+    permissions => {
+        check => ['perm', '/', ['Sys.Audit']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my @rows;
+
+        if (opendir(my $dh, '/etc/pve/nodes')) {
+            foreach my $n (sort grep { !/^\./ } readdir($dh)) {
+                my $dir = "/etc/pve/nodes/$n";
+                next if !-d $dir;
+                if (-f "$dir/pveproxy-ssl.pem") {
+                    push @rows, _cert_row('PVE', "$n (custom/ACME)", "$dir/pveproxy-ssl.pem");
+                }
+                push @rows, _cert_row('PVE', "$n (self-signed)", "$dir/pve-ssl.pem") if -f "$dir/pve-ssl.pem";
+            }
+            closedir($dh);
+        }
+        push @rows, _cert_row('PVE', 'Cluster root CA', '/etc/pve/pve-root-ca.pem') if -f '/etc/pve/pve-root-ca.pem';
+
+        my $npm_note = '';
+        my $ctid = _proxy_get_ctid();
+        if ($ctid) {
+            my $vm = (PVE::Cluster::get_vmlist() // {})->{ids}->{$ctid};
+            my $owner = $vm ? ($vm->{node} // '') : '';
+            if ($owner ne PVE::INotify::nodename()) {
+                $npm_note = "NPMplus certificates: open this tab on node $owner (CT $ctid runs there).";
+            } else {
+                my $certs = eval { _npm_api('GET', '/nginx/certificates') };
+                if (my $err = $@) {
+                    $npm_note = "NPMplus certificates not available: $err";
+                    $npm_note =~ s/\s+$//;
+                }
+                foreach my $c (ref($certs) eq 'ARRAY' ? @$certs : ()) {
+                    next if ref($c) ne 'HASH';
+                    my $exp;
+                    if (($c->{expires_on} // '') =~ /^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d):(\d\d)/) {
+                        require Time::Local;
+                        $exp = eval { Time::Local::timegm($6, $5, $4, $3, $2 - 1, $1) };
+                    }
+                    push @rows, {
+                        source => 'NPMplus', name => $c->{nice_name} // "#$c->{id}",
+                        domains => join(', ', @{ $c->{domain_names} // [] }),
+                        issuer => $c->{provider} // '', subject => '', file => '',
+                        notafter => $exp, days_left => defined($exp) ? int(($exp - time()) / 86400) : undef,
+                    };
+                }
+            }
+        }
+
+        return { certificates => \@rows, note => $npm_note };
     },
 });
 
