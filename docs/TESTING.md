@@ -3,6 +3,12 @@
 Never test on a production host first. A throw-away PVE 9.3.x VM (nested
 virtualization is fine) is ideal; take a snapshot of it before installing.
 
+## 0. Preferred: install the .deb package
+
+Get `hotte-pve-tools_0.9.0_all.deb` from GitHub (*Actions → Build → Artifacts*, or a release) or build it with
+`./build-deb.sh`, copy it to the host and run `apt install ./hotte-pve-tools_0.9.0_all.deb`. The package runs the
+same installer (checks + rollback). Then continue with section 3. Sections 1-2 are the manual way.
+
 ## 1. Copy the plugin to the host
 
 From the machine with the plugin folder (Windows: PowerShell or WinSCP):
@@ -68,6 +74,19 @@ console (F12) and select the node.
 | 25 | Log in as a user with only `PVEAuditor` on `/` | Tabs visible, changes fail with "permission check failed"; a user without `Sys.Audit` on the node sees no plugin tabs |
 | 26 | Cluster (if available): open *Reverse Proxy* / *Host Backup* on the other node | Reverse Proxy works on both nodes (card *Node* shows where the CT runs); Host Backup shows that node's own settings |
 
+| 27 | Node menu | One entry *Hotte Lab Tools* (overview page with version 0.9.0), all tools listed below it; selecting a tool and reloading the page (F5) keeps the selection |
+| 28 | *Reverse Proxy → Proxmox VE Route* (DNS of a test domain points to NPMplus, ACME account exists), *Node certificate* on | Proxy host appears (NPMplus UI: ACME pass-through on, port 80); then the order task ends with `TASK OK`; *Certificates* shows the Let's Encrypt certificate of the node; `https://<domain>` opens the PVE UI, console (noVNC) works |
+| 29 | Same, but NPMplus reached via port forward 80/443 on the public interface | Order still works (challenge goes to the node's private IP, not forwarded) |
+| 30 | *Proxmox VE Route* a second time with the same domain | Error "already exists" |
+| 31 | *Port Forwarding → Options*: Hairpin NAT on | From a CT in 10.10.10.0/24: `curl http://<public-ip>/` reaches the forwarded CT; `nft list table ip pve_homelab_nat` shows `hairpin` rules |
+| 32 | *Options*: IPv6 forwarding on, uplink vmbr0 | `sysctl net.ipv6.conf.all.forwarding` = 1, `net.ipv6.conf.vmbr0.accept_ra` = 2, host keeps its IPv6 address/route; off again removes `/etc/sysctl.d/99-pve-homelab-ipv6.conf` |
+| 33 | *Network Wizard → Create private NAT network* (defaults) | Task "reload network" OK, `vmbr1` with 10.10.10.1/24 in System → Network, masquerade rule in Port Forwarding, a CT on vmbr1 with 10.10.10.10/24 gw 10.10.10.1 reaches the internet |
+| 34 | *Network Wizard* with a pending change in System → Network | Wizard refuses with "pending network changes" |
+| 35 | *Host Backup → Configure*: Notification *always*, *Back up now* | Task log ends with "notification sent (info)"; mail/target from Datacenter → Notifications receives "Host backup ok on <node>" |
+| 36 | `.deb`: `apt install ./hotte-pve-tools_0.9.0_all.deb` | Same result as `install.sh install`; `dpkg -s hotte-pve-tools` installed |
+| 37 | `.deb`: simulate a pve-manager update: `apt install --reinstall pve-manager` | Output contains "Re-applying Hotte Lab Tools patches"; menu still there after Ctrl+Shift+R |
+| 38 | `.deb`: `apt remove hotte-pve-tools` | Patches removed (`grep -c homelab` = 0 in both files), PVE UI stock |
+
 Optional backup stress test: start a backup, then *Force Kill* → only that
 backup's processes die, `qm config <vmid>` shows no `lock: backup` afterwards.
 
@@ -84,5 +103,6 @@ GUI must look like stock PVE after Ctrl+Shift+R.
 
 ## 6. After a pve-manager update
 
-`apt dist-upgrade` replaces `Nodes.pm` and `index.html.tpl`; the plugin tabs
-disappear but PVE keeps working. Re-run `bash install.sh install`.
+`apt dist-upgrade` replaces `Nodes.pm` and `index.html.tpl`. With the .deb package the dpkg trigger re-applies
+the patches automatically (see item 37). Without the package the plugin menu disappears but PVE keeps working;
+re-run `bash install.sh install`.

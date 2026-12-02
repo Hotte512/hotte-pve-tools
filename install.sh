@@ -9,7 +9,7 @@ set -euo pipefail
 
 PLUGIN_NAME="pve-homelab-tools"   # internal id (markers/backups), keep for compatibility
 DISPLAY_NAME="Hotte Lab Tools for Proxmox VE"
-PLUGIN_VERSION="0.8.0"
+PLUGIN_VERSION="0.9.0"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Paths
@@ -18,6 +18,9 @@ PVE_API_DIR="/usr/share/perl5/PVE/API2"
 INDEX_TPL="${PVE_MANAGER_DIR}/index.html.tpl"
 NODES_PM="${PVE_API_DIR}/Nodes.pm"
 PLUGIN_JS_DIR="${PVE_MANAGER_DIR}/js/homelab"
+NOTIFY_TPL_DIR="${PVE_MANAGER_DIR}/templates/default"
+# NONINTERACTIVE=1 (set by the .deb maintainer scripts): never prompt
+NONINTERACTIVE="${NONINTERACTIVE:-0}"
 BACKUP_SUFFIX=".distrib-${PLUGIN_NAME}"
 
 MARK_BEGIN="BEGIN ${PLUGIN_NAME}"
@@ -66,6 +69,10 @@ preflight() {
         exit 1
     elif [[ "$pve_major" -ne 9 ]]; then
         log_warn "PVE version $pve_ver detected. This plugin is built for PVE 9.x."
+        if [[ "$NONINTERACTIVE" == 1 ]]; then
+            log_error "Refusing to install on PVE $pve_ver without confirmation."
+            exit 1
+        fi
         read -rp "Continue anyway? [y/N] " response
         [[ "$response" =~ ^[yY]$ ]] || exit 0
     else
@@ -136,6 +143,18 @@ install_gui() {
         command install -m 0644 "$js_file" "${PLUGIN_JS_DIR}/$(basename "$js_file")"
         log_ok "Installed $(basename "$js_file")"
     done
+}
+
+# ============================================================
+# Notification templates (host backup), used by PVE::Notify
+# ============================================================
+install_templates() {
+    [[ -d "${SCRIPT_DIR}/templates" && -d "$NOTIFY_TPL_DIR" ]] || return 0
+    for t in "${SCRIPT_DIR}"/templates/homelab-*.hbs; do
+        [[ -f "$t" ]] || continue
+        command install -m 0644 "$t" "${NOTIFY_TPL_DIR}/$(basename "$t")"
+    done
+    log_ok "Installed notification templates"
 }
 
 # ============================================================
@@ -258,6 +277,7 @@ do_install() {
     backup_originals
     install_api
     install_gui
+    install_templates
     patch_index
     patch_nodes_api
     restart_services
@@ -265,11 +285,14 @@ do_install() {
 
     echo ""
     log_ok "Installation complete!"
-    log_info "Open the PVE web UI and select a node: new entries 'Backup Tasks', 'Certificates',"
-    log_info "'Disk Health', 'Host Backup', 'IP Overview', 'Port Forwarding', 'Reverse Proxy',"
-    log_info "'Simple Firewall', 'Single Node', 'Network Storage'."
+    log_info "Open the PVE web UI and select a node: new menu entry 'Hotte Lab Tools' with all tools."
     log_info "In a cluster: install on every node."
-    log_warn "pve-manager updates overwrite the patches - run this installer again afterwards."
+    if dpkg-query -W -f='${Status}' hotte-pve-tools 2>/dev/null | grep -q 'ok installed'; then
+        log_info "Installed as package: pve-manager updates are re-patched automatically."
+    else
+        log_warn "pve-manager updates overwrite the patches - run this installer again afterwards"
+        log_warn "(or install the .deb package, which does that automatically)."
+    fi
     echo ""
 }
 
@@ -296,6 +319,7 @@ do_uninstall() {
 
     rm -f "${PVE_API_DIR}/HomelabTools.pm"
     rm -rf "$PLUGIN_JS_DIR"
+    rm -f "${NOTIFY_TPL_DIR}"/homelab-host-backup-*.hbs
     log_ok "Plugin files removed."
 
     # The host backup timer calls the plugin API -> disable it (re-enabled by install).
@@ -315,6 +339,24 @@ do_uninstall() {
     echo ""
     log_ok "Uninstall complete!"
     echo ""
+}
+
+# ============================================================
+# Re-apply the patches after pve-manager replaced index.html.tpl
+# or Nodes.pm (dpkg trigger of the .deb package). Files of the
+# plugin itself are still in place, only the two patches are redone.
+# ============================================================
+do_repatch() {
+    NONINTERACTIVE=1
+    log_info "Re-applying ${DISPLAY_NAME} patches after a pve-manager update..."
+    preflight
+    backup_originals
+    install_api
+    install_gui
+    install_templates
+    patch_index
+    patch_nodes_api
+    restart_services
 }
 
 # ============================================================
@@ -342,8 +384,11 @@ case "${1:-install}" in
     status|--status)
         do_status
         ;;
+    repatch)
+        do_repatch
+        ;;
     *)
-        echo "Usage: $0 {install|uninstall|status}"
+        echo "Usage: $0 {install|uninstall|status|repatch}"
         exit 1
         ;;
 esac

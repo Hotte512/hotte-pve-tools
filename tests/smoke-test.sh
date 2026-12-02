@@ -63,6 +63,11 @@ api_get() {
         bad "GET homelab-tools${path}: $out"
     fi
 }
+ls /usr/share/pve-manager/templates/default/homelab-host-backup-*.hbs >/dev/null 2>&1 \
+    && ok "notification templates installed" || bad "notification templates missing"
+if dpkg-query -W -f='${Status}' hotte-pve-tools 2>/dev/null | grep -q 'ok installed'; then
+    info "installed as package hotte-pve-tools $(dpkg-query -W -f='${Version}' hotte-pve-tools)"
+fi
 api_get ""
 api_get "/storage-status"
 api_get "/backup-status"

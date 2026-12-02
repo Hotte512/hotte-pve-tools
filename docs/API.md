@@ -307,6 +307,27 @@ NPMplus web UI (`https://<ct-ip>:81`), then the login is entered with `proxy-con
 The container is unprivileged, starts on boot, and gets the installer's default size (cores/RAM/disk).
 Permissions: `Sys.Modify` on `/` and `VM.Allocate` on `/vms/{ctid}`.
 
+### `POST /nodes/{node}/homelab-tools/proxy-pve-route`
+
+Creates an NPMplus proxy host for the PVE web UI of a node: `https://<domain>` → `https://<target>:8006`, with the
+NPMplus · Hotte option **ACME pass-through** (`npmplus_acme_passthrough`): NPMplus answers its own http-01
+challenges, all other tokens go to `http://<target>:<acme-port>`. So the node can order its own Let's Encrypt
+certificate (PVE ACME, standalone plugin on port 80) although ports 80/443 belong to NPMplus. Request buffering is
+disabled for ISO uploads. Refuses a second proxy host with the same domain. Forwarded to the NPMplus node.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `domain` | string | yes | – | e.g. `pve.example.com` (DNS must point to NPMplus) |
+| `target` | IPv4 | yes | – | node IP as seen from the NPMplus CT |
+| `target-node` | string | no | – | only used for the description |
+| `pve-port` | integer | no | 8006 | |
+| `acme-port` | integer | no | 80 | |
+| `ssl` | boolean | no | 1 | Let's Encrypt certificate for NPMplus too, force HTTPS |
+| `access_list_id` | integer | no | – | does not apply to the ACME path |
+
+The GUI then uses the native API of the node (as *Node → Certificates → ACME*): `PUT /nodes/{node}/config`
+(`acme: account=<account>,domains=<…;domain>`) and `POST /nodes/{node}/certificates/acme/certificate` (task).
+
 ---
 
 ## Simple Firewall
@@ -389,6 +410,7 @@ Full replace of the settings; optional values that are omitted are cleared, `sec
 | `excludes` | string | no | pxar exclude patterns |
 | `encrypt` | boolean | no | client-side encryption, key is created on first save |
 | `schedule_enabled`, `schedule` | boolean, string | no | systemd calendar event, validated with `systemd-analyze calendar` |
+| `notify` | `failure` \| `always` \| `never` | no | PVE notification after a run (default `failure`, also warnings) |
 | `keep-last/daily/weekly/monthly/yearly` | integer | no | prune after each backup |
 
 ### `POST host-backup-test` — `Sys.Audit`
@@ -404,6 +426,8 @@ Parameters `server`, `port`. Reads the certificate fingerprint without verifying
 Worker task `homelabhostbackup` (UPID). `proxmox-backup-client backup <name>.pxar:<path> … --backup-type host
 --backup-id <id> [--ns] [--keyfile|--crypt-mode none] [--exclude …]`, then `prune` if retention is set.
 Missing paths are skipped with a warning. Also called by the timer via `pvesh`.
+Afterwards a notification is sent through the PVE notification system (`PVE::Notify`, template
+`homelab-host-backup`, fields `type=homelab-host-backup`, `hostname=<node>`), depending on `notify`.
 
 ### `GET host-backup-snapshots` — `Sys.Audit`
 
@@ -428,7 +452,8 @@ checked with `nft -c` and only saved if it applies.
 
 ### `GET nat-status` — `Sys.Audit`
 
-`{ forwards[], masquerade[], applied, nft_installed, ip_forward, interfaces[{ name, ips[], default_route }], presets[] }`
+`{ forwards[], masquerade[], applied, nft_installed, ip_forward, interfaces[{ name, ips[], default_route }], presets[],
+hairpin, ipv6_forward, ipv6_uplink, ipv6_forward_active }`
 
 ### `POST nat-forward` — `Sys.Modify`
 
@@ -448,7 +473,26 @@ checked with `nft -c` and only saved if it applies.
 
 ### `DELETE nat-masquerade` — parameter `id`
 
+### `POST nat-options` — `Sys.Modify`
+
+| Parameter | Type | Description |
+|---|---|---|
+| `hairpin` | boolean | Hairpin NAT: for every forward a second DNAT rule `iifname != <iface> ip daddr { <public IPs of iface> }`, plus `ct status dnat ip saddr <net> ip daddr <net> masquerade` for every masqueraded network. Public IPs are read when the rules are applied. |
+| `ipv6_forward` | boolean | `net.ipv6.conf.all.forwarding=1` (`/etc/sysctl.d/99-pve-homelab-ipv6.conf`), routed IPv6, no NAT |
+| `ipv6_uplink` | string | uplink that gets `accept_ra=2` (keeps SLAAC/RA), empty = none |
+
 ---
+
+## Network Wizard
+
+GUI only, no own endpoints. It uses the native PVE network API and the NAT endpoints above:
+
+1. `POST /nodes/{node}/network` (type `bridge`, `iface`, `cidr`, optional `cidr6`, `autostart`, `comments`, no `bridge_ports`)
+2. `PUT /nodes/{node}/network` (apply, returns a UPID)
+3. `POST nat-masquerade` (source = bridge network, comment = bridge name), if enabled
+4. `POST nat-options` (`hairpin`; `ipv6_forward` + `ipv6_uplink` when an IPv6 address is set)
+
+The wizard refuses to start while `GET /nodes/{node}/network` reports pending changes.
 
 ## IP Overview
 

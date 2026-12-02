@@ -7,6 +7,28 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [0.9.0] - 2026-12-02
+
+Not yet tested on a real host (see `docs/TESTING.md`, items 27-38).
+
+### Added
+- **Debian package** `hotte-pve-tools_<version>_all.deb` (`build-deb.sh`, built by the GitHub workflow on every push,
+  attached to releases for `v*` tags). Installs via `apt install ./hotte-pve-tools_*.deb`; a dpkg file trigger on
+  `index.html.tpl` and `Nodes.pm` re-applies the patches automatically after pve-manager updates. The manual
+  `install.sh` keeps working.
+- **Reverse Proxy: Proxmox VE route.** Creates the NPMplus proxy host for the web UI of the node (port 8006) with
+  ACME pass-through (NPMplus · Hotte), sets the domain in the node's ACME settings and orders the node certificate.
+- **Network Wizard** tab: private NAT network for hosted servers (e.g. Hetzner) in one step: new bridge
+  without ports (IPv4, optional IPv6), network reload, masquerading, hairpin NAT, IPv6 forwarding.
+- **Port Forwarding:** *Options* for hairpin NAT (guests reach port forwards via the public IP) and IPv6 forwarding
+  (`accept_ra=2` on the uplink).
+- **Host Backup:** notification after a run through *Datacenter → Notifications* (on failure/always/never).
+- **Menu:** all tools are grouped under one entry *Hotte Lab Tools* with an overview page.
+
+### Changed
+- Installer: `repatch` command (used by the package), no prompts with `NONINTERACTIVE=1`, installs the notification
+  templates to `/usr/share/pve-manager/templates/default/`.
+
 ## [0.8.0] - 2026-11-29
 
 Not yet tested on a real host (see `docs/TESTING.md`, items 7a/7b and 15-26).

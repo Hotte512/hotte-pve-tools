@@ -1,0 +1,18 @@
+Package: hotte-pve-tools
+Version: @VERSION@
+Architecture: all
+Maintainer: Hotte512 <noreply@users.noreply.github.com>
+Depends: pve-manager (>= 9.0), perl, libjson-perl
+Recommends: nftables, smartmontools, proxmox-backup-client
+Section: admin
+Priority: optional
+Homepage: https://github.com/Hotte512/hotte-pve-tools
+Description: Hotte Lab Tools for Proxmox VE (web UI plugin)
+ Adds a "Hotte Lab Tools" entry to the node view of the Proxmox VE web UI:
+ network storage reconnect, backup task cleanup, single node mode, simple
+ firewall presets, NPMplus reverse proxy, host backup to PBS, port
+ forwarding/NAT, network wizard, IP overview, disk health and certificates.
+ .
+ The package patches index.html.tpl and Nodes.pm of pve-manager and re-applies
+ the patches automatically when pve-manager is updated (dpkg file trigger).
+ Independent project, not affiliated with Proxmox Server Solutions GmbH.

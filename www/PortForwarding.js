@@ -61,6 +61,11 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                 'fa-random', active ? (d.applied ? '#27ae60' : '#e74c3c') : '#999'));
             html.push(PVE.homelab.card('IP forwarding', d.ip_forward ? gettext('on') : gettext('off'),
                 'fa-exchange', d.ip_forward ? '#27ae60' : '#e67e22'));
+            html.push(PVE.homelab.card('Hairpin NAT', d.hairpin ? gettext('on') : gettext('off'),
+                'fa-retweet', d.hairpin ? '#27ae60' : '#999'));
+            html.push(PVE.homelab.card(gettext('IPv6 forwarding'),
+                d.ipv6_forward_active ? gettext('on') : gettext('off'),
+                'fa-globe', d.ipv6_forward_active ? '#27ae60' : '#999'));
             (d.interfaces || []).forEach(function(i) {
                 html.push(PVE.homelab.card(i.name + (i.default_route ? ' (' + gettext('default route') + ')' : ''),
                     (i.ips || []).join(', '), 'fa-sitemap', '#3498db'));
@@ -191,6 +196,52 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                 });
         },
 
+        onOptions: function() {
+            var me = this;
+            var st = me.status || {};
+            var ifs = me.ifaceItems();
+            var uplinks = [['', gettext('none')]].concat(ifs.items);
+            PVE.homelab.formWindow(gettext('NAT options'), 560, [
+                {
+                    xtype: 'proxmoxcheckbox', name: 'hairpin', fieldLabel: 'Hairpin NAT', inputValue: 1, uncheckedValue: 0,
+                    checked: !!st.hairpin,
+                    boxLabel: gettext('guests reach port forwards via the public IP'),
+                },
+                {
+                    xtype: 'component',
+                    html: '<div style="color: #666; margin: 0 0 12px 155px;">' +
+                        gettext('Needs a masquerade rule for the guest network. The public IPs are read when the rules are applied; after an IP change, save the options again.') +
+                        '</div>',
+                },
+                {
+                    xtype: 'proxmoxcheckbox', name: 'ipv6_forward', fieldLabel: gettext('IPv6 forwarding'), inputValue: 1, uncheckedValue: 0,
+                    checked: !!st.ipv6_forward,
+                    boxLabel: gettext('route IPv6 to guests (no NAT)'),
+                },
+                {
+                    xtype: 'proxmoxKVComboBox', name: 'ipv6_uplink', fieldLabel: gettext('IPv6 uplink'), comboItems: uplinks,
+                    value: st.ipv6_uplink || ifs.def || '', editable: true, deleteEmpty: false,
+                },
+                {
+                    xtype: 'component',
+                    html: '<div style="color: #666; margin: 0 0 0 155px;">' +
+                        gettext('The uplink gets accept_ra=2, so it keeps its IPv6 address from router advertisements. Guests need addresses from a routed IPv6 subnet (e.g. a /64 of the provider routed to the host).') +
+                        '</div>',
+                },
+            ], gettext('Save'), function(values, win) {
+                values.ipv6_uplink = win.down('[name=ipv6_uplink]').getValue() || '';
+                PVE.homelab.request({
+                    url: me.api('nat-options'),
+                    params: values,
+                    win: win,
+                    success: function(data) {
+                        me.setStatus(PVE.homelab.resultHtml(true, data.message));
+                        me.load();
+                    },
+                });
+            });
+        },
+
         onRefresh: function() {
             this.setStatus('');
             this.load();
@@ -198,6 +249,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
     },
 
     tbar: [
+        { text: gettext('Options'), iconCls: 'fa fa-sliders', handler: 'onOptions' },
         { text: gettext('Refresh'), iconCls: 'fa fa-refresh', handler: 'onRefresh' },
         '->',
         { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #666;' },

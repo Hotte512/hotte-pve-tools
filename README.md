@@ -4,7 +4,7 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 
 **HomeLab convenience tools for Proxmox VE 9.x** — a GUI plugin collection for single-node and small-cluster setups.
 
-> **Version 0.8.0** · PVE 9.x (code checked against pve-manager 9.3.1; host test pending, see [docs/TESTING.md](docs/TESTING.md)) · [CHANGELOG](CHANGELOG.md)
+> **Version 0.9.0** · PVE 9.x (code checked against pve-manager 9.3.1; host test pending, see [docs/TESTING.md](docs/TESTING.md)) · [CHANGELOG](CHANGELOG.md)
 
 ---
 
@@ -16,14 +16,15 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 | [Backup Force Stop](#-backup-force-stop) | 0.2.0 | ✅ Active | Kill hanging backups + cleanup locks |
 | [Single Node Mode](#-single-node-mode) | 0.3.0 | ✅ Active | Cluster/quorum status, disable HA services |
 | [Simple Firewall](#-simple-firewall) | 0.4.0 | ✅ Active | Preset-based firewall rules + overview |
-| [Reverse Proxy](#-reverse-proxy-manager) | 0.8.0 | ✅ Active | NPMplus LXC + proxy host GUI, works from every cluster node |
-| [Host Backup](#-host-backup-pbs) | 0.8.0 | 🆕 New | Host paths to Proxmox Backup Server, scheduled |
-| [Port Forwarding](#-port-forwarding--nat) | 0.8.0 | 🆕 New | DNAT/masquerade for guests (nftables), presets |
+| [Reverse Proxy](#-reverse-proxy-manager) | 0.9.0 | ✅ Active | NPMplus LXC + proxy host GUI, PVE route with ACME pass-through for the node certificate |
+| [Host Backup](#-host-backup-pbs) | 0.9.0 | 🆕 New | Host paths to Proxmox Backup Server, scheduled, PVE notifications |
+| [Port Forwarding](#-port-forwarding--nat) | 0.9.0 | 🆕 New | DNAT/masquerade for guests (nftables), presets, hairpin NAT, IPv6 forwarding |
+| [Network Wizard](#-port-forwarding--nat) | 0.9.0 | 🆕 New | Private NAT network for hosted servers (e.g. Hetzner) in one step |
 | [IP Overview](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | All guest/host IPs, duplicate detection |
 | [Disk Health](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | SMART + ZFS pool summary |
 | [Certificates](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | Expiry of PVE and NPMplus certificates |
-| Hetzner Network | — | 🔲 Planned | Hetzner IP/vSwitch wizard |
 
+All tools are grouped under one node menu entry **Hotte Lab Tools**.
 Tabs are only shown to users with the matching privilege (`Sys.Audit` on the node, `Datastore.Audit` for storage).
 In a cluster install the plugin on **every** node: node-local endpoints are forwarded to the selected node.
 
@@ -31,21 +32,26 @@ In a cluster install the plugin on **every** node: node-local endpoints are forw
 
 ## Installation
 
+**Recommended: Debian package** (re-applies the patches automatically after pve-manager updates):
+
 ```bash
-# Download & extract
-tar xzf hotte-pve-tools-v0.8.0.tar.gz
-cd hotte-pve-tools
-
-# Install (as root)
-bash install.sh install
-
+# hotte-pve-tools_<version>_all.deb from GitHub Actions (artifact) / Releases, or ./build-deb.sh
+apt install ./hotte-pve-tools_0.9.0_all.deb
 # Reload browser (Ctrl+Shift+R)
+```
+
+**Manual:**
+
+```bash
+cd hotte-pve-tools
+bash install.sh install     # as root
 ```
 
 ### Uninstall
 
 ```bash
-bash install.sh uninstall
+apt remove hotte-pve-tools      # package
+bash install.sh uninstall       # manual install
 ```
 
 Removes only the marked plugin blocks from the PVE files and the plugin files; data in `/etc/pve/homelab-tools/` is kept.
@@ -53,7 +59,8 @@ User manual (German): [docs/HANDBUCH.md](docs/HANDBUCH.md).
 
 ### After PVE updates
 
-PVE updates may overwrite patched files. Re-run `bash install.sh install` after upgrading.
+pve-manager updates replace the patched files. The package patches them again automatically (dpkg trigger);
+after a manual install re-run `bash install.sh install`.
 
 ---
 
@@ -175,6 +182,10 @@ Internet → Port 80/443 → NPMplus LXC → Internal VMs/CTs
 - **Login stays on the host** — stored root-only in `/etc/pve/priv/homelab-tools/`, never sent to the browser;
   API calls run inside the container, the admin port need not be reachable from the host
 - **Open NPMplus** — button opens the full NPMplus UI for everything else (certificates, streams, settings)
+- **Proxmox VE Route** — proxy host for the web UI of the node (8006) with NPMplus · Hotte *ACME pass-through*:
+  NPMplus answers its own http-01 challenges, the rest goes to port 80 of the node, so the node can order its own
+  Let's Encrypt certificate (PVE ACME standalone) while NPMplus owns ports 80/443. The GUI also sets the domain in
+  the node's ACME config and orders the certificate.
 
 ### First setup
 
@@ -193,6 +204,7 @@ Internet → Port 80/443 → NPMplus LXC → Internal VMs/CTs
 | `POST` | `/nodes/{node}/homelab-tools/proxy-route` | Add a proxy host |
 | `DELETE` | `/nodes/{node}/homelab-tools/proxy-route` | Delete a proxy host |
 | `POST` | `/nodes/{node}/homelab-tools/proxy-create-lxc` | Create NPMplus LXC (task) |
+| `POST` | `/nodes/{node}/homelab-tools/proxy-pve-route` | Proxy host for the PVE UI with ACME pass-through |
 
 ---
 
@@ -288,6 +300,11 @@ For guests on a private bridge (e.g. `vmbr1` with `10.10.10.1/24`) behind one pu
 - **Port forwards** (DNAT): incoming interface, TCP/UDP/both, port or range, target IP and port.
   Presets: Web (80+443), SSH 2222→22, WireGuard 51820/udp, Plex 32400, Minecraft 25565.
 - **Masquerading** (SNAT): private network → outgoing interface.
+- **Options:** hairpin NAT (guests reach forwards via the public IP) and IPv6 forwarding (routed, `accept_ra=2` on the
+  uplink).
+- **Network Wizard** tab: creates the private bridge (next free `vmbrN`, IPv4 + optional IPv6) via the PVE network
+  API, reloads the network and sets up masquerading/hairpin/IPv6 in one step. Refuses while other network changes
+  are pending. Existing interfaces are never changed.
 - Rules live in an own nftables table `ip pve_homelab_nat` (never touches the PVE firewall tables), generated into
   `/etc/pve-homelab-tools/nat.nft`, checked with `nft -c` before they are loaded, and loaded at boot by
   `pve-homelab-nat.service`. `net.ipv4.ip_forward=1` is set via `/etc/sysctl.d/99-pve-homelab-nat.conf`.
@@ -377,7 +394,11 @@ Adds a **"Single Node"** tab to the node view.
 ```
 hotte-pve-tools/
 ├── metadata.json               # Plugin metadata & module registry
-├── install.sh                  # Install/uninstall script
+├── install.sh                  # Install/uninstall/repatch script
+├── build-deb.sh                # Builds dist/hotte-pve-tools_<version>_all.deb
+├── packaging/debian/           # control, postinst, prerm, triggers (re-patch after pve-manager updates)
+├── templates/                  # PVE notification templates (host backup)
+├── .github/workflows/build.yml # CI: syntax checks, .deb artifact, release on v* tags
 ├── README.md                   # This file
 ├── CHANGELOG.md                # Version history
 ├── docs/
@@ -398,6 +419,7 @@ hotte-pve-tools/
     ├── ReverseProxy.js         # ExtJS panel: Reverse Proxy Manager
     ├── HostBackup.js           # ExtJS panel: Host Backup (PBS)
     ├── PortForwarding.js       # ExtJS panel: Port Forwarding / NAT
+    ├── NetworkWizard.js        # ExtJS panel: Network Wizard (private NAT network)
     ├── IpOverview.js           # ExtJS panel: IP Overview
     ├── DiskHealth.js           # ExtJS panel: Disk Health
     └── Certificates.js         # ExtJS panel: Certificates
