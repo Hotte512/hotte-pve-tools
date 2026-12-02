@@ -5,7 +5,7 @@ Name gewählt 2026-11-27. Interne Kennungen bleiben bewusst `homelab`/`pve-homel
 „Proxmox“ nur als „for Proxmox VE“ verwenden (Marke).
 
 GUI-Plugin für **Proxmox VE 9.x**, das HomeLab-Funktionen als zusätzliche Tabs in der Node-Ansicht einbaut.
-Stand: **v0.8.0** — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
+Stand: **v0.9.0** — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
 **noch nicht auf einem echten PVE-Host getestet** → `docs/TESTING.md`, `tests/smoke-test.sh`.
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
@@ -19,7 +19,7 @@ Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und 
   `Ext.define(..., { override: 'PVE.node.Config' })` und ruft nach `callParent()` `PVE.homelab.addNodeTab(me, {...})`
   auf (`www/00-HomelabCommon.js`, wird per Dateiname zuerst geladen). Nie `me.items.push` nach `callParent`:
   `PVE.panel.Config` löscht `me.items` und baut das Menü über `insertNodes()`.
-- **Installation:** `install.sh install|uninstall|status` patcht zwei PVE-Dateien, jeweils als Block zwischen
+- **Installation:** `install.sh install|uninstall|status|repatch` patcht zwei PVE-Dateien, jeweils als Block zwischen
   `BEGIN/END pve-homelab-tools`-Markern (Uninstall entfernt nur die Blöcke). Backups `.distrib-pve-homelab-tools`
   nur als Notfallkopie:
   - `/usr/share/pve-manager/index.html.tpl` → `<script>`-Tags vor `</head>` (nach pvemanagerlib.js), bei jedem Lauf neu
@@ -27,7 +27,14 @@ Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und 
     `PVE::API2::Nodes::Nodeinfo` (= `/nodes/{node}`). Installer prüft danach, dass `Nodes.pm` lädt, sonst Rollback.
   - Neustart von `pvedaemon` **und** `pveproxy` (protected Calls laufen im pvedaemon).
   - JS-Dateien werden per Wildcard `www/*.js` kopiert (neue Module brauchen keine Änderung am Installer).
-  - Nach PVE-Updates (pve-manager) sind die Patches weg → Installer erneut ausführen.
+  - Nach PVE-Updates (pve-manager) sind die Patches weg → Installer erneut ausführen, beim **.deb** automatisch.
+- **Paket (seit 0.9.0):** `build-deb.sh` → `dist/hotte-pve-tools_<ver>_all.deb` (Version aus `install.sh`).
+  Payload unter `/usr/share/hotte-pve-tools/`, `postinst configure` ruft `install.sh install`, `prerm remove`
+  `install.sh uninstall`, dpkg-File-Trigger (`packaging/debian/triggers`) auf `index.html.tpl`/`Nodes.pm` →
+  `postinst triggered` → `install.sh repatch`. `NONINTERACTIVE=1` verhindert Rückfragen. GitHub-Workflow
+  `.github/workflows/build.yml` baut bei jedem Push, Release bei Tag `v*`.
+- **Menü (seit 0.9.0):** alle Tabs unter Gruppen-Eintrag `homelab` („Hotte Lab Tools“, `PVE.homelab.Overview`),
+  `addNodeTab` setzt `groups: ['homelab']`. Neue Tabs zusätzlich in die Übersichtsliste in `00-HomelabCommon.js`.
 - **Persistente Daten** liegen in `/etc/pve/homelab-tools/` (pmxcfs, clusterweit synchron).
 
 ## Dateien
@@ -43,7 +50,10 @@ www/SingleNodeMode.js         Tab "Single Node" (Status + HA-Dienste an/aus)
 www/SimpleFirewall.js         Tab "Simple Firewall"
 www/ReverseProxy.js           Tab "Reverse Proxy"
 www/HostBackup.js             Tab "Host Backup" (proxmox-backup-client -> PBS)
-www/PortForwarding.js         Tab "Port Forwarding" (nftables DNAT/masquerade)
+www/PortForwarding.js         Tab "Port Forwarding" (nftables DNAT/masquerade, Hairpin, IPv6)
+www/NetworkWizard.js          Tab "Network Wizard" (nur GUI: native /network-API + nat-masquerade/nat-options)
+templates/                    PVE-Notification-Templates (homelab-host-backup-*.hbs)
+packaging/debian/, build-deb.sh, .github/workflows/build.yml   .deb-Paket
 www/IpOverview.js             Tab "IP Overview"
 www/DiskHealth.js             Tab "Disk Health"
 www/Certificates.js           Tab "Certificates"
@@ -66,9 +76,9 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Single Node Mode | `GET single-node-status`, `POST single-node-apply` (disable-ha\|enable-ha) | Sys.Audit / Sys.Modify |
 | Simple Firewall | `GET firewall-overview`, `POST/DELETE firewall-preset` (scope cluster\|host, source) | Sys.Audit / Sys.Modify |
 | Host Backup | `GET host-backup-status/-snapshots/-fingerprint/-key`, `POST host-backup-config/-test/-run/-restore` (run/restore = Worker-Task) | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
-| Port Forwarding | `GET nat-status`, `POST/DELETE nat-forward`, `POST/DELETE nat-masquerade` | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
+| Port Forwarding | `GET nat-status`, `POST/DELETE nat-forward`, `POST/DELETE nat-masquerade`, `POST nat-options` | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
 | IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET disk-health`, `GET certificates` | Sys.Audit |
-| Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST/DELETE proxy-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück) | Sys.Audit / Sys.Modify (+VM.Allocate) |
+| Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück) | Sys.Audit / Sys.Modify (+VM.Allocate) |
 
 Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in eigenem LXC, Caddy komplett entfernt.
 - Config `/etc/pve/homelab-tools/npmplus.json` `{ctid, port}` (Lock `cfs_lock_domain('homelab-tools')`),
@@ -80,6 +90,11 @@ Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) i
 - LXC-Erstellung: Worker lädt `install/proxmox.sh` + `install/install.sh` vom gepinnten Commit
   (`$NPMPLUS_INSTALLER_REF`) und startet `proxmox.sh` mit `NONINTERACTIVE=1` + Env-Variablen.
 - NPMplus hat keinen Default-Admin: Admin wird einmal im NPMplus-UI angelegt, dann Login im Tab eintragen.
+- **Proxmox VE Route** (`proxy-pve-route`): Proxy-Host → `https://<node-ip>:8006` mit `npmplus_acme_passthrough`
+  (Port 80) und `npmplus_disable_proxy_request_buffering`. Die GUI setzt danach über die **native** API die Domain
+  (`PUT /nodes/{node}/config`, `acme=account=..,domains=a;b`, Standalone/http-01 – nicht `acmedomainN`, das ist
+  nur für DNS-Plugins) und bestellt (`POST .../certificates/acme/certificate`). ACME-Konto legt der Nutzer selbst
+  an (ToS-Bestätigung).
 
 Weitere Regeln (seit 0.8.0):
 - **protected vs. pveproxy:** nicht-protected Calls laufen in pveproxy als `www-data`. Alles, was root braucht
@@ -93,6 +108,13 @@ Weitere Regeln (seit 0.8.0):
   (Key erst in `/run` erzeugen, pmxcfs kann kein chmod). Timer `pve-homelab-host-backup.timer` ruft
   `pvesh create /nodes/<node>/homelab-tools/host-backup-run` (Task im Log). Uninstall deaktiviert den Timer,
   Install aktiviert ihn wieder. Secret nur per `PBS_PASSWORD`-Env, nie argv.
+- **Hairpin:** zweite DNAT-Regel je Forward nur für die *expliziten* öffentlichen IPs der Eingangs-Schnittstelle
+  (nicht `fib daddr type local`, sonst würde die ACME-Weiterleitung an die private Host-IP:80 umgebogen) +
+  `ct status dnat ip saddr <netz> ip daddr <netz> masquerade`. IPs werden bei jedem Apply gelesen.
+- **IPv6-Forwarding:** `/etc/sysctl.d/99-pve-homelab-ipv6.conf`, `accept_ra=2` auf dem Uplink; Option in
+  `nat/<node>.json` → `options`.
+- **Host-Backup-Benachrichtigung:** `PVE::Notify::notify(sev, 'homelab-host-backup', data, {type, hostname})`,
+  Templates in `/usr/share/pve-manager/templates/default/` (Installer kopiert sie).
 - **NAT:** eigene Tabelle `ip pve_homelab_nat`, Datei `/etc/pve-homelab-tools/nat.nft`, `pve-homelab-nat.service`;
   Änderung wird erst mit `nft -c` geprüft, Config nur bei Erfolg gespeichert. Bleibt nach Uninstall aktiv.
 - **Lokaler Test ohne PVE:** echte `pve-common`-Quellen (`git clone github.com/proxmox/pve-common`) + Stubs für
@@ -104,7 +126,8 @@ Weitere Regeln (seit 0.8.0):
 1. `www/<Name>.js` mit Panel (`alias: 'widget.pveHomelab<Name>'`) + Override auf `PVE.node.Config`.
 2. In `HomelabTools.pm`: `subdir` in der Index-Methode ergänzen, Block `# MODULE: <Name>` vor
    `# HELPER FUNCTIONS` einfügen. Schreibende Methoden mit `protected => 1` und `Sys.Modify`.
-3. `metadata.json`, `install.sh` (`PLUGIN_VERSION`), `CHANGELOG.md`, `README.md`, `docs/API.md`, `docs/HANDBUCH.md` nachziehen.
+3. `metadata.json`, `install.sh` (`PLUGIN_VERSION`), `PVE.homelab.version` + Übersichtsliste in `00-HomelabCommon.js`,
+   `CHANGELOG.md`, `README.md`, `docs/API.md`, `docs/HANDBUCH.md`, `docs/TESTING.md` nachziehen.
 
 ## Testen (auf einem PVE-Testhost, nie zuerst produktiv)
 
@@ -144,13 +167,22 @@ Tabs nach Rechten, Reverse Proxy im Cluster (`proxyto_callback`), fehlendes `pro
 - Disk Health: `smartctl -j` Felder bei SAS/USB-Platten.
 - GUI aller neuen Tabs nur per `node --check` geprüft, nicht im Browser.
 
+**Erledigt in 0.9.0:** .deb mit Re-Patch-Trigger, Menü-Gruppe, Hetzner/Network Wizard, Hairpin-NAT,
+IPv6-Forwarding, Host-Backup-Benachrichtigung, Proxmox-VE-Route mit ACME-Weiterleitung.
+
+**Offen aus 0.9.0 – auf dem Testhost verifizieren**
+- dpkg-Trigger (`apt install --reinstall pve-manager`), `prerm` beim Entfernen, Installer ohne TTY.
+- ACME: NPMplus-Weiterleitung an Knoten:80 + PVE-Standalone-Order; `digest` beim `PUT /nodes/{node}/config`.
+- Menü-Gruppe: Auswahl-Wiederherstellung nach F5, Darstellung der Gruppe im Baum.
+- Network Wizard: `POST /nodes/{node}/network` ohne `bridge_ports`, Reload-Task, `result.changes`-Erkennung.
+- PVE::Notify-Template-Suche (`/usr/share/pve-manager/templates/default/`) und Matcher-Feld `type`.
+
 **Wichtig (noch nicht umgesetzt)**
 - Backup-Kill: Temp-Dateien liegen meist im Dump-Verzeichnis des Ziel-Storage, nicht in `/var/tmp`.
-- 11 Plugin-Tabs im Knotenmenü: ggf. unter einem Eltern-Eintrag gruppieren (`groups` in insertNodes).
 
 **Später**
-- Geplante Module: Hetzner-Netzwerk-Wizard. Ideen: Hairpin-NAT, IPv6-Forwarding, Host-Backup-Benachrichtigung.
-- Optional: als `.deb` paketieren statt Patch-Installer (übersteht Updates besser), apt-Hook für Re-Patch.
+- Ideen: IPv6-Portweiterleitung (ip6-Tabelle), Hetzner-Zusatz-IPs/-Subnetze geroutet (statt NAT), Paket-Repo
+  (apt-Quelle) statt manueller .deb.
 
 ## Konventionen
 

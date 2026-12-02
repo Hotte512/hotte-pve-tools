@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+INSTALLER=/usr/share/hotte-pve-tools/install.sh
+
+case "$1" in
+    remove|deconfigure)
+        NONINTERACTIVE=1 bash "$INSTALLER" uninstall || true
+        ;;
+esac
+exit 0

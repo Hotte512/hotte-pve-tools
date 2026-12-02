@@ -1,6 +1,6 @@
 # Handbuch — Hotte Lab Tools for Proxmox VE
 
-Benutzerhandbuch für das Plugin (Stand **v0.8.0**, Proxmox VE 9.x).
+Benutzerhandbuch für das Plugin (Stand **v0.9.0**, Proxmox VE 9.x).
 Technische Details: `README.md`, `docs/API.md`; Testablauf: `docs/TESTING.md`.
 
 > Noch nicht auf einem echten Host getestet. Zuerst auf einem Testhost installieren, vorher einen Snapshot machen.
@@ -14,7 +14,29 @@ Technische Details: `README.md`, `docs/API.md`; Testablauf: `docs/TESTING.md`.
 - Proxmox VE 9.x (geprüft gegen 9.3.1), Zugang als `root` per SSH
 - Auf Windows: PowerShell (bringt `ssh`/`scp` mit) oder WinSCP + PuTTY
 
-### 1.2 Plugin-Ordner auf den Host kopieren
+### 1.2 Empfohlen: als Paket (.deb) installieren
+
+Das Paket übersteht PVE-Updates: Wenn ein Update von `pve-manager` die gepatchten Dateien ersetzt, trägt das Paket
+die Patches automatisch wieder ein.
+
+1. Paket holen: auf GitHub unter *Actions → Build → letzter Lauf → Artifacts* (`hotte-pve-tools-deb`, ZIP mit der
+   `.deb`) oder bei einem Release unter *Releases*. Alternativ selbst bauen: `./build-deb.sh` im Plugin-Ordner auf
+   einem Debian/PVE-System, die Datei liegt dann in `dist/`.
+2. Auf den Host kopieren und installieren:
+
+```powershell
+scp hotte-pve-tools_0.9.0_all.deb root@192.168.1.10:/root/
+```
+```bash
+apt install /root/hotte-pve-tools_0.9.0_all.deb
+```
+
+Das Paket ruft dabei denselben Installer auf wie unten (mit allen Prüfungen). Update: neue `.deb` genauso
+installieren. Entfernen: `apt remove hotte-pve-tools` (Einstellungen bleiben erhalten, siehe 1.7).
+
+Die Abschnitte 1.3 bis 1.4 beschreiben den Weg ohne Paket.
+
+### 1.3 Ohne Paket: Plugin-Ordner auf den Host kopieren
 
 **PowerShell** (Beispiel-IP durch die des Testhosts ersetzen):
 
@@ -28,7 +50,7 @@ Wenn `/root/hotte-pve-tools` schon existiert (Update), vorher auf dem Host lösc
 **WinSCP:** Verbindung „SCP“ oder „SFTP“, Benutzer `root`, den Plugin-Ordner nach `/root/` ziehen und dort in
 `hotte-pve-tools` umbenennen.
 
-### 1.3 Installieren
+### 1.4 Ohne Paket: installieren
 
 ```bash
 ssh root@192.168.1.10
@@ -47,21 +69,24 @@ Danach im Browser die PVE-Oberfläche mit **Strg+Shift+R** neu laden.
 > Fehlermeldung `$'\r': command not found`? Dann wurden die Dateien unter Windows mit Windows-Zeilenenden
 > gespeichert. Auf dem Host beheben: `sed -i 's/\r$//' install.sh tests/*.sh`
 
-### 1.4 Prüfen
+### 1.5 Prüfen
 
 ```bash
 bash tests/smoke-test.sh    # alle Zeilen sollten [PASS] sein
 ```
 
-### 1.5 Nach einem PVE-Update
+### 1.6 Nach einem PVE-Update
 
-Updates von `pve-manager` überschreiben die gepatchten Dateien, die Tabs verschwinden dann. Einfach erneut
-`bash install.sh install` ausführen.
+- **Mit Paket:** nichts zu tun, die Patches werden automatisch neu eingetragen (im Update-Protokoll erscheint
+  „Re-applying Hotte Lab Tools patches“). Danach die Oberfläche mit Strg+Shift+R neu laden.
+- **Ohne Paket:** Updates von `pve-manager` überschreiben die gepatchten Dateien, das Menü *Hotte Lab Tools*
+  verschwindet dann. Einfach erneut `bash install.sh install` ausführen.
 
-### 1.6 Deinstallieren
+### 1.7 Deinstallieren
 
 ```bash
-bash install.sh uninstall
+apt remove hotte-pve-tools      # mit Paket
+bash install.sh uninstall       # ohne Paket
 ```
 
 Entfernt die Plugin-Blöcke aus den PVE-Dateien und die Plugin-Dateien. Gespeicherte Einstellungen in
@@ -77,7 +102,8 @@ ebenso ein angelegter NPMplus-Container.
 
 ## 2. Bedienung
 
-Alle Funktionen erscheinen als zusätzliche Einträge im Menü eines Knotens (*Datacenter → Knoten*), am Ende der Liste.
+Alle Funktionen stehen im Menü eines Knotens (*Datacenter → Knoten*) unter dem Eintrag **Hotte Lab Tools** am Ende
+der Liste. Der Eintrag selbst zeigt eine Übersicht mit Version, die einzelnen Werkzeuge stehen darunter.
 Einträge erscheinen nur für Benutzer mit passenden Rechten (*Sys.Audit* auf dem Knoten, für *Network Storage*
 *Datastore.Audit*). Ändern braucht *Sys.Modify*. `root@pam` sieht alles.
 
@@ -166,6 +192,28 @@ Hinweise darunter sagen, was als Nächstes zu tun ist.
 - **Delete** – löscht den gewählten Host (das Zertifikat bleibt in NPMplus).
 - **Open NPMplus** – für alles Weitere (Zertifikate, Streams, Weiterleitungen, Einstellungen).
 
+**Proxmox VE Route (Zugang zur PVE-Oberfläche + Zertifikat für den Knoten)**
+
+Wenn NPMplus die Ports 80 und 443 belegt (z. B. per Port Forwarding auf den NPMplus-CT), kann der Knoten sein
+Let's-Encrypt-Zertifikat nicht mehr selbst über Port 80 holen. Die Schaltfläche **Proxmox VE Route** löst das:
+
+1. Sie legt in NPMplus einen Proxy-Host `https://pve.example.com` → `https://<IP des Knotens>:8006` an
+   (Konsole/noVNC und ISO-Uploads funktionieren). Dabei ist die NPMplus-Funktion **ACME-Weiterleitung** an: NPMplus
+   beantwortet seine eigenen Challenges, alle anderen gehen an Port 80 des Knotens.
+2. Ist *Node certificate* angehakt, trägt sie die Domain in die ACME-Einstellungen des Knotens ein (wie unter
+   *Knoten → System → Certificates → ACME*) und bestellt das Zertifikat. Das Task-Fenster zeigt den Ablauf.
+
+Voraussetzungen:
+- Die Domain zeigt per DNS auf die öffentliche IP, die bei NPMplus ankommt.
+- Ein ACME-Konto gibt es schon: einmal unter *Datacenter → ACME → Accounts → Add* anlegen (dabei die
+  Nutzungsbedingungen von Let's Encrypt bestätigen).
+- *Node IP* ist die Adresse des Knotens, die der NPMplus-CT erreicht (meist die IP auf derselben Bridge,
+  z. B. `10.10.10.1` beim privaten Netz). Port 80 dieser Adresse darf nicht selbst weitergeleitet sein; das ist
+  bei Weiterleitungen über die öffentliche Schnittstelle der Fall.
+- PVE verlängert das Zertifikat später selbst, die Weiterleitung bleibt dafür bestehen.
+
+Im Cluster: für jeden Knoten eine eigene Route mit eigener Domain anlegen, jeweils im Menü dieses Knotens.
+
 ### 2.6 Host Backup (Proxmox Backup Server)
 
 Sichert Dateien des Hosts selbst (nicht die VMs) auf einen Proxmox Backup Server. Gut für den Fall, dass der Host
@@ -223,10 +271,15 @@ proxmox-backup-client snapshot list
 proxmox-backup-client restore host/<knoten>/<zeit> etc.pxar /root/restore-etc     # ggf. --keyfile <schlüssel>
 ```
 
+**Benachrichtigung:** Unter *Schedule & Retention → Notification* einstellen, wann PVE eine Nachricht schickt
+(Standard: bei Fehler oder Warnung). Der Versand läuft über *Datacenter → Notifications*, also an die dort
+eingerichteten Ziele (z. B. E-Mail an root). Wer nur diese Meldungen gezielt umleiten will, legt dort einen
+Matcher mit dem Feld `type` = `homelab-host-backup` an.
+
 ### 2.7 Port Forwarding
 
 Für Gäste in einem privaten Netz hinter einer öffentlichen IP, z. B. ein Root-Server mit `vmbr0` (öffentlich) und
-`vmbr1` (privat, `10.10.10.1/24`). Die Bridge `vmbr1` legst du vorher unter *System → Network* an.
+`vmbr1` (privat, `10.10.10.1/24`). Die Bridge `vmbr1` legst du vorher unter *System → Network* oder mit dem *Network Wizard* (2.8) an.
 
 - Oben: Status (Regeln aktiv, IP-Forwarding) und die IP-Adressen des Hosts.
 - **Port forwards → Add**: eingehende Schnittstelle (öffentlich, vorausgewählt die mit der Standardroute), Protokoll
@@ -241,19 +294,44 @@ Die Regeln liegen in einer eigenen nftables-Tabelle und gelten sofort und nach j
 gehen am Host vorbei direkt zum Gast – den Gast selbst schützen (Firewall im Gast oder Gast-Firewall in PVE).
 Gäste im privaten Netz brauchen als Gateway die IP des Hosts auf `vmbr1` (z. B. `10.10.10.1`).
 
-### 2.8 IP Overview
+**Options** (oben in der Leiste):
+- **Hairpin NAT**: Gäste im privaten Netz erreichen weitergeleitete Dienste auch über die öffentliche IP (z. B.
+  `https://app.example.com` aus dem LAN heraus). Braucht eine Masquerading-Regel für ihr Netz. Ändert sich die
+  öffentliche IP, die Optionen einmal neu speichern.
+- **IPv6 forwarding**: Gäste bekommen IPv6-Adressen aus einem an den Host gerouteten Netz, ohne NAT. Die gewählte
+  Uplink-Schnittstelle behält dabei ihre automatische IPv6-Konfiguration (`accept_ra=2`).
+
+### 2.8 Network Wizard (privates Netz, z. B. Hetzner)
+
+Für gemietete Server mit einer öffentlichen IP. *Create private NAT network* richtet in einem Schritt ein:
+
+1. eine neue Bridge ohne Netzwerkkarte (Vorschlag: nächste freie `vmbrN`, `10.10.10.1/24`, optional IPv6),
+2. lädt die Netzwerkkonfiguration neu (Task-Fenster),
+3. Masquerading des Netzes über die Uplink-Schnittstelle und auf Wunsch Hairpin NAT,
+4. bei einer IPv6-Adresse auch IPv6-Forwarding.
+
+Bestehende Schnittstellen werden nicht verändert. Gibt es unter *System → Network* noch nicht angewendete
+Änderungen, bricht der Assistent ab, weil er sonst auch diese anwenden würde.
+
+Danach: Gäste mit `vmbr1`, IP z. B. `10.10.10.10/24` und Gateway `10.10.10.1` anlegen. Eingehende Verbindungen
+über *Port Forwarding* oder den *Reverse Proxy* einrichten.
+
+> Hetzner: Gäste mit eigener öffentlicher Zusatz-IP direkt an der Uplink-Bridge brauchen die virtuelle MAC aus dem
+> Robot, sonst sperrt Hetzner den Verkehr. Für das private Netz ist das nicht nötig.
+
+### 2.9 IP Overview
 
 Alle Netzwerkkarten aller Gäste dieses Knotens: Bridge, VLAN, MAC, eingestellte IP (bei CTs `ip=`, bei VMs
 Cloud-Init) und die tatsächlich genutzte IP (bei VMs nur mit installiertem und aktiviertem QEMU Guest Agent). Oben
 die IPs des Hosts. **Doppelt vergebene Adressen** werden rot markiert.
 
-### 2.9 Disk Health
+### 2.10 Disk Health
 
 SMART-Werte aller Platten auf einen Blick: Zustand, Temperatur, Betriebsstunden, Verschleiß (SSD/NVMe),
 defekte/ausstehende Sektoren, NVMe-Medienfehler. Auffällige Werte stehen in der Spalte *Warnings*. Platten im
 Standby werden nicht aufgeweckt (*standby*). Darunter ZFS-Pools mit Zustand, Belegung und letztem Scrub.
 
-### 2.10 Certificates
+### 2.11 Certificates
 
 Ablaufdaten der Zertifikate: PVE-Zertifikate aller Cluster-Knoten (selbstsigniert und eigenes/ACME), die Cluster-CA
 und alle Zertifikate in NPMplus. Weniger als 30 Tage Restlaufzeit werden orange, weniger als 14 Tage rot angezeigt.

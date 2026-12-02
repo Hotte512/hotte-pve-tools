@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+INSTALLER=/usr/share/hotte-pve-tools/install.sh
+
+case "$1" in
+    configure)
+        NONINTERACTIVE=1 bash "$INSTALLER" install
+        ;;
+    triggered)
+        # pve-manager replaced index.html.tpl and/or Nodes.pm -> patch again
+        NONINTERACTIVE=1 bash "$INSTALLER" repatch || \
+            echo "hotte-pve-tools: re-patching failed, run: bash $INSTALLER install" >&2
+        ;;
+esac
+exit 0

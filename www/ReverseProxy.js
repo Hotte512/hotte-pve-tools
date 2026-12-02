@@ -127,6 +127,14 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
             handler: 'onAddHost',
         },
         {
+            text: gettext('Proxmox VE Route'),
+            iconCls: 'fa fa-server',
+            itemId: 'pveRouteBtn',
+            disabled: true,
+            tooltip: gettext('Proxy host for the web UI of this node, incl. ACME pass-through for its own certificate'),
+            handler: 'onPveRoute',
+        },
+        {
             text: gettext('Delete'),
             iconCls: 'fa fa-trash-o',
             itemId: 'deleteBtn',
@@ -227,6 +235,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
             view.homelabReady = !!ready;
 
             view.down('#addBtn').setDisabled(!ready);
+            view.down('#pveRouteBtn').setDisabled(!ready);
             view.down('#deleteBtn').setDisabled(!ready || !view.getSelection().length);
             view.down('#openBtn').setDisabled(!(s.running && s.ip));
 
@@ -499,6 +508,147 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                         Ext.Msg.alert(gettext('Error'), response.htmlStatus);
                     },
                 });
+            });
+        },
+
+        // ---- Route to the PVE web UI of this node + ACME certificate ----
+
+        onPveRoute: function() {
+            var me = this;
+            var node = me.getNode();
+
+            var win; // set below; the store callbacks run later
+            var ipStore = Ext.create('Ext.data.Store', { fields: ['ip', 'label'] });
+            Proxmox.Utils.API2Request({
+                url: '/nodes/' + encodeURIComponent(node) + '/network',
+                method: 'GET',
+                success: function(r) {
+                    (r.result.data || []).forEach(function(i) {
+                        if (i.address && i.active !== 0) {
+                            ipStore.add({ ip: i.address, label: i.address + ' (' + i.iface + ')' });
+                        }
+                    });
+                    var f = win && win.down('[name=target]');
+                    if (f && !f.getValue() && ipStore.getCount()) f.setValue(ipStore.getAt(0).get('ip'));
+                },
+            });
+
+            var accessStore = Ext.create('Ext.data.Store', {
+                fields: ['id', 'name'],
+                data: [{ id: '', name: gettext('none') }],
+            });
+            Proxmox.Utils.API2Request({
+                url: me.api('proxy-access-lists'),
+                method: 'GET',
+                success: function(r) { accessStore.add(r.result.data || []); },
+            });
+
+            var acctStore = Ext.create('Ext.data.Store', { fields: ['name'] });
+            Proxmox.Utils.API2Request({
+                url: '/cluster/acme/account',
+                method: 'GET',
+                success: function(r) {
+                    acctStore.loadData(r.result.data || []);
+                    var f = win && win.down('[name=acme_account]');
+                    if (f && !f.getValue() && acctStore.getCount()) f.setValue(acctStore.getAt(0).get('name'));
+                },
+            });
+
+            win = me.formWindow(Ext.String.format(gettext('Proxmox VE route for node {0}'), node), 560, [
+                {
+                    xtype: 'component', margin: '0 0 10 0',
+                    html: gettext('Creates an NPMplus proxy host for the web UI of this node (port 8006). ACME challenges that NPMplus does not answer itself are passed to port 80 of the node, so the node can get its own Let\'s Encrypt certificate.'),
+                },
+                { xtype: 'textfield', fieldLabel: gettext('Domain'), name: 'domain', allowBlank: false, emptyText: 'pve.example.com' },
+                {
+                    xtype: 'combobox', fieldLabel: gettext('Node IP'), name: 'target', store: ipStore,
+                    valueField: 'ip', displayField: 'label', queryMode: 'local', editable: true, allowBlank: false,
+                    regex: /^\d{1,3}(\.\d{1,3}){3}$/, regexText: gettext('IPv4 address'),
+                    emptyText: gettext('IP of this node as seen from NPMplus'),
+                },
+                { xtype: 'proxmoxcheckbox', fieldLabel: "Let's Encrypt (NPMplus)", name: 'ssl', checked: true, uncheckedValue: 0, inputValue: 1,
+                    boxLabel: gettext('certificate for the proxy (DNS must point to NPMplus)') },
+                {
+                    xtype: 'combobox', fieldLabel: gettext('Access List'), name: 'access_list_id',
+                    store: accessStore, valueField: 'id', displayField: 'name', queryMode: 'local',
+                    editable: false, value: '',
+                },
+                { xtype: 'proxmoxcheckbox', fieldLabel: gettext('Node certificate'), name: 'acme_order', checked: true, uncheckedValue: 0, inputValue: 1,
+                    boxLabel: gettext('set domain on this node and order the certificate via ACME (standalone, port 80)') },
+                {
+                    xtype: 'combobox', fieldLabel: gettext('ACME account'), name: 'acme_account', store: acctStore,
+                    valueField: 'name', displayField: 'name', queryMode: 'local', editable: false,
+                    emptyText: gettext('Datacenter -> ACME: register an account first'),
+                },
+            ], gettext('Create'), function(values, w) {
+                var acme = values.acme_order == 1;
+                if (acme && !values.acme_account) {
+                    Ext.Msg.alert(gettext('Error'), gettext('No ACME account. Register one under Datacenter -> ACME, or uncheck "Node certificate".'));
+                    return;
+                }
+                var params = { domain: values.domain, target: values.target, 'target-node': node, ssl: values.ssl };
+                if (values.access_list_id) params.access_list_id = values.access_list_id;
+                w.mask(gettext('Creating host (certificate request can take a minute)...'));
+                Proxmox.Utils.API2Request({
+                    url: me.api('proxy-pve-route'),
+                    method: 'POST',
+                    params: params,
+                    timeout: 180000,
+                    success: function(response) {
+                        me.showResult(true, response.result.data.message);
+                        me.loadRoutes();
+                        if (!acme) { w.close(); return; }
+                        me.orderNodeCertificate(node, values.domain, values.acme_account, w);
+                    },
+                    failure: function(response) {
+                        w.unmask();
+                        Ext.Msg.alert(gettext('Error'), response.htmlStatus);
+                    },
+                });
+            });
+        },
+
+        // Native PVE API, same as Node -> Certificates -> ACME: add the domain to the
+        // standalone (http-01) domain list of the node, set the account, then order.
+        orderNodeCertificate: function(node, domain, account, w) {
+            var base = '/nodes/' + encodeURIComponent(node);
+            var fail = function(response) {
+                w.unmask();
+                Ext.Msg.alert(gettext('Error'), gettext('Proxy host was created, but the node certificate failed:') + '<br>' + response.htmlStatus);
+            };
+            w.mask(gettext('Configuring ACME on the node...'));
+            Proxmox.Utils.API2Request({
+                url: base + '/config',
+                method: 'GET',
+                failure: fail,
+                success: function(r) {
+                    var cfg = r.result.data || {};
+                    var acme = PVE.Parser.parseACME(cfg.acme);
+                    if (!acme) {
+                        fail({ htmlStatus: gettext('Cannot parse the ACME setting of this node.') });
+                        return;
+                    }
+                    acme.account = account;
+                    PVE.Utils.add_domain_to_acme(acme, domain);
+                    Proxmox.Utils.API2Request({
+                        url: base + '/config',
+                        method: 'PUT',
+                        params: { acme: PVE.Parser.printACME(acme), digest: cfg.digest },
+                        failure: fail,
+                        success: function() {
+                            Proxmox.Utils.API2Request({
+                                url: base + '/certificates/acme/certificate',
+                                method: 'POST',
+                                params: { force: 1 },
+                                failure: fail,
+                                success: function(resp) {
+                                    w.close();
+                                    Ext.create('Proxmox.window.TaskViewer', { upid: resp.result.data }).show();
+                                },
+                            });
+                        },
+                    });
+                },
             });
         },
 

@@ -6,6 +6,70 @@
  */
 Ext.ns('PVE.homelab');
 
+PVE.homelab.version = '0.9.0'; // keep in sync with install.sh PLUGIN_VERSION
+PVE.homelab.groupId = 'homelab';
+
+/*
+ * Parent entry "Hotte Lab Tools" in the node menu; all plugin tabs are
+ * inserted below it (insertNodes() "groups"). Selecting it shows a short overview.
+ */
+Ext.define('PVE.homelab.Overview', {
+    extend: 'Ext.panel.Panel',
+    alias: 'widget.pveHomelabOverview',
+    scrollable: true,
+    bodyPadding: 15,
+
+    initComponent: function() {
+        var me = this;
+        var tabs = [
+            ['fa-hdd-o', gettext('Network Storage'), gettext('Status and reconnect of NFS/CIFS storages')],
+            ['fa-archive', gettext('Backup Tasks'), gettext('Stop hanging backups, remove stale locks')],
+            ['fa-cube', gettext('Single Node'), gettext('Cluster/quorum status, HA services on/off')],
+            ['fa-shield', gettext('Simple Firewall'), gettext('Firewall presets for cluster or node')],
+            ['fa-exchange', gettext('Reverse Proxy'), gettext('NPMplus LXC, proxy hosts, route + certificate for this node')],
+            ['fa-floppy-o', gettext('Host Backup'), gettext('Back up host files to a Proxmox Backup Server')],
+            ['fa-random', gettext('Port Forwarding'), gettext('DNAT, masquerading, hairpin NAT, IPv6')],
+            ['fa-sitemap', gettext('Network Wizard'), gettext('Routed/NAT setup for hosted servers (e.g. Hetzner)')],
+            ['fa-list', gettext('IP Overview'), gettext('IPs of all guests and of the host')],
+            ['fa-heartbeat', gettext('Disk Health'), gettext('SMART and ZFS status')],
+            ['fa-certificate', gettext('Certificates'), gettext('Expiry of node and NPMplus certificates')],
+        ];
+        var rows = tabs.map(function(t) {
+            return '<tr><td style="padding: 4px 10px 4px 0;"><i class="fa fa-fw ' + t[0] + '"></i> <b>' +
+                Ext.htmlEncode(t[1]) + '</b></td><td style="padding: 4px 0;">' + Ext.htmlEncode(t[2]) + '</td></tr>';
+        });
+        me.html = '<h2 style="margin-top: 0;">Hotte Lab Tools for Proxmox VE</h2>' +
+            '<p>' + gettext('Version') + ' ' + PVE.homelab.version + ' &middot; ' +
+            gettext('The tools are listed below this entry in the menu.') + '</p>' +
+            '<table>' + rows.join('') + '</table>' +
+            '<p style="margin-top: 15px; color: #888;">' +
+            gettext('Independent project, not affiliated with Proxmox Server Solutions GmbH.') + '</p>';
+        me.callParent();
+    },
+});
+
+PVE.homelab.ensureGroup = function(configPanel) {
+    var me = configPanel;
+    if (me.savedItems[PVE.homelab.groupId] !== undefined) {
+        return true;
+    }
+    try {
+        me.insertNodes([{
+            xtype: 'pveHomelabOverview',
+            title: 'Hotte Lab Tools',
+            iconCls: 'fa fa-flask',
+            itemId: PVE.homelab.groupId,
+            expandedOnInit: true,
+            nodename: me.pveSelNode?.data?.node,
+            pveSelNode: me.pveSelNode,
+        }]);
+        return true;
+    } catch (e) {
+        console.error('pve-homelab-tools: failed to add menu group', e);
+        return false;
+    }
+};
+
 /*
  * Add a tab to a PVE.node.Config instance.
  *
@@ -38,6 +102,10 @@ PVE.homelab.addNodeTab = function(configPanel, item) {
     item.nodename = item.nodename || me.pveSelNode?.data?.node;
     item.pveSelNode = item.pveSelNode || me.pveSelNode;
 
+    if (PVE.homelab.ensureGroup(me)) {
+        item.groups = [PVE.homelab.groupId];
+    }
+
     try {
         me.insertNodes([item]);
     } catch (e) {
@@ -49,9 +117,9 @@ PVE.homelab.addNodeTab = function(configPanel, item) {
     // tab existed. Re-apply the saved state if it points to this tab.
     if (me.hstateid && me.sp) {
         var state = me.sp.get(me.hstateid);
-        if (state && state.value === item.itemId) {
+        if (state && (state.value === item.itemId || state.value === PVE.homelab.groupId)) {
             var menu = me.down('#menu');
-            var node = me.store.getRoot().findChild('id', item.itemId, true);
+            var node = me.store.getRoot().findChild('id', state.value, true);
             if (menu && node) {
                 menu.setSelection(node);
             }

@@ -347,6 +347,16 @@ Ext.define('PVE.homelab.HostBackupPanel', {
                                     },
                                 },
                                 { xtype: 'component', html: '<div style="color: #666; margin: 0 0 10px 165px;">' + gettext('systemd calendar syntax, missed runs are caught up after boot.') + '</div>' },
+                                {
+                                    xtype: 'proxmoxKVComboBox', name: 'notify', fieldLabel: gettext('Notification'),
+                                    value: cfg.notify || 'failure', deleteEmpty: false,
+                                    comboItems: [
+                                        ['failure', gettext('on failure or warning')],
+                                        ['always', gettext('always')],
+                                        ['never', gettext('never')],
+                                    ],
+                                },
+                                { xtype: 'component', html: '<div style="color: #666; margin: 0 0 10px 165px;">' + gettext('Sent via Datacenter -> Notifications (matcher field type = homelab-host-backup).') + '</div>' },
                                 { xtype: 'component', html: '<div style="color: #666; margin-bottom: 6px;">' + gettext('Retention (prune after each backup). Leave empty to manage retention with a prune job on the PBS.') + '</div>' },
                                 keepField('last', gettext('Keep last')),
                                 keepField('daily', gettext('Keep daily')),

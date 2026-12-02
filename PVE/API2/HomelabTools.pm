@@ -57,6 +57,7 @@ __PACKAGE__->register_method({
             { subdir => 'proxy-access-lists' },
             { subdir => 'proxy-route' },
             { subdir => 'proxy-create-lxc' },
+            { subdir => 'proxy-pve-route' },
             { subdir => 'host-backup-status' },
             { subdir => 'host-backup-config' },
             { subdir => 'host-backup-test' },
@@ -68,6 +69,7 @@ __PACKAGE__->register_method({
             { subdir => 'nat-status' },
             { subdir => 'nat-forward' },
             { subdir => 'nat-masquerade' },
+            { subdir => 'nat-options' },
             { subdir => 'ip-overview' },
             { subdir => 'disk-health' },
             { subdir => 'certificates' },
@@ -1227,6 +1229,101 @@ __PACKAGE__->register_method({
 });
 
 # ============================================================
+# POST /api2/json/nodes/{node}/homelab-tools/proxy-pve-route
+# Proxy host for the PVE web UI of a node, with ACME pass-through so the
+# node can get its own Let's Encrypt certificate through NPMplus.
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'proxy_pve_route',
+    proxyto_callback => $proxy_proxyto,
+    path      => 'proxy-pve-route',
+    method    => 'POST',
+    description => 'Create an NPMplus proxy host for the PVE web UI (port 8006) of a node, with ACME http-01 '
+        . 'pass-through to the node (NPMplus · Hotte feature).',
+    protected  => 1,
+    permissions => {
+        check => ['perm', '/', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            domain => {
+                type => 'string', format => 'dns-name', maxLength => 253,
+                description => 'Domain for the PVE web UI (e.g. pve.example.com).',
+            },
+            target => {
+                type => 'string', format => 'ipv4',
+                description => 'IPv4 of the PVE node as seen from the NPMplus container.',
+            },
+            'target-node' => {
+                type => 'string', format => 'pve-node', optional => 1,
+                description => 'Name of the target node (only used for the description).',
+            },
+            'pve-port' => {
+                type => 'integer', minimum => 1, maximum => 65535, optional => 1, default => 8006,
+                description => 'Port of the PVE web UI.',
+            },
+            'acme-port' => {
+                type => 'integer', minimum => 1, maximum => 65535, optional => 1, default => 80,
+                description => 'Port on the node that answers ACME http-01 challenges (PVE standalone: 80).',
+            },
+            ssl => {
+                type => 'boolean', optional => 1, default => 1,
+                description => "Request a Let's Encrypt certificate for NPMplus too (HTTPS on the proxy).",
+            },
+            access_list_id => {
+                type => 'integer', minimum => 1, optional => 1,
+                description => 'NPMplus access list to apply (does not affect the ACME path).',
+            },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+
+        my $domain = _proxy_parse_domains($param->{domain})->[0];
+        die "Wildcard domains are not supported here.\n" if $domain =~ /^\*\./;
+        my $ssl = $param->{ssl} // 1;
+        my $name = $param->{'target-node'} // $param->{target};
+
+        # refuse duplicates: one proxy host per domain
+        my $hosts = _npm_api('GET', '/nginx/proxy-hosts') // [];
+        foreach my $h (@$hosts) {
+            next if ref($h) ne 'HASH';
+            die "A proxy host for $domain already exists (#$h->{id}).\n"
+                if grep { lc($_) eq $domain } @{ $h->{domain_names} // [] };
+        }
+
+        my $body = {
+            domain_names   => [$domain],
+            forward_scheme => 'https',
+            forward_host   => $param->{target},
+            forward_port   => int($param->{'pve-port'} // 8006),
+            certificate_id => $ssl ? 'new' : 0,
+            ssl_forced     => $ssl ? JSON::true : JSON::false,
+            npmplus_acme_passthrough      => JSON::true,
+            npmplus_acme_passthrough_port => int($param->{'acme-port'} // 80),
+            # ISO/template uploads through the proxy
+            npmplus_disable_proxy_request_buffering => JSON::true,
+            npmplus_description => "Proxmox VE $name (hotte-pve-tools)",
+        };
+        $body->{npmplus_access_list_ids} = [int($param->{access_list_id})] if $param->{access_list_id};
+
+        my $res = _npm_api('POST', '/nginx/proxy-hosts', $body);
+        my $id = (ref($res) eq 'HASH') ? $res->{id} : '?';
+
+        return {
+            success => 1,
+            id      => $id,
+            message => "Proxy host #$id created: https://$domain -> https://$param->{target}:"
+                . ($param->{'pve-port'} // 8006) . ", ACME challenges for other clients go to port "
+                . ($param->{'acme-port'} // 80) . " of the node.",
+        };
+    },
+});
+
+# ============================================================
 # POST /api2/json/nodes/{node}/homelab-tools/proxy-create-lxc
 # Create an LXC with NPMplus · Hotte via its own Proxmox installer
 # ============================================================
@@ -2016,6 +2113,39 @@ UNIT
     return "schedule '$cfg->{schedule}' active";
 }
 
+# Notification via the PVE notification system (Datacenter -> Notifications).
+# Template: /usr/share/pve-manager/templates/default/homelab-host-backup-{subject,body}.txt.hbs
+# (installed by the plugin). Matchers can filter on the field type=homelab-host-backup.
+sub _hb_notify {
+    my ($node, $cfg, $result, $err, $start, $upid) = @_;
+    my $mode = $cfg->{notify} // 'failure';
+    return if $mode eq 'never';
+    my $ok = !$err && $result eq 'ok';
+    return if $mode eq 'failure' && $ok;
+
+    eval {
+        require PVE::Notify;
+        my $status = $err ? 'failed' : ($ok ? 'ok' : 'warning');
+        my $msg = $err ? "$err" : ($ok ? 'Backup finished.' : "Backup finished, $result.");
+        chomp($msg);
+        my $data = {
+            %{ PVE::Notify::common_template_data() },
+            status   => $status,
+            message  => $msg,
+            node     => $node,
+            server   => $cfg->{server} // '',
+            datastore => $cfg->{datastore} // '',
+            duration => (time() - $start) . 's',
+            upid     => $upid // '',
+        };
+        my $fields = { type => 'homelab-host-backup', hostname => $node };
+        my $sev = $err ? 'error' : ($ok ? 'info' : 'warning');
+        PVE::Notify::notify($sev, 'homelab-host-backup', $data, $fields);
+        print "notification sent ($sev)\n";
+    };
+    print "WARN: sending the notification failed: $@" if $@;
+}
+
 sub _hb_write_state {
     my ($state) = @_;
     eval {
@@ -2152,6 +2282,10 @@ __PACKAGE__->register_method({
                 description => 'Encrypt client-side. A key is created on first use (export it!).',
             },
             schedule_enabled => { type => 'boolean', optional => 1, default => 0 },
+            notify => {
+                type => 'string', enum => ['always', 'failure', 'never'], optional => 1, default => 'failure',
+                description => 'Send a PVE notification (Datacenter -> Notifications) after a run.',
+            },
             schedule => {
                 type => 'string', optional => 1, maxLength => 100,
                 description => 'systemd calendar event, e.g. "*-*-* 02:30", "daily", "Sun 03:00".',
@@ -2178,6 +2312,7 @@ __PACKAGE__->register_method({
             excludes  => $excludes,
             encrypt   => $param->{encrypt} ? 1 : 0,
             schedule_enabled => $param->{schedule_enabled} ? 1 : 0,
+            notify    => $param->{notify} // 'failure',
         };
         foreach my $k (qw(namespace fingerprint backup-id schedule)) {
             $cfg->{$k} = $param->{$k} if defined($param->{$k}) && length($param->{$k});
@@ -2376,6 +2511,7 @@ __PACKAGE__->register_method({
                 end     => time(),
                 upid    => $upid,
             });
+            _hb_notify($node, $cfg, $err ? 'error' : $res, $err, $start, $upid);
             die $err if $err;
             print "\nHost backup finished.\n";
         };
@@ -2560,6 +2696,7 @@ sub _nat_get_config {
     $cfg = {} if ref($cfg) ne 'HASH';
     $cfg->{forwards} //= [];
     $cfg->{masquerade} //= [];
+    $cfg->{options} = {} if ref($cfg->{options}) ne 'HASH';
     return $cfg;
 }
 
@@ -2608,7 +2745,7 @@ sub _nat_check_ipv4 {
 }
 
 sub _nat_ruleset {
-    my ($cfg) = @_;
+    my ($cfg, $hairpin_ips) = @_;
     my $q = sub { my $c = shift // ''; $c =~ s/"//g; return qq("$c"); };
     my @pre;
     foreach my $f (@{ $cfg->{forwards} }) {
@@ -2622,6 +2759,26 @@ sub _nat_ruleset {
     foreach my $m (@{ $cfg->{masquerade} }) {
         push @post, "        ip saddr $m->{source} oifname " . $q->($m->{oif}) . " masquerade"
             . " comment " . $q->(join(' ', grep { length } ('masq', $m->{id}, $m->{comment})));
+    }
+
+    # Hairpin NAT: guests reach forwarded services via the public IP of the
+    # incoming interface. Only the explicit public addresses are matched, so
+    # traffic to the host's private bridge IP (e.g. ACME pass-through) is untouched.
+    if ($cfg->{options}->{hairpin}) {
+        my $pub = $hairpin_ips // {};
+        foreach my $f (@{ $cfg->{forwards} }) {
+            next if defined($f->{enabled}) && !$f->{enabled};
+            my @ips = @{ $pub->{ $f->{iface} } // [] };
+            next if !@ips;
+            my $l4 = $f->{proto} eq 'both' ? 'meta l4proto { tcp, udp }' : "meta l4proto $f->{proto}";
+            my $to = $f->{to_ip} . ($f->{to_port} ? ":$f->{to_port}" : '');
+            push @pre, "        iifname != " . $q->($f->{iface}) . " ip daddr { " . join(', ', @ips) . " } $l4"
+                . " th dport $f->{dport} dnat to $to comment " . $q->("hairpin $f->{id}");
+        }
+        foreach my $m (@{ $cfg->{masquerade} }) {
+            push @post, "        ct status dnat ip saddr $m->{source} ip daddr $m->{source} masquerade"
+                . " comment " . $q->("hairpin $m->{id}");
+        }
     }
     return join("\n",
         "# generated by Hotte Lab Tools for Proxmox VE - edit in the GUI (Node -> Port Forwarding)",
@@ -2639,8 +2796,31 @@ sub _nat_ruleset {
         "}", "");
 }
 
+# IPv6 forwarding (routed IPv6 for guests, no NAT). accept_ra=2 on the uplink keeps
+# SLAAC/router advertisements working although the host now forwards.
+my $NAT_SYSCTL6 = '/etc/sysctl.d/99-pve-homelab-ipv6.conf';
+
+sub _nat_apply_ipv6 {
+    my ($cfg) = @_;
+    my $on = $cfg->{options}->{ipv6_forward} ? 1 : 0;
+    my $uplink = $cfg->{options}->{ipv6_uplink} // '';
+    if ($on) {
+        my $txt = "# generated by Hotte Lab Tools for Proxmox VE (Port Forwarding -> IPv6)\n"
+            . "net.ipv6.conf.all.forwarding = 1\n";
+        $txt .= "net.ipv6.conf.$uplink.accept_ra = 2\n" if $uplink ne '';
+        PVE::Tools::file_set_contents($NAT_SYSCTL6, $txt);
+        run_command(['sysctl', '-q', '-w', "net.ipv6.conf.$uplink.accept_ra=2"], timeout => 10, noerr => 1)
+            if $uplink ne '';
+        run_command(['sysctl', '-q', '-w', 'net.ipv6.conf.all.forwarding=1'], timeout => 10);
+    } elsif (-f $NAT_SYSCTL6) {
+        unlink($NAT_SYSCTL6);
+        run_command(['sysctl', '-q', '-w', 'net.ipv6.conf.all.forwarding=0'], timeout => 10);
+    }
+}
+
 sub _nat_apply {
     my ($cfg) = @_;
+    _nat_apply_ipv6($cfg);
     die "nftables is not installed (apt install nftables).\n" if !-x $NFT;
     my $active = @{ $cfg->{forwards} } || @{ $cfg->{masquerade} };
     my $unit = "/etc/systemd/system/$NAT_UNIT.service";
@@ -2654,7 +2834,13 @@ sub _nat_apply {
 
     mkdir($NAT_LOCAL_DIR, 0755) if !-d $NAT_LOCAL_DIR;
     my $tmp = "$NAT_NFT_FILE.new";
-    PVE::Tools::file_set_contents($tmp, _nat_ruleset($cfg));
+    my $pub = {};
+    if ($cfg->{options}->{hairpin}) {
+        foreach my $i (@{ _host_ipv4_ifaces() }) {
+            $pub->{ $i->{name} } = [map { (split('/', $_))[0] } @{ $i->{ips} }];
+        }
+    }
+    PVE::Tools::file_set_contents($tmp, _nat_ruleset($cfg, $pub));
     my $err = '';
     eval { run_command([$NFT, '-c', '-f', $tmp], errfunc => sub { $err .= "$_[0]\n"; }, outfunc => sub {}, timeout => 20); };
     if ($@) {
@@ -2758,6 +2944,11 @@ __PACKAGE__->register_method({
             ip_forward   => $fwd eq '1' ? 1 : 0,
             interfaces   => _host_ipv4_ifaces(),
             presets      => [map { { id => $_, name => $NAT_PRESETS->{$_}->{name} } } sort keys %$NAT_PRESETS],
+            hairpin      => $cfg->{options}->{hairpin} ? 1 : 0,
+            ipv6_forward => $cfg->{options}->{ipv6_forward} ? 1 : 0,
+            ipv6_uplink  => $cfg->{options}->{ipv6_uplink} // '',
+            ipv6_forward_active =>
+                (PVE::Tools::file_read_firstline('/proc/sys/net/ipv6/conf/all/forwarding') // '0') eq '1' ? 1 : 0,
         };
     },
 });
@@ -2937,6 +3128,47 @@ __PACKAGE__->register_method({
             die "Masquerade rule $param->{id} not found.\n" if @{ $cfg->{masquerade} } == $before;
         });
         return { success => 1, message => "Masquerade rule removed." };
+    },
+});
+
+# ============================================================
+# POST /api2/json/nodes/{node}/homelab-tools/nat-options
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'nat_options',
+    path      => 'nat-options',
+    method    => 'POST',
+    proxyto   => 'node',
+    protected => 1,
+    description => 'Hairpin NAT and IPv6 forwarding of this node.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            hairpin => { type => 'boolean', optional => 1,
+                description => 'Guests reach port forwards via the public IP (needs a masquerade rule for their network).' },
+            ipv6_forward => { type => 'boolean', optional => 1,
+                description => 'Enable IPv6 forwarding (routed IPv6 for guests, no NAT).' },
+            ipv6_uplink => { type => 'string', optional => 1, maxLength => 15,
+                description => 'Uplink interface that gets accept_ra=2 (keeps SLAAC working). Empty: none.' },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        die "Invalid interface '$param->{ipv6_uplink}'.\n"
+            if defined($param->{ipv6_uplink}) && $param->{ipv6_uplink} ne '' && $param->{ipv6_uplink} !~ $nat_iface_re;
+        _nat_update($param->{node}, sub {
+            my $cfg = shift;
+            foreach my $k (qw(hairpin ipv6_forward)) {
+                $cfg->{options}->{$k} = $param->{$k} ? 1 : 0 if defined($param->{$k});
+            }
+            $cfg->{options}->{ipv6_uplink} = $param->{ipv6_uplink} if defined($param->{ipv6_uplink});
+        });
+        return { success => 1, message => 'NAT options saved and applied.' };
     },
 });
 
