@@ -483,6 +483,17 @@ hairpin, ipv6_forward, ipv6_uplink, ipv6_forward_active }`
 
 ---
 
+## Network Wizard
+
+GUI only, no own endpoints. It uses the native PVE network API and the NAT endpoints above:
+
+1. `POST /nodes/{node}/network` (type `bridge`, `iface`, `cidr`, optional `cidr6`, `autostart`, `comments`, no `bridge_ports`)
+2. `PUT /nodes/{node}/network` (apply, returns a UPID)
+3. `POST nat-masquerade` (source = bridge network, comment = bridge name), if enabled
+4. `POST nat-options` (`hairpin`; `ipv6_forward` + `ipv6_uplink` when an IPv6 address is set)
+
+The wizard refuses to start while `GET /nodes/{node}/network` reports pending changes.
+
 ## IP Overview
 
 ### `GET ip-overview` — `Sys.Audit` on `/nodes/{node}`, protected, proxied
