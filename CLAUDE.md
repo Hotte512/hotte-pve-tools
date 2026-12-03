@@ -52,7 +52,7 @@ danach wieder löschen) – **nicht nur `pvesh`**, siehe Taint-Regel.
 metadata.json                 Modul-Registry + Version
 install.sh                    install | uninstall | status (Marker-Blöcke, Ladeprüfung, Rollback)
 PVE/API2/HomelabTools.pm      alle API-Endpunkte (~3300 Zeilen)
-www/00-HomelabCommon.js       gemeinsame Helfer (addNodeTab inkl. Rechteprüfung, formWindow, request, showTask, card) – muss zuerst laden
+www/00-HomelabCommon.js       gemeinsame Helfer (addNodeTab inkl. Rechteprüfung, formWindow, request, showTask, card, previewWindow, safeConfirm/safeCheckPending) – muss zuerst laden
 www/StorageReconnect.js       Tab "Network Storage"
 www/BackupForceStop.js        Tab "Backup Tasks"
 www/SingleNodeMode.js         Tab "Single Node" (Status + HA-Dienste an/aus)
@@ -86,8 +86,9 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Simple Firewall | `GET firewall-overview`, `POST/DELETE firewall-preset` (scope cluster\|host, source) | Sys.Audit / Sys.Modify |
 | Host Backup | `GET host-backup-status/-snapshots/-fingerprint/-key`, `POST host-backup-config/-test/-run/-restore` (run/restore = Worker-Task) | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
 | Port Forwarding | `GET nat-status`, `POST/DELETE nat-forward`, `POST/DELETE nat-masquerade`, `POST nat-options` | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
-| IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET disk-health`, `GET certificates` | Sys.Audit |
 | Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück), `GET proxy-network`, `POST proxy-forward` | Sys.Audit / Sys.Modify (+VM.Allocate) |
+| IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET guest-ips`, `GET disk-health`, `GET certificates` | Sys.Audit |
+| Safe Apply (Rollback) | `GET safe-pending`, `POST safe-begin/-arm/-confirm/-revert` | Sys.Audit / Sys.Modify auf `/nodes/{node}` (+ `/` bei kind `firewall`) |
 
 Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in eigenem LXC, Caddy komplett entfernt.
 - Config `/etc/pve/homelab-tools/npmplus.json` `{ctid, port}` (Lock `cfs_lock_domain('homelab-tools')`),
@@ -113,8 +114,9 @@ Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) i
 - **`proxy-forward`** (protected, `proxyto_callback` → CT-Knoten, Sys.Modify): Interface = Default-Route-Interface,
   Ziel = `ip` des CT; ruft `_proxy_forward_apply` (ein `_nat_update`-Lock: Konflikte prüfen/ersetzen, tcp 80+443
   anlegen, Hairpin an). Konflikt (80/443 auf dem Interface zeigen woanders hin) → Fehler mit Liste, `replace=1`
-  ersetzt. `_proxy_forward_apply` ist die gemeinsame interne Funktion (soll später von der Sicherheitsnetz-Logik
-  für Uplink-Forwards umhüllt werden – kein eigenes Rollback hier). NAT-Config ist je Knoten → immer
+  ersetzt. `preview=1` liefert die nftables-Regeln (Trockenlauf über `_proxy_forward_modify` auf einer Kopie der
+  Config), `rollback=N` ruft wie `nat-forward` `_safe_begin('nat', ...)`/`_safe_discard` (Safe-Apply-Modul); die GUI
+  nutzt `PVE.homelab.previewWindow` + `safeConfirm` (60 s). `_proxy_forward_apply` = ein `_nat_update`-Lock. NAT-Config ist je Knoten → immer
   `PVE::INotify::nodename()` des CT-Knotens. `proxy-status.forward` = `_proxy_forward_plan` (active/missing/conflict).
 - NPMplus hat keinen Default-Admin: Admin wird einmal im NPMplus-UI angelegt, dann Login im Tab eintragen.
 - **Proxmox VE Route** (`proxy-pve-route`): Proxy-Host → `https://<node-ip>:8006` mit `npmplus_acme_passthrough`
@@ -163,6 +165,31 @@ Weitere Regeln (seit 0.8.0):
   Templates in `/usr/share/pve-manager/templates/default/` (Installer kopiert sie).
 - **NAT:** eigene Tabelle `ip pve_homelab_nat`, Datei `/etc/pve-homelab-tools/nat.nft`, `pve-homelab-nat.service`;
   Änderung wird erst mit `nft -c` geprüft, Config nur bei Erfolg gespeichert. Bleibt nach Uninstall aktiv.
+- **Safe Apply (seit 0.10.0, Block `# MODULE: Safe Apply` in HomelabTools.pm):** Schutz vor Aussperren für
+  Network Wizard, Firewall-Lockdown und Port-Forwards auf dem Uplink (Schnittstelle mit Default-Route) – **nicht** für
+  harmlose Presets, Masquerade, Optionen. Ablauf: Vorschau → zweite Bestätigung → `_safe_begin(kind, node, ...)`
+  kopiert die Dateien nach `/var/lib/pve-homelab-tools/rollback/<id>/files/`, schreibt `meta.json` + generiertes
+  `revert.sh` (nur konstante Pfade, id/node untainted, `_safe_sh_quote`) und startet einen transienten Timer
+  `systemd-run --unit=pve-homelab-rollback-<id>-<expires> --on-active=60s /bin/sh revert.sh` **außerhalb** von
+  pvedaemon/pveproxy. GUI-Dialog `PVE.homelab.safeConfirm` (00-HomelabCommon.js, Countdown) → `safe-confirm`
+  (Timer stoppen, Snapshot löschen) oder `safe-revert` (`systemd-run --wait`). Regeln:
+  - Nur **ein** wartender Rollback pro Knoten (`_safe_lock`), sonst Fehler – sonst würde ein Revert einen
+    veralteten Stand zurückspielen.
+  - `revert.sh` und `safe-confirm` nutzen dieselbe `flock`-Datei `<id>/lock`; Marker `armed` entscheidet, wer
+    gewinnt (Confirm löscht ihn, Revert löscht ihn vor dem Restore). Ohne `files/` beendet sich `revert.sh`.
+  - Schreibende Endpunkte bekommen `rollback` (Sekunden, 0 = aus, Default 0 für API-Kompatibilität) und `preview`;
+    die GUI sendet immer `rollback=60`. Fehler nach `_safe_begin` → `_safe_discard` (Snapshot weg, Timer aus).
+  - Wizard: `safe-begin kind=network timeout=180` als Sicherheitsnetz vor `PUT /network`, nach allen Schritten
+    `safe-arm timeout=60` (neue Unit je Arm) → Dialog. Fehler eines Schritts → sofort `safe-revert`.
+  - Lockdown läuft **ohne proxyto** auf dem Knoten, der die Anfrage bekommt; Snapshot liegt dort
+    (`rollback.node` = `PVE::INotify::nodename()`), cluster.fw wird dort zurückgeschrieben (pmxcfs verteilt).
+    Client-IP: `PVE::RPCEnvironment::get()->get_client_ip()` – pveproxy setzt Header `PVEClientIP`, pvedaemon
+    (trusted_env) übernimmt ihn. Mit `proxyto` sähe der Zielknoten nur die IP des ersten Knotens → nie für
+    Lockdown `proxyto` setzen. Lockdown-Dialog prüft `safe-pending` auf `Proxmox.NodeName`.
+  - Uplink-Forwards: TCP-Ports 22, 8006, 3128, 5900-5999, 60000-60050 (`$NAT_CRITICAL_PORTS`, Bereiche per Überlappung)
+    nur mit `force`.
+  - Transiente Timer überleben keinen Reboot: Snapshot bleibt `pending` mit `timer_active=0`, GUI zeigt ihn ohne
+    Countdown. Uninstall stoppt Timer und löscht `/var/lib/pve-homelab-tools/rollback` (Änderung bleibt).
 - **Lokaler Test ohne PVE:** echte `pve-common`-Quellen (`git clone github.com/proxmox/pve-common`) + Stubs für
   `PVE::Cluster`/`PVE::RPCEnvironment`/`PVE::Storage`, dann `PVE::RESTHandler::validate_method_schemas()` und die
   Methoden direkt aufrufen (`PVE::API2::HomelabTools->firewall_preset({...})`). JS: `node --check www/*.js`.
@@ -217,7 +244,12 @@ Tabs nach Rechten, Reverse Proxy im Cluster (`proxyto_callback`), fehlendes `pro
 - Host Backup gegen echten PBS: Archive (`/etc/pve` als pxar auf FUSE), Prune-Rechte, Verschlüsselung,
   `snapshot list`-JSON (Feld `files`), Timer → `pvesh` → Task im Log, Restore.
 - NAT: Zusammenspiel mit aktiver PVE-Firewall (iptables/nftables) bei weitergeleitetem Verkehr; kein Hairpin-NAT.
-- IP Overview: `qm guest cmd` braucht laufenden Agent (Timeout 8 s je VM), `lxc-info` je CT.
+- IP Overview: `qm guest cmd` nur bei `agent: 1` und laufender VM (Timeout 8 s, in `guest-ips` 4 s); Fehler landen als
+  `live_status=agent-error` + `live_error` je Zeile. QEMU-Agent und `lxc-info` liefern keine NIC-Zuordnung für CTs:
+  CT-Adressen kommen per `nsenter --net=/proc/<initpid>/ns/net ip -j addr` (PID aus `lxc-info -p -H`) und werden
+  über die MAC der NIC zugeordnet (auf dem Testhost verifiziert, auch bei Alpine/busybox-CTs, da `ip` vom Host
+  läuft). `_ip_guest_rows` ist die gemeinsame Quelle für `ip-overview` und `guest-ips` (Picker im
+  Port-Forward-Dialog, `effective_ip` = statische IPv4 aus der Config, sonst Live-IPv4).
 - Disk Health: `smartctl -j` Felder bei SAS/USB-Platten.
 - GUI aller neuen Tabs nur per `node --check` geprüft, nicht im Browser.
 
@@ -230,6 +262,17 @@ IPv6-Forwarding, Host-Backup-Benachrichtigung, Proxmox-VE-Route mit ACME-Weiterl
 - Menü-Gruppe: Auswahl-Wiederherstellung nach F5, Darstellung der Gruppe im Baum.
 - Network Wizard: `POST /nodes/{node}/network` ohne `bridge_ports`, Reload-Task, `result.changes`-Erkennung.
 - PVE::Notify-Template-Suche (`/usr/share/pve-manager/templates/default/`) und Matcher-Feld `type`.
+
+**Offen aus 0.10.0 (Safe Apply) – auf dem Testhost verifizieren** (`docs/TESTING.md` 39-52)
+- Kompletter Ablauf über die HTTPS-API (Taint!): `systemd-run` aus pvedaemon, `revert.sh` in pmxcfs (`cat` + `mv`
+  in `/etc/pve/firewall/`), `flock` zwischen Timer und `safe-confirm`, `systemd-run --wait` bei `safe-revert`.
+- `get_client_ip()` liefert in pvedaemon wirklich die Browser-IP (auch IPv4-in-IPv6 `::ffff:`); hinter NPMplus die
+  Proxy-IP.
+- Wizard-Revert: entfernt `ifreload -a` die neue Bridge wieder vollständig? Dauer von `PUT /network` < 180 s.
+- `GET /network` liefert `changes` als Diff-Text (Vorschau), `DELETE /network` verwirft nur den Wizard-Entwurf.
+- GUI: Countdown-Dialog, erneutes Öffnen nach F5, Dialog bei Verbindungsverlust.
+- Bekannte Grenzen: Reboot während des Countdowns → kein Revert; Revert von cluster.fw braucht Quorum
+  (pmxcfs schreibbar); Lockdown wirkt erst mit eingeschalteter Datacenter-Firewall.
 
 **Wichtig (noch nicht umgesetzt)**
 - Backup-Kill: Temp-Dateien liegen meist im Dump-Verzeichnis des Ziel-Storage, nicht in `/var/tmp`.

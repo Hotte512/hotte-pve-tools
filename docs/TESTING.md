@@ -75,7 +75,8 @@ console (F12) and select the node.
 | 19 | *Restore archive* `etc.pxar` | `/root/host-backup-restore/<time>-etc/network/interfaces` exists |
 | 20 | *Configure* with *Encryption* on, then *Export key*, *Back up now* | Key + paper key shown; new snapshot shows *Encrypted: Yes* |
 | 21 | *Port Forwarding* (needs a private bridge, e.g. vmbr1 10.10.10.1/24 and a CT 10.10.10.2 with a web server): *Masquerading → Add* 10.10.10.0/24 via vmbr0, *Port forwards → Add* preset Web → 10.10.10.2 | CT reaches the internet; `http://<host-ip>/` shows the CT's web page from another machine; `nft list table ip pve_homelab_nat`; still there after a reboot |
-| 22 | *IP Overview* | All guests with bridge/MAC/IP; VM with guest agent shows live IP; give two guests the same IP → marked as duplicate |
+| 22 | *IP Overview* | All guests with bridge/MAC/IP; VM with guest agent shows live IP; give two guests the same IP → marked as duplicate. CT with `ip=dhcp` shows `dhcp → <leased IP>`; CT with 2 NICs: each NIC shows its own address; VM without `agent: 1` shows the hint to enable the guest agent; VM with agent enabled but agent not installed shows *guest agent not reachable* with the reason |
+| 22a | *Port Forwarding → Add*: open the dialog | *Guest* combo lists guests with an IPv4 address (ID - name); picking one fills *Guest IP* (private-bridge address preferred), the field stays editable; `GET guest-ips` (optionally `bridge=vmbr1`) returns the same via `pvesh` and HTTPS |
 | 23 | *Disk Health* | All disks with SMART state/temperature; ZFS pools if present |
 | 24 | *Certificates* | pve-ssl.pem of every node + cluster CA; NPMplus certificates if configured |
 | 25 | Log in as a user with only `PVEAuditor` on `/` | Tabs visible, changes fail with "permission check failed"; a user without `Sys.Audit` on the node sees no plugin tabs |
@@ -99,6 +100,25 @@ console (F12) and select the node.
 | 42 | *Port forward 80/443* on an NPMplus CT without 80/443 forwards | Confirmation, then tcp 80+443 on vmbr0 → CT private IP in *Port Forwarding* (comment `NPMplus (CT <id>)`), hairpin on; card shows "active → <ip>"; clicking again says "already forward" |
 | 43 | *Port forward 80/443* while 80/443 forward to another IP | Confirmation lists the forwards to be REPLACED; after *Yes* only the NPMplus forwards remain; port 81 is not forwarded (`nft list table ip pve_homelab_nat`) |
 | 44 | *Open NPMplus* with a private-only CT / with a LAN IP | Private only: message with the SSH tunnel command; LAN IP: opens `https://<lan_ip>:81/` |
+
+**0.10.0 – safety net / automatic rollback** (only harmless changes on the test host, never a real lockout):
+
+| # | Check | Expected |
+|---|-------|----------|
+| 39 | **Harmless rollback test:** *Port Forwarding → Add*, uplink `vmbr0`, TCP `18080` → `10.10.10.250` (non-existing guest), *Apply*, do **not** click anything | Preview lists the `dnat` line; countdown 60 s; afterwards "reverted automatically"; forward gone from the grid and from `nft list table ip pve_homelab_nat`; `journalctl -t pve-homelab-tools` shows "rollback … applied"; `ls /var/lib/pve-homelab-tools/rollback/` only a `reverted` entry |
+| 40 | Same, click *Keep changes* | Forward stays; `systemctl list-timers 'pve-homelab-rollback-*'` empty; snapshot directory deleted. Delete the forward afterwards |
+| 41 | Same, *Revert now* | Forward removed at once (no 60 s wait) |
+| 42 | Same, reload the browser (F5) during the countdown, reopen *Port Forwarding* | Dialog appears again with the remaining time |
+| 43 | Forward on `vmbr0` TCP `8000-8010` / `22` / preset *Web* | `8000-8010` (covers 8006) and `22` rejected without the force checkbox (API: error without `force`); *Web* only preview + countdown |
+| 44 | Forward on a non-uplink interface (e.g. `vmbr1`) | No preview, applied directly as before |
+| 45 | Second change while one is pending (start 39, then try another uplink forward in a 2nd tab) | "Another change … is still waiting for confirmation" |
+| 46 | *Simple Firewall → Lockdown* with a network that does **not** contain your PC (datacenter firewall **off**) | Preview shows the `local_network` line and "NOT inside"; *Apply lockdown* stays disabled until *Apply anyway* is ticked and `LOCKDOWN` typed. Let the countdown run out → alias removed from `cluster.fw`, policy as before |
+| 47 | *Lockdown* with your own LAN, *Keep changes* | Alias stays; API without `force` from a PC outside the network → refused |
+| 48 | *Network Wizard*: network `172.10.10.1/24` / the uplink's own network / `10.10.10.1/24` | Non-RFC-1918 warning / "overlaps" error / preview with the `interfaces` diff and the masquerade line; *Cancel* → no pending changes in System → Network |
+| 49 | *Network Wizard* with `10.10.99.1/24`, apply, let the countdown run out | `vmbr<N>` removed again (`ip link` and System → Network), masquerade rule gone, `/etc/network/interfaces` identical to before (`diff` with a copy made before the test) |
+| 50 | Same, *Keep changes* | Bridge and NAT stay; snapshot deleted |
+| 51 | `bash install.sh status` during a countdown, then `bash install.sh uninstall` (or `apt remove`) during a countdown | status lists the pending rollback; uninstall cancels the timer ("change stays applied"), `/var/lib/pve-homelab-tools/rollback` removed |
+| 52 | API check via HTTPS token (not only `pvesh`, taint mode): `POST nat-forward preview=1`, `rollback=60`, `GET safe-pending`, `POST safe-confirm` | No "Insecure dependency" errors in `journalctl -u pvedaemon` |
 
 Optional backup stress test: start a backup, then *Force Kill* → only that
 backup's processes die, `qm config <vmid>` shows no `lock: backup` afterwards.

@@ -30,6 +30,37 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 - `proxy-create-lxc` now runs on the node selected in the GUI (`proxyto => node`) instead of the node that happened
   to answer the request.
+- **IP Overview:** shows the address that is actually in use. The *Configured* column reads `dhcp -> 10.0.0.42/24`
+  when the config says dhcp/auto/empty; new fields `live_status` (`agent`, `agent-off`, `agent-error`, `lxc`,
+  `stopped`), `live_error` and `effective_ip` per row. The *Live* column explains why nothing is shown (agent
+  disabled in the VM options, agent not reachable with the reason, CT address lookup failed).
+- **IP Overview:** CT addresses are now assigned to the right interface by MAC (read from the CT network namespace
+  with `nsenter ... ip -j addr`; before, all addresses landed on the first NIC). Errors are reported per row instead
+  of being swallowed.
+- **Port Forwarding:** the *Add port forward* dialog has a guest picker (ID, name, type) and an address picker
+  (prefers addresses on private bridges, not the uplink); the choice fills *Guest IP*, which stays editable.
+- New endpoint `GET guest-ips` (guests with their IPv4 addresses, optional `bridge` filter).
+- **Safety net against locking yourself out (automatic rollback).** The Network Wizard, the firewall *Lockdown* and
+  port forwards on the uplink (interface with the default route) show a preview, ask a second time and are applied
+  with a 60-second countdown "Keep these changes?". Without a click on *Keep changes* the host restores the previous
+  configuration by itself (snapshot in `/var/lib/pve-homelab-tools/rollback/<id>/`, transient systemd timer outside
+  pvedaemon/pveproxy) – also when the browser lost the connection. *Revert now* restores immediately. A pending
+  change is shown again when the tab is reopened.
+- New endpoints `GET safe-pending`, `POST safe-begin`, `POST safe-arm`, `POST safe-confirm`, `POST safe-revert`.
+- `POST nat-forward`: parameters `preview` (dry run, returns the nftables rules), `force`, `rollback`.
+- `POST firewall-preset`: parameters `preview`, `force`, `rollback`.
+- **Network Wizard:** preview of the pending `/etc/network/interfaces` diff and of the NAT rules before applying
+  (*Cancel* discards the pending change); refuses a network that overlaps an existing interface; warns if the
+  network is not private (RFC 1918).
+
+### Changed
+- **Firewall Lockdown** is refused if the IP address of the requesting browser is not inside the new management
+  network (override with `force`); the GUI shows the resulting `cluster.fw` lines and your IP and requires typing
+  `LOCKDOWN`.
+- **Port forwards on the uplink** for the management ports of the host (TCP 22, 8006, 3128, 5900-5999,
+  60000-60050; also when a range covers them) are refused unless `force` is set.
+- Network Wizard waits for the network reload task itself instead of opening the task viewer.
+- `install.sh uninstall` cancels pending automatic rollbacks (the changes stay applied), `status` lists them.
 
 ### Fixed
 - **Reverse Proxy showed the NPMplus LXC as "Stopped"** although it was running. `pvedaemon` runs Perl in taint

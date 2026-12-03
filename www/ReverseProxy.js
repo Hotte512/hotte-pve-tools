@@ -380,31 +380,53 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                 return;
             }
             var conflict = fw.state === 'conflict';
-            var msg = Ext.htmlEncode(Ext.String.format(
-                gettext('Forward tcp 80 and 443 on {0} (default route of this node) to {1} (NPMplus, CT {2}) and enable hairpin NAT?'),
-                fw.iface, fw.to_ip, s.ctid)) + '<br><br>' +
-                Ext.htmlEncode(gettext('Ports 80/443 become reachable from every network this interface is reachable from. The admin UI (port 81) is not forwarded.'));
-            if (conflict) {
-                msg += '<br><br><b>' + Ext.htmlEncode(gettext('These existing forwards will be REPLACED:')) + '</b><ul>' +
-                    fw.conflicts.map(function(c) {
-                        return '<li>' + Ext.htmlEncode(c.proto + '/' + c.dport + ' → ' + c.to_ip + (c.to_port ? ':' + c.to_port : '')) + '</li>';
-                    }).join('') + '</ul>';
-            }
-            Ext.Msg.confirm(gettext('Port forward 80/443'), msg, function(btn) {
-                if (btn !== 'yes') return;
-                Proxmox.Utils.API2Request({
-                    url: me.api('proxy-forward'),
-                    method: 'POST',
-                    params: { replace: conflict ? 1 : 0 },
-                    waitMsgTarget: me.getView(),
-                    success: function(response) {
-                        me.showResult(true, response.result.data.message);
-                        me.loadStatus();
-                    },
-                    failure: function(response) {
-                        Ext.Msg.alert(gettext('Error'), response.htmlStatus);
-                    },
-                });
+            var replaced = (fw.conflicts || []).map(function(c) {
+                return c.proto + '/' + c.dport + ' → ' + c.to_ip + (c.to_port ? ':' + c.to_port : '');
+            });
+
+            // dry run: same preview + automatic rollback as for any forward on the uplink
+            Proxmox.Utils.API2Request({
+                url: me.api('proxy-forward'),
+                method: 'POST',
+                params: { preview: 1, replace: conflict ? 1 : 0 },
+                failure: function(r) { Ext.Msg.alert(gettext('Error'), r.htmlStatus); },
+                success: function(r) {
+                    var d = r.result.data || {};
+                    var warning = gettext('Ports 80/443 become reachable from every network this interface is reachable from. The admin UI (port 81) is not forwarded. After applying you have 60 seconds to confirm; otherwise the change is reverted automatically.');
+                    if (replaced.length) {
+                        warning = Ext.String.format(gettext('These existing forwards will be REPLACED: {0}.'), replaced.join(', ')) + ' ' + warning;
+                    }
+                    PVE.homelab.previewWindow({
+                        title: gettext('Port forward 80/443'),
+                        intro: Ext.String.format(
+                            gettext('Forward tcp 80 and 443 on {0} (default route of this node) to {1} (NPMplus, CT {2}) and enable hairpin NAT. These nftables rules will be added:'),
+                            fw.iface, fw.to_ip, s.ctid),
+                        lines: d.rules || [],
+                        warning: warning,
+                        warnLevel: replaced.length ? 'warn' : 'info',
+                        onApply: function(pwin) {
+                            PVE.homelab.request({
+                                url: me.api('proxy-forward'),
+                                params: { rollback: 60, replace: conflict ? 1 : 0 },
+                                win: pwin,
+                                success: function(data) {
+                                    me.showResult(true, data.message);
+                                    me.loadStatus();
+                                    PVE.homelab.safeConfirm(data.rollback, {
+                                        title: gettext('Keep the port forward?'),
+                                        text: data.message,
+                                        onDone: function(result) {
+                                            if (result !== 'kept') {
+                                                me.showResult(false, gettext('Port forward reverted.'));
+                                            }
+                                            me.loadStatus();
+                                        },
+                                    });
+                                },
+                            });
+                        },
+                    });
+                },
             });
         },
 

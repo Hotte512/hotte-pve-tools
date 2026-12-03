@@ -253,6 +253,25 @@ restore_timers() {
 }
 
 # ============================================================
+# Pending automatic rollbacks (safe apply): transient systemd
+# timers pve-homelab-rollback-<id>-<expires>.timer that run
+# /var/lib/pve-homelab-tools/rollback/<id>/revert.sh
+# ============================================================
+ROLLBACK_DIR="/var/lib/pve-homelab-tools/rollback"
+rollback_timers() {
+    systemctl list-units --all --plain --no-legend 'pve-homelab-rollback-*.timer' 2>/dev/null | awk '{print $1}' || true
+}
+cancel_rollbacks() {
+    local u
+    for u in $(rollback_timers); do
+        systemctl stop "$u" >/dev/null 2>&1 || true
+        log_warn "Pending automatic rollback cancelled: ${u} (the change stays applied)."
+    done
+    # revert.sh exits without a snapshot directory, so a timer that could not be stopped does nothing
+    rm -rf "$ROLLBACK_DIR"
+}
+
+# ============================================================
 # Restart services to apply changes
 # ============================================================
 restart_services() {
@@ -331,6 +350,7 @@ do_uninstall() {
         log_warn "Port forwarding rules stay active (pve-homelab-nat.service does not need the plugin)."
         log_warn "To remove them: systemctl disable --now pve-homelab-nat.service"
     fi
+    cancel_rollbacks
     log_info "Data in /etc/pve/homelab-tools/ and firewall rules were kept."
 
     systemctl restart pvedaemon.service pveproxy.service
@@ -368,6 +388,10 @@ do_status() {
     grep -q "$MARK_BEGIN" "$NODES_PM" && log_ok "Nodes.pm patched" || { log_warn "Nodes.pm NOT patched"; ok=0; }
     [[ -f "${PVE_API_DIR}/HomelabTools.pm" ]] && log_ok "HomelabTools.pm installed" || { log_warn "HomelabTools.pm missing"; ok=0; }
     [[ -d "$PLUGIN_JS_DIR" ]] && log_ok "GUI files installed" || { log_warn "GUI files missing"; ok=0; }
+    local u
+    for u in $(rollback_timers); do
+        log_warn "Change waiting for confirmation (automatic rollback): ${u}"
+    done
     [[ $ok -eq 1 ]] || log_info "Run '$0 install' to (re)apply."
 }
 
