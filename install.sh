@@ -306,7 +306,9 @@ do_install() {
     log_ok "Installation complete!"
     log_info "Open the PVE web UI and select a node: new menu entry 'Hotte Lab Tools' with all tools."
     log_info "In a cluster: install on every node."
-    if dpkg-query -W -f='${Status}' hotte-pve-tools 2>/dev/null | grep -q 'ok installed'; then
+    # during postinst dpkg still reports "half-configured": DPKG_MAINTSCRIPT_PACKAGE tells us we run from the package
+    if [ "${DPKG_MAINTSCRIPT_PACKAGE:-}" = "hotte-pve-tools" ] \
+        || dpkg-query -W -f='${Status}' hotte-pve-tools 2>/dev/null | grep -q 'ok installed'; then
         log_info "Installed as package: pve-manager updates are re-patched automatically."
     else
         log_warn "pve-manager updates overwrite the patches - run this installer again afterwards"

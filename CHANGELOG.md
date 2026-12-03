@@ -84,6 +84,8 @@ Not yet fully tested on a real host (see `docs/TESTING.md`).
   with a temporary API token and compares the result with `pvesh`; `--no-https` skips it.
 
 ### Fixed
+- `install.sh` no longer warns "run this installer again after pve-manager updates" when it runs from the .deb
+  `postinst` (dpkg reports the package as half-configured at that point).
 - **Backup Tasks - Force Kill left temp files behind:** vzdump writes `vzdump-<type>-<vmid>-<timestamp>.tmp`
   (a directory) and partial `.dat` archives (`.vma.dat`/`.tar.dat` when compressed) into the *dump directory of the target storage* (or `--tmpdir`, or
   `/var/tmp/vzdumptmp<pid>_<vmid>`), not only `/var/tmp`, and the old cleanup ignored multi-guest jobs (no VMID in the
