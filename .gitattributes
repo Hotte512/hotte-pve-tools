@@ -1,0 +1,5 @@
+# All files run on Linux (PVE host): always LF, also in Windows checkouts and git archive.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.deb binary
