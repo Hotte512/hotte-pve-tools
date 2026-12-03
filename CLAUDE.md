@@ -86,7 +86,7 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Simple Firewall | `GET firewall-overview`, `POST/DELETE firewall-preset` (scope cluster\|host, source) | Sys.Audit / Sys.Modify |
 | Host Backup | `GET host-backup-status/-snapshots/-fingerprint/-key`, `POST host-backup-config/-test/-run/-restore` (run/restore = Worker-Task) | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
 | Port Forwarding | `GET nat-status`, `POST/DELETE nat-forward`, `POST/DELETE nat-masquerade`, `POST nat-options` | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
-| IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET disk-health`, `GET certificates` | Sys.Audit |
+| IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET guest-ips`, `GET disk-health`, `GET certificates` | Sys.Audit |
 | Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück) | Sys.Audit / Sys.Modify (+VM.Allocate) |
 
 Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in eigenem LXC, Caddy komplett entfernt.
@@ -191,7 +191,12 @@ Tabs nach Rechten, Reverse Proxy im Cluster (`proxyto_callback`), fehlendes `pro
 - Host Backup gegen echten PBS: Archive (`/etc/pve` als pxar auf FUSE), Prune-Rechte, Verschlüsselung,
   `snapshot list`-JSON (Feld `files`), Timer → `pvesh` → Task im Log, Restore.
 - NAT: Zusammenspiel mit aktiver PVE-Firewall (iptables/nftables) bei weitergeleitetem Verkehr; kein Hairpin-NAT.
-- IP Overview: `qm guest cmd` braucht laufenden Agent (Timeout 8 s je VM), `lxc-info` je CT.
+- IP Overview: `qm guest cmd` nur bei `agent: 1` und laufender VM (Timeout 8 s, in `guest-ips` 4 s); Fehler landen als
+  `live_status=agent-error` + `live_error` je Zeile. QEMU-Agent und `lxc-info` liefern keine NIC-Zuordnung für CTs:
+  CT-Adressen kommen per `nsenter --net=/proc/<initpid>/ns/net ip -j addr` (PID aus `lxc-info -p -H`) und werden
+  über die MAC der NIC zugeordnet (auf dem Testhost verifiziert, auch bei Alpine/busybox-CTs, da `ip` vom Host
+  läuft). `_ip_guest_rows` ist die gemeinsame Quelle für `ip-overview` und `guest-ips` (Picker im
+  Port-Forward-Dialog, `effective_ip` = statische IPv4 aus der Config, sonst Live-IPv4).
 - Disk Health: `smartctl -j` Felder bei SAS/USB-Platten.
 - GUI aller neuen Tabs nur per `node --check` geprüft, nicht im Browser.
 

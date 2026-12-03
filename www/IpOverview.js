@@ -2,7 +2,7 @@
  * Hotte Lab Tools for Proxmox VE - IP Overview
  *
  * All network interfaces of the guests of this node with configured and live
- * IP addresses (QEMU guest agent / lxc-info), bridge, VLAN and MAC, plus the
+ * IP addresses (QEMU guest agent / CT network namespace), bridge, VLAN and MAC, plus the
  * host addresses. Addresses used more than once are highlighted.
  *
  * Integrates into: Node -> "IP Overview" tab
@@ -19,7 +19,7 @@ Ext.define('PVE.homelab.IpOverviewPanel', {
     emptyText: gettext('No guests on this node.'),
 
     store: {
-        fields: ['vmid', 'name', 'type', 'running', 'net', 'bridge', 'vlan', 'mac', 'config_ip', 'live_ips', 'duplicate', 'firewall'],
+        fields: ['vmid', 'name', 'type', 'running', 'net', 'bridge', 'vlan', 'mac', 'config_ip', 'live_ips', 'duplicate', 'firewall', 'live_status', 'live_error', 'effective_ip', 'effective_source'],
         sorters: ['vmid', 'net'],
         data: [],
     },
@@ -40,18 +40,42 @@ Ext.define('PVE.homelab.IpOverviewPanel', {
         { text: 'MAC', dataIndex: 'mac', width: 150, renderer: Ext.htmlEncode },
         {
             text: gettext('Configured'), dataIndex: 'config_ip', flex: 1,
-            renderer: function(v) { return v ? Ext.htmlEncode(v) : '<span style="color: #999;">-</span>'; },
+            renderer: function(v, m, r) {
+                var eff = r.data.effective_ip;
+                if (eff && r.data.effective_source === 'live') {
+                    // config says dhcp/auto/empty: show the address actually in use
+                    var label = v ? Ext.htmlEncode(v) + ' ' : '';
+                    return label + '&rarr; <b>' + Ext.htmlEncode(eff) + '</b>';
+                }
+                return v ? Ext.htmlEncode(v) : '<span style="color: #999;">-</span>';
+            },
         },
         {
             text: gettext('Live (agent / CT)'), dataIndex: 'live_ips', flex: 2,
             renderer: function(v, m, r) {
-                if (!v || !v.length) {
-                    if (r.data.type === 'qemu' && r.data.running) {
-                        return '<span style="color: #999;">' + gettext('no guest agent data') + '</span>';
-                    }
-                    return '<span style="color: #999;">-</span>';
+                if (v && v.length) {
+                    return Ext.htmlEncode(v.join(', '));
                 }
-                return Ext.htmlEncode(v.join(', '));
+                var grey = function(t) { return '<span style="color: #999;">' + Ext.htmlEncode(t) + '</span>'; };
+                var err = r.data.live_error ? ': ' + r.data.live_error : '';
+                switch (r.data.live_status) {
+                    case 'agent-off':
+                        return grey(gettext('QEMU Guest Agent is disabled - enable it in the VM options'));
+                    case 'agent-error':
+                        return '<span style="color: #e74c3c;"><i class="fa fa-exclamation-circle"></i> ' +
+                            Ext.htmlEncode(gettext('guest agent not reachable') + err) + '</span>';
+                    case 'agent':
+                        return grey(gettext('guest agent reported no address'));
+                    case 'lxc':
+                        return r.data.live_error
+                            ? '<span style="color: #e74c3c;"><i class="fa fa-exclamation-circle"></i> ' +
+                                Ext.htmlEncode(gettext('cannot read CT addresses') + err) + '</span>'
+                            : grey('-');
+                    case 'stopped':
+                        return grey(gettext('stopped'));
+                    default:
+                        return grey('-');
+                }
             },
         },
         {

@@ -86,6 +86,60 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
             return { items: list.length ? list : [['vmbr0', 'vmbr0']], def: def ? def.name : (list.length ? list[0][0] : 'vmbr0') };
         },
 
+        // Fills the guest picker of the "Add port forward" dialog from guest-ips (read-only helper,
+        // the Guest IP field stays editable for manual entry).
+        loadGuestPicker: function(combo) {
+            var me = this;
+            me.guestUplink = (((me.status || {}).interfaces || []).find(function(i) { return i.default_route; }) || {}).name || '';
+            Proxmox.Utils.API2Request({
+                url: me.api('guest-ips'),
+                method: 'GET',
+                timeout: 60000,
+                success: function(response) {
+                    if (combo.destroyed) { return; }
+                    var list = (response.result.data || []).filter(function(g) { return (g.ips || []).length; });
+                    var icons = { qemu: 'fa-desktop', lxc: 'fa-cube' };
+                    combo.getStore().loadData(list.map(function(g) {
+                        return {
+                            vmid: g.vmid,
+                            label: g.vmid + ' - ' + g.name + ' (' + g.type.toUpperCase() +
+                                (g.running ? '' : ', ' + gettext('stopped')) + ')',
+                            icon: icons[g.type] || 'fa-question',
+                            ips: g.ips,
+                        };
+                    }));
+                    combo.setEmptyText(list.length ? gettext('Select a guest (optional)') : gettext('No guests with a known IPv4 address'));
+                    combo.setDisabled(!list.length);
+                },
+                failure: function(response) {
+                    if (combo.destroyed) { return; }
+                    combo.setEmptyText(gettext('Guest list unavailable - enter the IP manually'));
+                },
+            });
+        },
+
+        onGuestPicked: function(combo, rec) {
+            var me = this;
+            var form = combo.up('form');
+            var ipCombo = form.down('#ipPick');
+            var uplink = me.guestUplink || '';
+            // prefer addresses on private bridges (not the uplink), then keep the API order
+            var ips = (rec.get('ips') || []).slice().sort(function(a, b) {
+                return (a.bridge === uplink ? 1 : 0) - (b.bridge === uplink ? 1 : 0);
+            });
+            ipCombo.getStore().loadData(ips.map(function(i) {
+                return {
+                    ip: i.ip,
+                    label: i.ip + ' (' + [i.net, i.bridge, i.source === 'live' ? gettext('live') : gettext('config')].filter(Boolean).join(', ') + ')',
+                };
+            }));
+            ipCombo.setDisabled(!ips.length);
+            if (ips.length) {
+                ipCombo.setValue(ips[0].ip);
+                form.down('[name=to_ip]').setValue(ips[0].ip);
+            }
+        },
+
         onAddForward: function() {
             var me = this;
             var ifs = me.ifaceItems();
@@ -107,6 +161,27 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                 { xtype: 'proxmoxKVComboBox', name: 'iface', fieldLabel: gettext('Incoming interface'), comboItems: ifs.items, value: ifs.def, editable: true, allowBlank: false },
                 { xtype: 'proxmoxKVComboBox', name: 'proto', fieldLabel: gettext('Protocol'), value: 'tcp', comboItems: [['tcp', 'TCP'], ['udp', 'UDP'], ['both', 'TCP + UDP']] },
                 { xtype: 'textfield', name: 'dport', fieldLabel: gettext('Public port'), allowBlank: false, emptyText: '8080 or 60000-60010', regex: /^\d{1,5}([-:]\d{1,5})?$/ },
+                {
+                    xtype: 'combobox', itemId: 'guestPick', fieldLabel: gettext('Guest'), submitValue: false,
+                    editable: false, queryMode: 'local', valueField: 'vmid', displayField: 'label',
+                    emptyText: gettext('Loading guests...'), disabled: true,
+                    store: { fields: ['vmid', 'label', 'icon', 'ips'], data: [] },
+                    tpl: Ext.create('Ext.XTemplate',
+                        '<tpl for="."><div class="x-boundlist-item"><i class="fa {icon}"></i> {label:htmlEncode}</div></tpl>'),
+                    listeners: {
+                        afterrender: function(f) { me.loadGuestPicker(f); },
+                        select: function(f, rec) { me.onGuestPicked(f, rec); },
+                    },
+                },
+                {
+                    xtype: 'combobox', itemId: 'ipPick', fieldLabel: gettext('Guest address'), submitValue: false,
+                    editable: false, queryMode: 'local', valueField: 'ip', displayField: 'label',
+                    emptyText: gettext('Select a guest first'), disabled: true,
+                    store: { fields: ['ip', 'label'], data: [] },
+                    listeners: {
+                        select: function(f, rec) { f.up('form').down('[name=to_ip]').setValue(rec.get('ip')); },
+                    },
+                },
                 { xtype: 'textfield', name: 'to_ip', fieldLabel: gettext('Guest IP'), allowBlank: false, emptyText: '10.10.10.2', vtype: 'IPAddress' },
                 { xtype: 'proxmoxintegerfield', name: 'to_port', fieldLabel: gettext('Guest port'), minValue: 1, maxValue: 65535, emptyText: gettext('same as public port') },
                 { xtype: 'textfield', name: 'comment', fieldLabel: gettext('Comment'), maxLength: 64, regex: /^[A-Za-z0-9 _.,:()/+-]*$/ },

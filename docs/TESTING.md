@@ -75,7 +75,8 @@ console (F12) and select the node.
 | 19 | *Restore archive* `etc.pxar` | `/root/host-backup-restore/<time>-etc/network/interfaces` exists |
 | 20 | *Configure* with *Encryption* on, then *Export key*, *Back up now* | Key + paper key shown; new snapshot shows *Encrypted: Yes* |
 | 21 | *Port Forwarding* (needs a private bridge, e.g. vmbr1 10.10.10.1/24 and a CT 10.10.10.2 with a web server): *Masquerading → Add* 10.10.10.0/24 via vmbr0, *Port forwards → Add* preset Web → 10.10.10.2 | CT reaches the internet; `http://<host-ip>/` shows the CT's web page from another machine; `nft list table ip pve_homelab_nat`; still there after a reboot |
-| 22 | *IP Overview* | All guests with bridge/MAC/IP; VM with guest agent shows live IP; give two guests the same IP → marked as duplicate |
+| 22 | *IP Overview* | All guests with bridge/MAC/IP; VM with guest agent shows live IP; give two guests the same IP → marked as duplicate. CT with `ip=dhcp` shows `dhcp → <leased IP>`; CT with 2 NICs: each NIC shows its own address; VM without `agent: 1` shows the hint to enable the guest agent; VM with agent enabled but agent not installed shows *guest agent not reachable* with the reason |
+| 22a | *Port Forwarding → Add*: open the dialog | *Guest* combo lists guests with an IPv4 address (ID - name); picking one fills *Guest IP* (private-bridge address preferred), the field stays editable; `GET guest-ips` (optionally `bridge=vmbr1`) returns the same via `pvesh` and HTTPS |
 | 23 | *Disk Health* | All disks with SMART state/temperature; ZFS pools if present |
 | 24 | *Certificates* | pve-ssl.pem of every node + cluster CA; NPMplus certificates if configured |
 | 25 | Log in as a user with only `PVEAuditor` on `/` | Tabs visible, changes fail with "permission check failed"; a user without `Sys.Audit` on the node sees no plugin tabs |
