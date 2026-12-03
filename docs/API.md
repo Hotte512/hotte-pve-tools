@@ -336,6 +336,8 @@ the NPMplus CT. Needs `Sys.Modify` on `/`.
 | Parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `replace` | boolean | no | 0 | remove existing 80/443 forwards of that interface that point elsewhere; without it they are an error listing them (`Port 80/443 on vmbr0 already forwards elsewhere: tcp/80 -> 10.0.0.5. Use replace to overwrite.`) |
+| `preview` | boolean | no | 0 | dry run: returns the nftables `rules` that would be added and the `replaced` forwards, changes nothing |
+| `rollback` | integer | no | 0 | revert automatically after 30-600 s unless confirmed with `safe-confirm` (same safety net as `nat-forward` on the uplink; the GUI uses 60) |
 
 Returns `{ success, message, iface, to_ip, added, replaced[] }`. Calling it again when everything is in place adds
 nothing (`added` = 0).
