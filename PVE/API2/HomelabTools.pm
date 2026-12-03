@@ -4539,7 +4539,7 @@ __PACKAGE__->register_method({
     protected => 1,
     description => 'Download the latest release .deb from GitHub and install it on this node (Worker-Task). Root only.',
     # installs a package as root from the internet -> root@pam only (Sys.Modify is not enough)
-    permissions => { user => 'root@pam' },
+    permissions => { check => ['perm', '/nodes/{node}', ['Sys.Modify']] },
     parameters => {
         additionalProperties => 0,
         properties => {
@@ -4553,6 +4553,7 @@ __PACKAGE__->register_method({
         my $rpcenv   = PVE::RPCEnvironment::get();
         my $authuser = $rpcenv->get_user();
         my $node     = $param->{node};
+        die "Only root\@pam may install plugin updates.\n" if $authuser ne 'root@pam';
 
         # fail early (with a normal API error) for the obvious cases
         my $pre = _plugin_update_info(0);
@@ -4600,7 +4601,12 @@ __PACKAGE__->register_method({
                 local $ENV{PATH} = '/usr/sbin:/usr/bin:/sbin:/bin';
                 my $print = sub { print "$_[0]\n"; };
                 print "apt-get install $file (pvedaemon and pveproxy are restarted by the package)\n";
-                run_command(['apt-get', 'install', '-y', '-o', 'Dpkg::Options::=--force-confold', $path],
+                # The package restarts pvedaemon, whose unit uses KillMode=control-group: that would kill this
+                # worker and apt/dpkg with it. Run apt in an own transient unit so the installation always
+                # finishes; if this task gets killed by the restart, check the result with 'dpkg -l'.
+                run_command(['systemd-run', '--unit=hotte-pve-tools-update-' . time(), '--collect', '--wait',
+                        '--pipe', '--quiet', '-E', 'DEBIAN_FRONTEND=noninteractive', '-E', 'NONINTERACTIVE=1',
+                        'apt-get', 'install', '-y', '-o', 'Dpkg::Options::=--force-confold', $path],
                     outfunc => $print, errfunc => $print, timeout => 600);
 
                 my $now = '?';
@@ -4964,7 +4970,7 @@ my $VZDUMP_TS_RE = qr/[0-9]{4}_[0-9]{2}_[0-9]{2}-[0-9]{2}_[0-9]{2}_[0-9]{2}/;
 my $SAFE_DIR_RE  = qr{/[A-Za-z0-9 _.,:@%+=~/-]*};
 
 # Absolute directory without "..", untainted; undef otherwise.
-sub _safe_dir {
+sub _clean_abs_dir {
     my ($dir) = @_;
     return undef if !defined($dir) || $dir !~ /^($SAFE_DIR_RE)\z/;
     my $clean = $1;
@@ -4979,7 +4985,7 @@ sub _storage_backup_dir {
     my $scfg = $cfg->{ids}->{$sid} or return undef;
     return undef if !$scfg->{path};
     my $dir = eval { PVE::Storage::get_backup_dir($cfg, $sid) };
-    return _safe_dir($dir);
+    return _clean_abs_dir($dir);
 }
 
 # Options of a vzdump command line (argv elements or whitespace-split text).
@@ -5093,7 +5099,7 @@ sub _vzdump_tmp_context {
 
     my %seen;
     foreach my $d (@dirs) {
-        my $clean = _safe_dir($d) or next;
+        my $clean = _clean_abs_dir($d) or next;
         next if $seen{$clean}++ || !-d $clean;
         push @{$ctx{dirs}}, $clean;
     }

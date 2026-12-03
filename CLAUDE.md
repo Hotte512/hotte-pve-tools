@@ -275,7 +275,7 @@ IPv6-Forwarding, Host-Backup-Benachrichtigung, Proxmox-VE-Route mit ACME-Weiterl
 **Offen aus 0.10.0 – auf dem Testhost verifizieren**
 - Backup-Kill-Aufräumen (TESTING 39-40): echtes Backup auf Dir-Storage, Multi-Gast-Job aus der GUI, `tmpdir`; Format der Task-Log-Zeile `starting new backup job`.
 - Plugin-Update (TESTING 41-45): GitHub-API erst nach Veröffentlichung des Repos testbar (privat = 404 → grauer Status);
-  **überlebt der Worker-Task den `pvedaemon`-Neustart im `postinst`?** (sonst Update per `systemd-run` entkoppeln);
+  `apt-get` läuft per `systemd-run --wait` in eigener Unit (pvedaemon hat `KillMode=control-group`, der `postinst`-Neustart würde sonst dpkg abbrechen) – prüfen, dass die Installation auch bei abgebrochenem Task fertig wird;
   `apt-get install ./datei.deb` als root mit `_apt`-Hinweis; Release muss das Asset `hotte-pve-tools_<ver>_all.deb` enthalten
   (Workflow `build.yml` bei Tag `v*`). Kein Signatur-Check (Idee: Release mit SHA256SUMS-Asset prüfen).
 - Nicht umgesetzt: Reste-Liste in `backup-status`.
