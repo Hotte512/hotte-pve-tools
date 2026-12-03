@@ -6,16 +6,70 @@ use warnings;
 use PVE::RESTHandler;
 use PVE::JSONSchema qw(get_standard_option);
 use PVE::Storage;
-use PVE::Tools qw(run_command file_get_contents);
+use PVE::Tools qw(file_get_contents);
 use PVE::RPCEnvironment;
 use PVE::INotify;
 use PVE::Cluster;
 use PVE::ProcFSTools;
 use PVE::Certificate;
 use POSIX qw(strftime);
+use Scalar::Util qw(tainted);
 use JSON;
 
 use base qw(PVE::RESTHandler);
+
+# ============================================================
+# Taint mode (pvedaemon/pveproxy run with 'perl -T')
+#
+# Data read from files (JSON configs, /proc, ...), readdir() results and %ENV is
+# tainted; exec/system/kill/unlink/mkdir/rename/open-for-write then die with
+# "Insecure dependency". API parameters (validated + untainted by PVE::RESTHandler),
+# command output, vmlist, storage and guest configs are clean. pvesh does NOT run
+# with -T and therefore never shows these errors - test through the HTTPS API.
+#
+# Rule: untaint every tainted value that reaches such a sink with a strict regex
+# (_untaint_re / _untaint_vmid / _untaint_int), never with a catch-all (.*).
+# ============================================================
+
+# Untaint $value if it matches the whole $re (no capture group needed); dies otherwise.
+sub _untaint_re {
+    my ($value, $re, $what) = @_;
+    die "Missing $what.\n" if !defined($value);
+    return $1 if $value =~ /^($re)\z/s;
+    die "Invalid $what.\n";
+}
+
+sub _untaint_vmid {
+    my ($value) = @_;
+    return int(_untaint_re($value, qr/[1-9][0-9]{2,8}/, 'VMID'));
+}
+
+sub _untaint_int {
+    my ($value, $what, $min, $max) = @_;
+    my $n = int(_untaint_re($value, qr/[0-9]{1,10}/, $what));
+    die "Invalid $what.\n" if $n < $min || $n > $max;
+    return $n;
+}
+
+# Central safety net: all command arguments of this module go through here. Tainted
+# arguments (config values, ...) are only passed on if they contain no shell/special
+# characters (arguments are never interpreted by a shell, this is defense in depth).
+# Clean (constant / validated) arguments are untouched.
+my $RUN_ARG_RE = qr{[A-Za-z0-9 _.,:@%+=~*?!#\[\]/&-]*};
+
+sub run_command {
+    my ($cmd, %param) = @_;
+    if (ref($cmd) eq 'ARRAY') {
+        my @args = @$cmd;
+        for my $i (0 .. $#args) {
+            next if !defined($args[$i]) || !tainted($args[$i]);
+            $args[$i] = _untaint_re($args[$i], $RUN_ARG_RE,
+                "argument " . ($i + 1) . " for '$cmd->[0]' (unsafe characters in a value read from a file)");
+        }
+        $cmd = \@args;
+    }
+    return PVE::Tools::run_command($cmd, %param);
+}
 
 # ============================================================
 # GET /api2/json/nodes/{node}/homelab-tools
@@ -125,7 +179,7 @@ __PACKAGE__->register_method({
             my $type = $scfg->{type};
             next unless $type =~ /^(nfs|cifs)$/;
 
-            my $mountpoint = PVE::Storage::storage_path($cfg, $sid);
+            my $mountpoint = _storage_mountpoint($cfg, $sid);
             my $server     = $scfg->{server}  // '';
             my $share      = $scfg->{share}   // $scfg->{export} // '';
             my $enabled    = !$scfg->{disable};
@@ -196,7 +250,7 @@ __PACKAGE__->register_method({
         die "Storage '$sid' is not a network mount type (nfs/cifs).\n"
             unless $scfg->{type} =~ /^(nfs|cifs)$/;
 
-        my $mountpoint = PVE::Storage::storage_path($cfg, $sid);
+        my $mountpoint = _storage_mountpoint($cfg, $sid);
 
         if (!$force && _storage_has_active_backups($sid)) {
             return {
@@ -789,14 +843,19 @@ sub _proxy_save_config {
     die $@ if $@;
 }
 
+# The values come from a JSON file and are therefore tainted: untaint via capture.
 sub _proxy_get_ctid {
     my $ctid = _proxy_get_config()->{ctid};
-    return ($ctid && $ctid =~ /^\d+$/) ? int($ctid) : undef;
+    return undef if !$ctid;
+    my ($id) = "$ctid" =~ /^([0-9]+)$/;
+    return $id ? int($id) : undef;
 }
 
 sub _proxy_port {
     my $port = _proxy_get_config()->{port};
-    return ($port && $port =~ /^\d+$/) ? int($port) : 81;
+    return 81 if !$port;
+    my ($p) = "$port" =~ /^([0-9]{1,5})$/;
+    return ($p && $p <= 65535) ? int($p) : 81;
 }
 
 sub _proxy_get_credentials {
@@ -812,38 +871,77 @@ sub _proxy_save_credentials {
         encode_json({ email => $email, password => $password }), 0600);
 }
 
-sub _proxy_ct_running {
-    my ($ctid) = @_;
-    return 0 unless $ctid;
-    my $out = '';
-    eval {
-        run_command(['pct', 'status', $ctid],
-            outfunc => sub { $out .= $_[0]; }, noerr => 1, timeout => 5);
-    };
-    return ($out =~ /status:\s*running/) ? 1 : 0;
+# The status helpers never hide failures: they warn (-> journal of pvedaemon) and, if
+# given an array ref, append the reason so proxy-status can show it in the GUI.
+sub _proxy_problem {
+    my ($errs, $msg) = @_;
+    $msg =~ s/\s+$//;
+    warn "homelab-tools: $msg\n";
+    push @$errs, $msg if ref($errs) eq 'ARRAY';
 }
 
+sub _proxy_ct_running {
+    my ($ctid, $errs) = @_;
+    return 0 unless $ctid;
+    my ($out, $err) = ('', '');
+    eval {
+        run_command(['pct', 'status', $ctid],
+            outfunc => sub { $out .= $_[0]; }, errfunc => sub { $err .= "$_[0]\n"; },
+            noerr => 1, timeout => 5);
+    };
+    $err =~ s/\s+$//;
+    if (my $e = $@) {
+        _proxy_problem($errs, "pct status $ctid failed: $e");
+        return 0;
+    }
+    if ($out !~ /status:\s*(\w+)/) {
+        _proxy_problem($errs, "pct status $ctid gave no status" . (length($err) ? ": $err" : '.'));
+        return 0;
+    }
+    return $1 eq 'running' ? 1 : 0;
+}
+
+# IPv4 of the container: eth0 if it has one, otherwise the first global IPv4 address.
 sub _proxy_ct_ip {
-    my ($ctid) = @_;
-    my $ip = '';
+    my ($ctid, $errs) = @_;
+    my ($ip, $err) = ('', '');
     eval {
         run_command(['pct', 'exec', $ctid, '--', 'sh', '-c',
-                q{ip -4 addr show dev eth0 2>/dev/null | awk '$1 == "inet" {sub(/\/.*/, "", $2); print $2; exit}'}],
-            outfunc => sub { $ip .= $_[0]; }, noerr => 1, timeout => 10);
+                q{ip -4 -o addr show scope global 2>/dev/null | awk '{ sub(/\/.*/, "", $4); if ($2 == "eth0") { e = $4; exit } if (f == "") f = $4 } END { print (e != "" ? e : f) }'}],
+            outfunc => sub { $ip .= $_[0]; }, errfunc => sub { $err .= "$_[0]\n"; },
+            noerr => 1, timeout => 10);
     };
-    return $ip =~ /^(\d{1,3}(?:\.\d{1,3}){3})$/ ? $1 : '';
+    $err =~ s/\s+$//;
+    if (my $e = $@) {
+        _proxy_problem($errs, "reading the IP of CT $ctid failed: $e");
+        return '';
+    }
+    $ip =~ s/\s+$//;
+    return $1 if $ip =~ /^(\d{1,3}(?:\.\d{1,3}){3})$/;
+    _proxy_problem($errs, "CT $ctid reports no IPv4 address" . (length($err) ? ": $err" : '.'));
+    return '';
 }
 
 # Unauthenticated health check: GET /api -> { status: "OK", setup: <admin exists> }
 sub _proxy_health {
-    my ($ctid, $port) = @_;
-    my $out = '';
+    my ($ctid, $port, $errs) = @_;
+    my ($out, $err) = ('', '');
     eval {
         run_command(['pct', 'exec', $ctid, '--', 'curl', '-sk', '--max-time', '5', "https://127.0.0.1:$port/api"],
-            outfunc => sub { $out .= $_[0]; }, noerr => 1, timeout => 15);
+            outfunc => sub { $out .= $_[0]; }, errfunc => sub { $err .= "$_[0]\n"; },
+            noerr => 1, timeout => 15);
     };
+    $err =~ s/\s+$//;
+    if (my $e = $@) {
+        _proxy_problem($errs, "NPMplus health check in CT $ctid failed: $e");
+        return undef;
+    }
     my $data = eval { decode_json($out) };
-    return undef if ref($data) ne 'HASH' || ($data->{status} // '') ne 'OK';
+    if (ref($data) ne 'HASH' || ($data->{status} // '') ne 'OK') {
+        _proxy_problem($errs, "NPMplus did not answer on https://127.0.0.1:$port/api inside CT $ctid"
+            . (length($err) ? " ($err)" : length($out) ? ' (unexpected answer).' : '.'));
+        return undef;
+    }
     return $data;
 }
 
@@ -852,7 +950,9 @@ sub _npm_api {
     my ($method, $path, $body, $cred_override) = @_;
 
     my $ctid = _proxy_get_ctid() or die "NPMplus LXC not configured.\n";
-    die "LXC CT $ctid is not running.\n" if !_proxy_ct_running($ctid);
+    my @run_errs;
+    die "LXC CT $ctid is not running" . (@run_errs ? " (@run_errs)" : '') . ".\n"
+        if !_proxy_ct_running($ctid, \@run_errs);
     my $cred = $cred_override // _proxy_get_credentials()
         or die "No NPMplus login stored. Enter it in the Reverse Proxy tab.\n";
     die "Invalid API path.\n" if $path !~ m!^/[A-Za-z0-9/_\-?=&.,\[\]]*$!;
@@ -940,12 +1040,22 @@ __PACKAGE__->register_method({
             node => get_standard_option('pve-node'),
         },
     },
-    returns => { type => 'object' },
+    returns => {
+        type => 'object',
+        additionalProperties => 1,
+        properties => {
+            error => {
+                type => 'string', optional => 1,
+                description => 'Why the container/NPMplus state could not be determined (also logged to the journal).',
+            },
+        },
+    },
     code => sub {
         my ($param) = @_;
 
         my $ctid = _proxy_get_ctid();
         my $port = _proxy_port();
+        my @errs;
         my $res = {
             configured      => $ctid ? 1 : 0,
             ctid            => $ctid,
@@ -961,14 +1071,15 @@ __PACKAGE__->register_method({
         return $res if !$ctid;
 
         $res->{exists} = -f "/etc/pve/lxc/$ctid.conf" ? 1 : 0;
-        $res->{running} = _proxy_ct_running($ctid);
-        return $res if !$res->{running};
-
-        $res->{ip} = _proxy_ct_ip($ctid);
-        if (my $h = _proxy_health($ctid, $port)) {
-            $res->{npmplus_running} = 1;
-            $res->{admin_setup} = $h->{setup} ? 1 : 0;
+        $res->{running} = _proxy_ct_running($ctid, \@errs);
+        if ($res->{running}) {
+            $res->{ip} = _proxy_ct_ip($ctid, \@errs);
+            if (my $h = _proxy_health($ctid, $port, \@errs)) {
+                $res->{npmplus_running} = 1;
+                $res->{admin_setup} = $h->{setup} ? 1 : 0;
+            }
         }
+        $res->{error} = join(' ', @errs) if @errs;
         return $res;
     },
 });
@@ -2804,6 +2915,8 @@ sub _nat_apply_ipv6 {
     my ($cfg) = @_;
     my $on = $cfg->{options}->{ipv6_forward} ? 1 : 0;
     my $uplink = $cfg->{options}->{ipv6_uplink} // '';
+    # value from a JSON file (tainted) that ends up in a sysctl argument
+    $uplink = _untaint_re($uplink, qr/[A-Za-z][A-Za-z0-9_.\-]{0,14}/, 'IPv6 uplink interface') if $uplink ne '';
     if ($on) {
         my $txt = "# generated by Hotte Lab Tools for Proxmox VE (Port Forwarding -> IPv6)\n"
             . "net.ipv6.conf.all.forwarding = 1\n";
@@ -3233,8 +3346,8 @@ sub _lxc_info {
     eval {
         run_command(['lxc-info', '-n', $vmid, '-s', '-i', '-H'], outfunc => sub {
             my $l = $_[0];
-            if ($l =~ /^RUNNING$/) { $running = 1; }
-            elsif ($l =~ /^[0-9a-fA-F.:]+$/ && $l !~ /^(?:127\.|::1$|fe80:)/i) { push @ips, $l; }
+            if ($l =~ /^(?:State:\s*)?RUNNING\s*$/) { $running = 1; }
+            elsif ($l =~ /^(?:IP:\s*)?([0-9a-fA-F.:]+)\s*$/ && $1 !~ /^(?:127\.|::1$|fe80:)/i) { push @ips, $1; }
         }, errfunc => sub {}, noerr => 1, timeout => 5);
     };
     return ($running, \@ips);
@@ -3587,6 +3700,13 @@ sub _is_stale {
     return $stale;
 }
 
+# NFS/CIFS storages are mounted by PVE at <path> (default /mnt/pve/<storage>).
+sub _storage_mountpoint {
+    my ($cfg, $sid) = @_;
+    my $scfg = $cfg->{ids}->{$sid};
+    return $scfg->{path} // "/mnt/pve/$sid";
+}
+
 sub _storage_has_active_backups {
     my ($sid) = @_;
     # Conservative: any running vzdump task on this node may write to the storage.
@@ -3657,8 +3777,8 @@ sub _find_vzdump_pids {
     my ($vmid) = @_;
     my @pids;
     opendir(my $dh, '/proc') or return @pids;
-    while (my $entry = readdir($dh)) {
-        next unless $entry =~ /^\d+$/;
+    while (my $dent = readdir($dh)) {
+        my ($entry) = $dent =~ /^(\d+)$/ or next; # untaint (readdir)
         next if $entry == $$;
         my @argv = _read_cmdline($entry);
         next if !_is_vzdump_argv(@argv);
@@ -3704,8 +3824,8 @@ sub _get_child_pids {
     my @children;
     return @children unless $ppid;
     opendir(my $dh, '/proc') or return @children;
-    while (my $entry = readdir($dh)) {
-        next unless $entry =~ /^\d+$/;
+    while (my $dent = readdir($dh)) {
+        my ($entry) = $dent =~ /^(\d+)$/ or next; # untaint (readdir)
         my $status = eval { file_get_contents("/proc/$entry/status") } // '';
         if ($status =~ /^PPid:\s*(\d+)/m && int($1) == $ppid) {
             push @children, int($entry);
@@ -3759,9 +3879,10 @@ sub _cleanup_vzdump_tmp {
     return unless $vmid;
     my $tmp_dir = '/var/tmp';
     if (opendir(my $dh, $tmp_dir)) {
-        while (my $f = readdir($dh)) {
-            if ($f =~ /^vzdump-(?:qemu|lxc)-${vmid}-.*\.(tmp|dat|log\.tmp)$/) {
-                unlink("$tmp_dir/$f");
+        while (my $dent = readdir($dh)) {
+            # capture = untaint (readdir) before unlink
+            if ($dent =~ /^(vzdump-(?:qemu|lxc)-${vmid}-.*\.(?:tmp|dat|log\.tmp))$/) {
+                unlink("$tmp_dir/$1");
             }
         }
         closedir($dh);

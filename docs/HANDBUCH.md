@@ -180,7 +180,8 @@ Steuert **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in einem eigenen LXC-
 Der Login wird nur für root lesbar auf dem Host gespeichert und nie an den Browser geschickt.
 
 **Statuskarten** oben im Tab: Container läuft? NPMplus läuft? Admin angelegt? Plugin-Login gespeichert?
-Hinweise darunter sagen, was als Nächstes zu tun ist.
+Hinweise darunter sagen, was als Nächstes zu tun ist. Kann das Plugin den Zustand nicht ermitteln (z. B. `pct`-Fehler),
+erscheint ein rotes Feld „Status problem“ mit der Ursache; dieselbe Meldung steht im Journal von `pvedaemon`.
 
 **Proxy-Hosts**
 

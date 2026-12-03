@@ -34,7 +34,14 @@ The installer aborts (and rolls back `Nodes.pm`) if the patched API does not loa
 ```bash
 bash tests/smoke-test.sh            # read-only
 bash tests/smoke-test.sh --write    # also applies + removes firewall presets (cluster + host) and a port forward
+bash tests/smoke-test.sh --no-https # skip the HTTPS checks (no temporary API token)
 ```
+
+The script also calls every GET endpoint through `https://127.0.0.1:8006` with a temporary API token
+(`root@pam!smoke-<pid>`, created and removed by the script, also on abort) and compares the answer with `pvesh`.
+This is required: `pvedaemon`/`pveproxy` run Perl in taint mode (`perl -T`), `pvesh` does not, so taint bugs
+("Insecure dependency in exec", values read from files) only show up through HTTPS. A `proxy-status` with an
+`error` field also counts as failure.
 
 All lines should be `[PASS]`. Send the full output if anything fails.
 

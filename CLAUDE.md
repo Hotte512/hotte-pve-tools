@@ -110,6 +110,19 @@ Werte aus Dateien (JSON-Configs, `/proc`, Befehlsausgaben) und deren Hash-*Werte
 `run_command`/`exec` → `Insecure dependency in exec`. `pvesh` läuft ohne `-T` und sieht den Fehler nicht.
 Daher: jeden solchen Wert vor `run_command` per Regex untainten (`($x) = $x =~ /^(\d+)$/`), Fehler nie still
 schlucken (mindestens loggen / im Ergebnis melden). Hash-Schlüssel sind nie tainted.
+Audit 2026-12-03 (auf dem Testhost mit `perl -T` gemessen): **tainted** sind `file_get_contents`, `file_read_firstline`
+(`/proc`), damit auch alle JSON-Werte aus Dateien, `readdir()`-Einträge und `%ENV`. **Clean** sind API-Parameter
+(`PVE::RESTHandler` untaintet validierte Params), Befehlsausgaben (`outfunc`), `get_vmlist`, `PVE::Storage::config`,
+LXC-/QEMU-Configs. Regex-Captures (`$1`) sind clean, `int($x)` bleibt tainted. Senken: `exec`/`system`
+(`run_command`-Argumente), `kill`, `unlink`/`mkdir`/`rename`/`rmdir`, Schreib-`open`; Datei-*Inhalt* und Lesen
+mit tainted Pfad sind erlaubt. Zentral: `run_command` in `HomelabTools.pm` ist ein Wrapper um `PVE::Tools::run_command`
+(nicht mehr importiert!) und untaintet tainted Argumente per Zeichen-Allowlist; für typisierte Werte zusätzlich
+`_untaint_re` / `_untaint_vmid` / `_untaint_int` am Ursprung (z. B. `_proxy_get_ctid`, `_proxy_port`). Neuer Code, der
+Dateiwerte an `kill`/`unlink`/`mkdir` gibt, muss selbst untainten. `tests/smoke-test.sh` ruft alle GET-Endpunkte per
+HTTPS mit Temp-Token auf und vergleicht mit `pvesh` (fängt Taint-Fehler); Schreib-Endpunkte unter Taint nur per
+`perl -T`-Snippet gegen die Helfer testen (`-I<dir>` mit dem geänderten Modul, `$ENV{PATH}` setzen).
+Weitere Fallen: `lxc-info -H` behält die Labels (`State:`, `IP:`); `PVE::Storage::storage_path` gibt es nicht
+(Mountpoint = `$scfg->{path} // "/mnt/pve/$sid"`).
 
 Weitere Regeln (seit 0.8.0):
 - **protected vs. pveproxy:** nicht-protected Calls laufen in pveproxy als `www-data`. Alles, was root braucht

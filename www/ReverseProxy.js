@@ -271,6 +271,12 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                     hint = gettext('NPMplus does not answer inside the container. Check with: pct exec ') +
                         s.ctid + ' -- docker ps';
                 }
+                if (s.error) {
+                    // backend could not determine the state (details are also in the pvedaemon journal)
+                    html.push('<div style="margin-top: 10px; background: #fdecea; border-left: 4px solid #e74c3c; padding: 8px 12px;">' +
+                        '<i class="fa fa-exclamation-circle"></i> ' +
+                        Ext.htmlEncode(gettext('Status problem') + ': ' + s.error) + '</div>');
+                }
                 if (hint) {
                     html.push('<div style="margin-top: 10px; background: #fff8e6; border-left: 4px solid #e67e22; padding: 8px 12px;">' +
                         '<i class="fa fa-exclamation-triangle"></i> ' + Ext.htmlEncode(hint) + '</div>');

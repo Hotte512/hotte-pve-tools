@@ -235,9 +235,10 @@ the NPMplus CT (or the CT given as `ctid`), so the tab works on every node where
 | `npmplus_running` | boolean | `GET /api` inside the CT answers |
 | `admin_setup` | boolean | NPMplus already has an admin account |
 | `credentials_set` | boolean | plugin login is stored |
-| `ip` | string | first IPv4 of the CT |
+| `ip` | string | IPv4 of the CT (eth0, otherwise the first global address) |
 | `installer_ref` | string | default git ref used by `proxy-create-lxc` |
 | `owner_node` | string | node the NPMplus CT runs on |
+| `error` | string | only if the state could not be determined (`pct status`, IP lookup, NPMplus health check); also logged to the journal |
 
 ### `POST /nodes/{node}/homelab-tools/proxy-config`
 

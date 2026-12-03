@@ -12,6 +12,23 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - **Reverse Proxy showed the NPMplus LXC as "Stopped"** although it was running. `pvedaemon` runs Perl in taint
   mode; the CT ID read from the config file was passed to `pct` unchecked and the call failed silently.
+- **Taint-mode audit of the whole backend** (the daemons run `perl -T`, `pvesh` does not and hid all of this):
+  - All command arguments now go through a central `run_command` wrapper that untaints values read from files
+    (strict character allow-list, dies with a clear message otherwise). Affects Host Backup (paths, excludes,
+    namespace, schedule), NPMplus and the IPv6 `sysctl` call of Port Forwarding.
+  - Backup Tasks: PIDs read from `/proc` and the temp files in `/var/tmp` are untainted before `kill`/`unlink`
+    (stop/force-kill would have failed in the GUI).
+  - Port Forwarding: the IPv6 uplink name from the config is validated before it reaches `sysctl`.
+- **No more silent failures in Reverse Proxy:** `proxy-status` returns an `error` field (shown in the status area of the
+  tab) and logs the reason to the journal when `pct status`, the IP lookup or the NPMplus health check fail.
+- **Network Storage:** called the non-existing `PVE::Storage::storage_path()`, so NFS/CIFS storages could not be
+  listed or reconnected. The mount point now comes from the storage config (`path`, default `/mnt/pve/<id>`).
+- **IP Overview:** containers always showed as stopped without live IPs (`lxc-info -H` keeps its `State:`/`IP:` labels).
+- NPMplus IP in `proxy-status`: eth0, otherwise the first global IPv4 address of the container.
+
+### Changed
+- `tests/smoke-test.sh` calls every GET endpoint additionally through `https://127.0.0.1:8006` (daemon, taint mode)
+  with a temporary API token and compares the result with `pvesh`; `--no-https` skips it.
 
 ## [0.9.0] - 2026-12-02
 
