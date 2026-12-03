@@ -38,13 +38,144 @@ Ext.define('PVE.homelab.Overview', {
             return '<tr><td style="padding: 4px 10px 4px 0;"><i class="fa fa-fw ' + t[0] + '"></i> <b>' +
                 Ext.htmlEncode(t[1]) + '</b></td><td style="padding: 4px 0;">' + Ext.htmlEncode(t[2]) + '</td></tr>';
         });
-        me.html = '<h2 style="margin-top: 0;">Hotte Lab Tools for Proxmox VE</h2>' +
-            '<p>' + gettext('Version') + ' ' + PVE.homelab.version + ' &middot; ' +
-            gettext('The tools are listed below this entry in the menu.') + '</p>' +
-            '<table>' + rows.join('') + '</table>' +
-            '<p style="margin-top: 15px; color: #888;">' +
-            gettext('Independent project, not affiliated with Proxmox Server Solutions GmbH.') + '</p>';
+        me.items = [
+            {
+                xtype: 'component',
+                html: '<h2 style="margin-top: 0;">Hotte Lab Tools for Proxmox VE</h2>' +
+                    '<p>' + gettext('The tools are listed below this entry in the menu.') + '</p>',
+            },
+            {
+                xtype: 'container',
+                itemId: 'update',
+                layout: { type: 'hbox', align: 'middle' },
+                style: 'background: #f8f9fa; border-radius: 8px; padding: 10px; margin-bottom: 15px;',
+                items: [
+                    { xtype: 'component', itemId: 'updateStatus', flex: 1, html: '' },
+                    {
+                        xtype: 'button',
+                        itemId: 'checkBtn',
+                        text: gettext('Check now'),
+                        iconCls: 'fa fa-refresh',
+                        margin: '0 5 0 10',
+                        handler: function() { me.loadUpdate(true); },
+                    },
+                    {
+                        xtype: 'button',
+                        itemId: 'updateBtn',
+                        text: gettext('Update'),
+                        iconCls: 'fa fa-download',
+                        disabled: true,
+                        handler: function() { me.runUpdate(); },
+                    },
+                ],
+            },
+            {
+                xtype: 'component',
+                html: '<table>' + rows.join('') + '</table>' +
+                    '<p style="margin-top: 15px; color: #888;">' +
+                    gettext('Independent project, not affiliated with Proxmox Server Solutions GmbH.') + '</p>',
+            },
+        ];
         me.callParent();
+        me.on('afterrender', function() { me.loadUpdate(false); });
+    },
+
+    // Show the update state (data = result of GET plugin-update, or null if the call failed)
+    showUpdate: function(data) {
+        var me = this;
+        var node = PVE.homelab.getNode(me);
+        var installed = data?.installed || PVE.homelab.version;
+        var badge, canUpdate = false;
+        var extra = '';
+
+        if (!data || data.error || !data.latest) {
+            badge = '<span style="color: #888;"><i class="fa fa-question-circle"></i> ' +
+                gettext('Check not possible (repository not reachable)') + '</span>';
+        } else if (data.update_available) {
+            canUpdate = data.install_method === 'deb' && Proxmox.UserName === 'root@pam';
+            badge = '<span style="color: #e67e22; font-weight: bold;"><i class="fa fa-arrow-circle-up"></i> ' +
+                Ext.String.format(gettext('Update {0} available'), Ext.htmlEncode(data.latest)) + '</span>';
+            if (/^https:\/\/github\.com\//.test(data.release_url || '')) {
+                badge += ' &middot; <a href="' + Ext.htmlEncode(data.release_url) +
+                    '" target="_blank" rel="noopener noreferrer">' + gettext('Release notes') + '</a>';
+            }
+            if (data.install_method !== 'deb') {
+                extra = gettext('Installed with install.sh: automatic update is only available for the .deb package. Download the new version and run install.sh again.');
+            } else if (Proxmox.UserName !== 'root@pam') {
+                extra = gettext('Only root@pam can install the update.');
+            }
+        } else {
+            badge = '<span style="color: #27ae60;"><i class="fa fa-check-circle"></i> ' +
+                gettext('Up to date') + '</span>';
+        }
+
+        var html = '<b>' + gettext('Installed version') + ':</b> ' + Ext.htmlEncode(installed) + ' &nbsp; ' + badge;
+        if (data && data.checked_at) {
+            html += ' <span style="color: #888;">(' + gettext('checked') + ' ' +
+                Ext.htmlEncode(PVE.homelab.formatTime(data.checked_at)) + ')</span>';
+        }
+        if (extra) {
+            html += '<br><span style="color: #888;">' + Ext.htmlEncode(extra) + '</span>';
+        }
+        html += '<br><span style="color: #888;">' + Ext.htmlEncode(Ext.String.format(
+            gettext('An update applies only to node {0}. In a cluster, update every node separately.'), node)) + '</span>';
+
+        me.down('#updateStatus').setHtml(html);
+        me.down('#updateBtn').setDisabled(!canUpdate);
+        me.latestVersion = data?.latest;
+    },
+
+    loadUpdate: function(force) {
+        var me = this;
+        var checkBtn = me.down('#checkBtn');
+        me.down('#updateStatus').setHtml('<i class="fa fa-spinner fa-spin"></i> ' + gettext('Checking for updates...'));
+        checkBtn.setDisabled(true);
+        Proxmox.Utils.API2Request({
+            url: PVE.homelab.api(me, 'plugin-update'),
+            method: 'GET',
+            params: force ? { force: 1 } : {},
+            timeout: 45000,
+            // no error popups: an unreachable repository is a normal state
+            success: function(response) {
+                if (me.destroyed) { return; }
+                checkBtn.setDisabled(false);
+                me.showUpdate(response.result.data);
+            },
+            failure: function() {
+                if (me.destroyed) { return; }
+                checkBtn.setDisabled(false);
+                me.showUpdate(null);
+            },
+        });
+    },
+
+    runUpdate: function() {
+        var me = this;
+        var node = PVE.homelab.getNode(me);
+        Ext.Msg.confirm(
+            gettext('Update'),
+            Ext.String.format(
+                gettext('Install Hotte Lab Tools {0} on node {1}? pvedaemon and pveproxy are restarted briefly. Other cluster nodes are not changed.'),
+                Ext.htmlEncode(me.latestVersion || ''), Ext.htmlEncode(node)),
+            function(btn) {
+                if (btn !== 'yes') {
+                    return;
+                }
+                PVE.homelab.request({
+                    url: PVE.homelab.api(me, 'plugin-update'),
+                    method: 'POST',
+                    timeout: 60000,
+                    success: function(upid) {
+                        PVE.homelab.showTask(upid, function() {
+                            if (me.destroyed) { return; }
+                            me.loadUpdate(false);
+                            Ext.Msg.alert(gettext('Update'),
+                                gettext('If the task finished successfully, reload the browser now (Ctrl+Shift+R) to load the new GUI.'));
+                        });
+                    },
+                });
+            }
+        );
     },
 });
 
@@ -180,6 +311,7 @@ if (Proxmox.Utils.override_task_descriptions) {
         homelabnpm: ['CT', gettext('Create NPMplus LXC')],
         homelabhostbackup: ['', gettext('Host backup')],
         homelabhostrestore: ['', gettext('Host backup restore')],
+        homelabupdate: ['', gettext('Update Hotte Lab Tools')],
     });
 }
 

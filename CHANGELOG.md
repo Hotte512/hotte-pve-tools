@@ -10,6 +10,15 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased] - 0.10.0
 
 ### Added
+- **Plugin update check and 1-click update** (Overview page *Hotte Lab Tools*): shows the installed version and asks
+  the GitHub Releases of `Hotte512/hotte-pve-tools` for the latest release (cached 24 h in
+  `/var/cache/hotte-pve-tools/update.json`, *Check now* forces a refresh). Badge: green "Up to date", orange
+  "Update x.y.z available" (with link to the release notes), grey "Check not possible (repository not reachable)"
+  - the grey state is normal while the repository is private (HTTP 404/403) and never shows an error popup.
+  *Update* (root@pam only) downloads the `.deb` asset in a worker task, verifies package name, version and
+  architecture with `dpkg-deb -f` and installs it with `apt-get install -y` (non-interactive). Only works for the
+  .deb installation (not `install.sh`); applies to the selected node only. New endpoints `GET/POST plugin-update`,
+  task type `homelabupdate`. Honors the Datacenter `http_proxy` setting.
 - **IP Overview:** shows the address that is actually in use. The *Configured* column reads `dhcp -> 10.0.0.42/24`
   when the config says dhcp/auto/empty; new fields `live_status` (`agent`, `agent-off`, `agent-error`, `lxc`,
   `stopped`), `live_error` and `effective_ip` per row. The *Live* column explains why nothing is shown (agent
@@ -41,8 +50,16 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   60000-60050; also when a range covers them) are refused unless `force` is set.
 - Network Wizard waits for the network reload task itself instead of opening the task viewer.
 - `install.sh uninstall` cancels pending automatic rollbacks (the changes stay applied), `status` lists them.
-
 ### Fixed
+- **Backup Tasks - Force Kill left temp files behind:** vzdump writes `vzdump-<type>-<vmid>-<timestamp>.tmp`
+  (a directory) and partial `.dat` archives into the *dump directory of the target storage* (or `--tmpdir`, or
+  `/var/tmp/vzdumptmp<pid>_<vmid>`), not only `/var/tmp`, and the old cleanup ignored multi-guest jobs (no VMID in the
+  UPID). Force Kill now reads storage/`--dumpdir`/`--tmpdir`/guest list from the process command line, the
+  "starting new backup job" line of the task log and `/etc/vzdump.conf` *before* killing, resolves the storage to its
+  backup directory (directory storages; PBS only has the local tmpdir) and removes only those exact temp
+  entries of the job's guests (all guests for `--all`) that were modified after the task started - never final
+  archives or logs. The API returns `cleaned_files`, the GUI lists them. With `--all` nothing is removed while another
+  backup is running (modification time alone would be ambiguous).
 - **Reverse Proxy showed the NPMplus LXC as "Stopped"** although it was running. `pvedaemon` runs Perl in taint
   mode; the CT ID read from the config file was passed to `pct` unchecked and the call failed silently.
 - **Taint-mode audit of the whole backend** (the daemons run `perl -T`, `pvesh` does not and hid all of this):

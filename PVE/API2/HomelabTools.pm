@@ -13,6 +13,8 @@ use PVE::Cluster;
 use PVE::ProcFSTools;
 use PVE::Certificate;
 use POSIX qw(strftime);
+use File::Path ();
+use File::Temp ();
 use Scalar::Util qw(tainted);
 use Socket qw(inet_pton AF_INET AF_INET6);
 use JSON;
@@ -133,6 +135,7 @@ __PACKAGE__->register_method({
             { subdir => 'safe-arm' },
             { subdir => 'safe-confirm' },
             { subdir => 'safe-revert' },
+            { subdir => 'plugin-update' },
         ];
     },
 });
@@ -426,6 +429,12 @@ __PACKAGE__->register_method({
             message       => { type => 'string' },
             killed_pids   => { type => 'string', optional => 1 },
             cleaned_locks => { type => 'string', optional => 1 },
+            cleaned_files => {
+                type        => 'array',
+                optional    => 1,
+                description => 'Leftover vzdump temp files/directories removed by "kill".',
+                items       => { type => 'string' },
+            },
         },
     },
     code => sub {
@@ -460,6 +469,11 @@ __PACKAGE__->register_method({
 
         my @killed_pids;
         my @cleaned_locks;
+        my @cleaned_files;
+        my @notes;
+
+        # What vzdump was doing (storage/tmpdir/guests) must be read BEFORE it is killed.
+        my $tmp_ctx = $action eq 'kill' ? _vzdump_tmp_context($task, \@pids, $vmid, $upid) : undef;
 
         # ---- Action: stop (graceful SIGTERM, like "Stop" in the task viewer) ----
         if ($action eq 'stop') {
@@ -496,11 +510,21 @@ __PACKAGE__->register_method({
                 push @killed_pids, $pid;
             }
 
+            # give the kernel a moment to reap the killed processes
+            for (1 .. 5) {
+                last if !grep { _pid_alive($_) } @killed_pids;
+                select(undef, undef, undef, 0.4);
+            }
+
             if ($vmid) {
                 _qemu_cancel_backup($vmid);
-                _cleanup_vzdump_tmp($vmid);
                 push @cleaned_locks, "$vmid (lock: backup)" if eval { _unlock_guest_backup($vmid) };
             }
+
+            # Temp files: also for multi-guest jobs (no VMID in the UPID).
+            my ($files, $note) = _cleanup_vzdump_tmp($tmp_ctx, \@killed_pids);
+            push @cleaned_files, @$files;
+            push @notes, $note if $note;
         }
 
         # ---- Action: clean-locks ----
@@ -515,16 +539,19 @@ __PACKAGE__->register_method({
         my @msg_parts;
         push @msg_parts, "Killed PIDs: " . join(', ', @killed_pids) if @killed_pids;
         push @msg_parts, "Removed locks: " . join(', ', @cleaned_locks) if @cleaned_locks;
+        push @msg_parts, "Removed " . scalar(@cleaned_files) . " leftover temp file(s)/dir(s)" if @cleaned_files;
+        push @msg_parts, @notes;
 
         my $message = @msg_parts
             ? join('. ', @msg_parts) . '.'
             : 'No processes killed and no locks found to clean.';
 
         return {
-            success       => (@killed_pids || @cleaned_locks) ? 1 : 0,
+            success       => (@killed_pids || @cleaned_locks || @cleaned_files) ? 1 : 0,
             message       => $message,
             killed_pids   => join(',', @killed_pids),
             cleaned_locks => join(',', @cleaned_locks),
+            cleaned_files => \@cleaned_files,
         };
     },
 });
@@ -4441,6 +4468,278 @@ __PACKAGE__->register_method({
 });
 
 # ################################################################
+# MODULE: Plugin Update (GitHub Releases)
+# ################################################################
+
+# Keep in sync with install.sh PLUGIN_VERSION, metadata.json and PVE.homelab.version (00-HomelabCommon.js).
+our $PLUGIN_VERSION = '0.9.0';
+
+my $UPDATE_REPO      = 'Hotte512/hotte-pve-tools';
+my $UPDATE_PACKAGE   = 'hotte-pve-tools';
+my $UPDATE_CACHE_DIR = '/var/cache/hotte-pve-tools';
+my $UPDATE_CACHE     = "$UPDATE_CACHE_DIR/update.json";
+my $UPDATE_LOCK      = "$UPDATE_CACHE_DIR/update.lock";
+my $UPDATE_TTL_OK    = 24 * 3600;  # successful check: at most once a day
+my $UPDATE_TTL_ERR   = 3600;       # failed check (e.g. private repo): retry after an hour
+my $UPDATE_VER_RE    = qr/[0-9]+\.[0-9]+\.[0-9]+(?:[-~.][0-9A-Za-z.]+)?/;
+
+# ============================================================
+# GET /api2/json/nodes/{node}/homelab-tools/plugin-update
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'plugin_update_info',
+    path      => 'plugin-update',
+    method    => 'GET',
+    proxyto   => 'node',
+    protected => 1, # writes the cache below /var/cache
+    description => 'Installed plugin version and the latest GitHub release (cached for 24 h).',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Audit']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node  => get_standard_option('pve-node'),
+            force => {
+                type        => 'boolean',
+                optional    => 1,
+                default     => 0,
+                description => 'Ignore the cache and ask GitHub now.',
+            },
+        },
+    },
+    returns => {
+        type       => 'object',
+        properties => {
+            installed        => { type => 'string' },
+            latest           => { type => 'string', optional => 1 },
+            update_available => { type => 'boolean' },
+            release_url      => { type => 'string', optional => 1 },
+            published_at     => { type => 'string', optional => 1 },
+            deb_url          => { type => 'string', optional => 1 },
+            checked_at       => { type => 'integer', optional => 1, description => 'Epoch of the last check' },
+            error            => { type => 'string', optional => 1, description => 'Why the check was not possible' },
+            install_method   => { type => 'string', description => 'deb or manual (install.sh)' },
+        },
+    },
+    code => sub {
+        my ($param) = @_;
+        return _plugin_update_info($param->{force});
+    },
+});
+
+# ============================================================
+# POST /api2/json/nodes/{node}/homelab-tools/plugin-update
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'plugin_update_install',
+    path      => 'plugin-update',
+    method    => 'POST',
+    proxyto   => 'node',
+    protected => 1,
+    description => 'Download the latest release .deb from GitHub and install it on this node (Worker-Task). Root only.',
+    # installs a package as root from the internet -> root@pam only (Sys.Modify is not enough)
+    permissions => { user => 'root@pam' },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+        },
+    },
+    returns => { type => 'string', description => 'UPID of the update task' },
+    code => sub {
+        my ($param) = @_;
+
+        my $rpcenv   = PVE::RPCEnvironment::get();
+        my $authuser = $rpcenv->get_user();
+        my $node     = $param->{node};
+
+        # fail early (with a normal API error) for the obvious cases
+        my $pre = _plugin_update_info(0);
+        die "The plugin was installed with install.sh (no .deb package), so it cannot be updated automatically. "
+            . "Download the new version from https://github.com/$UPDATE_REPO/releases and run 'bash install.sh install', "
+            . "or install the .deb package once - later updates then work from the GUI.\n"
+            if $pre->{install_method} ne 'deb';
+
+        my $worker = sub {
+            my $upid = shift;
+            mkdir($UPDATE_CACHE_DIR);
+            PVE::Tools::lock_file($UPDATE_LOCK, 10, sub {
+                my $info = _plugin_update_info(1);
+                die "Update check failed: $info->{error}\n" if $info->{error};
+                die "Version $info->{installed} is already the latest.\n" if !$info->{update_available};
+                my $url = _untaint_re($info->{deb_url}, qr{https://github\.com/\Q$UPDATE_REPO\E/releases/download/[A-Za-z0-9._+~-]+/\Q$UPDATE_PACKAGE\E_[A-Za-z0-9._+~-]+_all\.deb},
+                    'download URL of the release');
+                my $latest = _untaint_re($info->{latest}, $UPDATE_VER_RE, 'release version');
+                my ($file) = $url =~ m{/([^/]+)\z};
+
+                print "installed: $info->{installed}, latest: $latest\n";
+                my $dir = File::Temp::tempdir('/var/tmp/hotte-pve-tools-update-XXXXXX', CLEANUP => 1);
+                chmod(0755, $dir); # apt downloads as user _apt
+                my $path = "$dir/$file";
+
+                print "downloading $url\n";
+                _http_get($url, $path);
+                chmod(0644, $path);
+
+                # sanity checks before anything is installed
+                my %field;
+                foreach my $f (qw(Package Version Architecture)) {
+                    run_command(['dpkg-deb', '-f', $path, $f], outfunc => sub { $field{$f} = $_[0]; }, timeout => 30);
+                }
+                die "Downloaded file is not the expected package (Package: " . ($field{Package} // '?') . ").\n"
+                    if ($field{Package} // '') ne $UPDATE_PACKAGE;
+                die "Downloaded package has version " . ($field{Version} // '?') . ", expected $latest.\n"
+                    if ($field{Version} // '') ne $latest;
+                die "Downloaded package has architecture " . ($field{Architecture} // '?') . ", expected all.\n"
+                    if ($field{Architecture} // '') ne 'all';
+                print "verified: $field{Package} $field{Version} ($field{Architecture})\n\n";
+
+                local $ENV{DEBIAN_FRONTEND} = 'noninteractive';
+                local $ENV{NONINTERACTIVE}  = '1';
+                local $ENV{PATH} = '/usr/sbin:/usr/bin:/sbin:/bin';
+                my $print = sub { print "$_[0]\n"; };
+                print "apt-get install $file (pvedaemon and pveproxy are restarted by the package)\n";
+                run_command(['apt-get', 'install', '-y', '-o', 'Dpkg::Options::=--force-confold', $path],
+                    outfunc => $print, errfunc => $print, timeout => 600);
+
+                my $now = '?';
+                run_command(['dpkg-query', '-W', '-f', '${Version}', $UPDATE_PACKAGE], outfunc => sub { $now = $_[0]; }, timeout => 30);
+                print "\nInstalled version is now $now.\n";
+                print "Reload the browser (Ctrl+Shift+R) to load the new GUI files.\n";
+                print "Cluster: this updated node '$node' only - repeat on every other node.\n";
+            });
+            die $@ if $@;
+        };
+
+        return $rpcenv->fork_worker('homelabupdate', $node, $authuser, $worker);
+    },
+});
+
+# ---- Plugin update helpers ----
+
+# "1.2.3" / "1.2.3-rc1" -> sortable parts; a pre-release suffix sorts below the plain release
+sub _version_cmp {
+    my ($va, $vb) = @_;
+    my $parse = sub {
+        my ($v) = @_;
+        $v =~ s/^v//;
+        my ($core, $pre) = split(/[-~]/, $v, 2);
+        return ([map { int($_) } split(/\./, $core // '0')], $pre);
+    };
+    my ($pa, $prea) = $parse->($va);
+    my ($pb, $preb) = $parse->($vb);
+    for my $i (0 .. 2) {
+        my $c = ($pa->[$i] // 0) <=> ($pb->[$i] // 0);
+        return $c if $c;
+    }
+    return 0 if !defined($prea) && !defined($preb);
+    return 1 if !defined($prea);
+    return -1 if !defined($preb);
+    return $prea cmp $preb;
+}
+
+sub _plugin_install_method {
+    my $status = '';
+    eval {
+        PVE::Tools::run_command(['dpkg-query', '-W', '-f', '${Status}', $UPDATE_PACKAGE],
+            outfunc => sub { $status .= $_[0]; }, errfunc => sub {}, noerr => 1, timeout => 10);
+    };
+    return $status =~ /ok installed/ ? 'deb' : 'manual';
+}
+
+sub _plugin_installed_version {
+    my ($method) = @_;
+    if ($method eq 'deb') {
+        my $v = '';
+        eval {
+            PVE::Tools::run_command(['dpkg-query', '-W', '-f', '${Version}', $UPDATE_PACKAGE],
+                outfunc => sub { $v .= $_[0]; }, errfunc => sub {}, noerr => 1, timeout => 10);
+        };
+        return $1 if $v =~ /^($UPDATE_VER_RE)\z/;
+    }
+    return $PLUGIN_VERSION;
+}
+
+# HTTPS download with curl (generic User-Agent, timeout, Datacenter http_proxy if set).
+# Returns the HTTP status code; the body goes to $outfile or is returned as 2nd value.
+sub _http_get {
+    my ($url, $outfile) = @_;
+    my @cmd = ('curl', '-sS', '-L', '--max-time', ($outfile ? 300 : 15), '--connect-timeout', 10,
+        '-A', "hotte-pve-tools/$PLUGIN_VERSION", '-H', 'Accept: application/vnd.github+json');
+    my $proxy = eval { PVE::Cluster::cfs_read_file('datacenter.cfg')->{http_proxy} };
+    push @cmd, '--proxy', $proxy if $proxy;
+    my $body = '';
+    my $code = '';
+    if ($outfile) {
+        push @cmd, '-f', '-o', $outfile, $url;
+        run_command(\@cmd, outfunc => sub {}, errfunc => sub { print "$_[0]\n"; }, timeout => 320);
+        return (200, '');
+    }
+    push @cmd, '-o', '-', '-w', "\n%{http_code}", $url;
+    my $out = '';
+    run_command(\@cmd, outfunc => sub { $out .= "$_[0]\n"; }, errfunc => sub {}, noerr => 1, timeout => 30);
+    ($body, $code) = $out =~ /\A(.*)\n+([0-9]{3})\n?\z/s ? ($1, $2) : ('', 0);
+    return ($code, $body);
+}
+
+# Ask GitHub for the latest release; returns { latest, release_url, published_at, deb_url } or { error }.
+sub _fetch_latest_release {
+    my ($code, $body) = eval { _http_get("https://api.github.com/repos/$UPDATE_REPO/releases/latest") };
+    return { error => 'repository not reachable' } if $@ || !$code;
+    # 404/403: private repository (or rate limit) - not an error of the plugin
+    return { error => "repository not reachable (HTTP $code)" } if $code == 404 || $code == 403 || $code == 401;
+    return { error => "unexpected answer from GitHub (HTTP $code)" } if $code != 200;
+
+    my $rel = eval { decode_json($body) };
+    return { error => 'unexpected answer from GitHub (no JSON)' } if !$rel || ref($rel) ne 'HASH';
+    my ($ver) = (($rel->{tag_name} // '') =~ /^v($UPDATE_VER_RE)\z/);
+    return { error => 'latest release has no version tag (vX.Y.Z)' } if !$ver;
+
+    my $res = { latest => $ver };
+    $res->{release_url} = $rel->{html_url} if ($rel->{html_url} // '') =~ m{^https://github\.com/};
+    $res->{published_at} = $rel->{published_at} if ($rel->{published_at} // '') =~ /^[0-9TZ:+-]+\z/;
+    foreach my $a (@{ $rel->{assets} // [] }) {
+        next if ($a->{name} // '') ne "${UPDATE_PACKAGE}_${ver}_all.deb";
+        $res->{deb_url} = $a->{browser_download_url} if ($a->{browser_download_url} // '') =~ m{^https://github\.com/};
+    }
+    return $res;
+}
+
+sub _plugin_update_info {
+    my ($force) = @_;
+
+    my $method    = _plugin_install_method();
+    my $installed = _plugin_installed_version($method);
+
+    my $cache = eval { decode_json(file_get_contents($UPDATE_CACHE)) };
+    $cache = undef if !$cache || ref($cache) ne 'HASH';
+    my $age = $cache && $cache->{checked_at} ? time() - $cache->{checked_at} : undef;
+    my $ttl = ($cache && $cache->{error}) ? $UPDATE_TTL_ERR : $UPDATE_TTL_OK;
+
+    if ($force || !defined($age) || $age < 0 || $age > $ttl) {
+        $cache = _fetch_latest_release();
+        $cache->{checked_at} = time();
+        eval {
+            mkdir($UPDATE_CACHE_DIR);
+            PVE::Tools::file_set_contents($UPDATE_CACHE, encode_json($cache), 0644);
+        };
+        warn "pve-homelab-tools: cannot write $UPDATE_CACHE: $@" if $@;
+    }
+
+    my $res = {
+        installed        => $installed,
+        update_available => 0,
+        install_method   => $method,
+        checked_at       => int($cache->{checked_at} // 0),
+    };
+    $res->{$_} = "$cache->{$_}" foreach grep { defined($cache->{$_}) } qw(latest release_url published_at deb_url error);
+    $res->{update_available} = 1
+        if $res->{latest} && !$res->{error} && _version_cmp($res->{latest}, $installed) > 0;
+    return $res;
+}
+
+# ################################################################
 # HELPER FUNCTIONS
 # ################################################################
 
@@ -4652,19 +4951,204 @@ sub _find_backup_locked_guests {
     return sort { $a <=> $b } @res;
 }
 
-sub _cleanup_vzdump_tmp {
-    my ($vmid) = @_;
-    return unless $vmid;
-    my $tmp_dir = '/var/tmp';
-    if (opendir(my $dh, $tmp_dir)) {
-        while (my $dent = readdir($dh)) {
-            # capture = untaint (readdir) before unlink
-            if ($dent =~ /^(vzdump-(?:qemu|lxc)-${vmid}-.*\.(?:tmp|dat|log\.tmp))$/) {
-                unlink("$tmp_dir/$1");
+# ---- vzdump temp file cleanup (Backup Force Stop, action "kill") ----
+#
+# vzdump (pve-manager PVE/VZDump.pm) leaves these behind when it is killed:
+#   <dumpdir>/vzdump-<qemu|lxc>-<vmid>-<YYYY_MM_DD-HH_MM_SS>.tmp   directory (qemu always; lxc on POSIX fs)
+#   <dumpdir>/vzdump-<qemu|lxc>-<vmid>-<YYYY_MM_DD-HH_MM_SS>.dat   partial archive
+#   <tmpdir|/var/tmp>/vzdumptmp<pid>_<vmid>                        directory (--tmpdir, PBS, non-POSIX dumpdir)
+# <dumpdir> is the backup directory of the target storage unless --dumpdir/--tmpdir/vzdump.conf say otherwise.
+# Only these exact names are ever removed (never archives .vma/.tar/.zst, never .log) and only if they
+# were modified after the task started.
+my $VZDUMP_TS_RE = qr/[0-9]{4}_[0-9]{2}_[0-9]{2}-[0-9]{2}_[0-9]{2}_[0-9]{2}/;
+my $SAFE_DIR_RE  = qr{/[A-Za-z0-9 _.,:@%+=~/-]*};
+
+# Absolute directory without "..", untainted; undef otherwise.
+sub _safe_dir {
+    my ($dir) = @_;
+    return undef if !defined($dir) || $dir !~ /^($SAFE_DIR_RE)\z/;
+    my $clean = $1;
+    return undef if $clean =~ m{(^|/)\.\.(/|$)};
+    $clean =~ s{(?<=.)/+$}{};
+    return $clean;
+}
+
+# Backup directory of a directory-type storage (PBS and other path-less storages: undef).
+sub _storage_backup_dir {
+    my ($cfg, $sid) = @_;
+    my $scfg = $cfg->{ids}->{$sid} or return undef;
+    return undef if !$scfg->{path};
+    my $dir = eval { PVE::Storage::get_backup_dir($cfg, $sid) };
+    return _safe_dir($dir);
+}
+
+# Options of a vzdump command line (argv elements or whitespace-split text).
+sub _parse_vzdump_args {
+    my (@tok) = @_;
+    my %o = (vmids => {}, all => 0);
+    s/^'(.*)'$/$1/ foreach @tok;
+    for (my $i = 0; $i < @tok; $i++) {
+        my $t = $tok[$i] // '';
+        if ($t =~ /^--([a-z-]+)$/) {
+            my $name = $1;
+            my $val = ($i + 1 < @tok && $tok[$i + 1] !~ /^--/) ? $tok[++$i] : undef;
+            if ($name eq 'all') {
+                $o{all} = 1 if !defined($val) || $val ne '0';
+            } elsif ($name eq 'vmid' && defined($val)) {
+                $o{vmids}->{$1} = 1 while $val =~ /([0-9]{3,9})/g;
+            } elsif (($name eq 'storage' || $name eq 'dumpdir' || $name eq 'tmpdir') && defined($val)) {
+                $o{$name} //= $val;
+            }
+        } elsif ($t =~ /^[0-9]{3,9}(?:,[0-9]{3,9})*$/) {
+            $o{vmids}->{$1} = 1 while $t =~ /([0-9]{3,9})/g;
+        }
+    }
+    return \%o;
+}
+
+# "tmpdir", "dumpdir" and "storage" defaults of /etc/vzdump.conf
+sub _read_vzdump_conf {
+    my $content = eval { file_get_contents('/etc/vzdump.conf') } // '';
+    my %conf;
+    foreach my $line (split(/\n/, $content)) {
+        $conf{$1} = $2 if $line =~ /^(tmpdir|dumpdir|storage):\s*(\S+)\s*$/;
+    }
+    return \%conf;
+}
+
+# Collect, BEFORE the processes are killed, which guests/directories a backup used.
+# Sources: command line of the processes (CLI vzdump), the "starting new backup job: vzdump ..." line of
+# the task log (GUI/scheduled jobs: the worker's cmdline only says "task UPID:..."), /etc/vzdump.conf.
+sub _vzdump_tmp_context {
+    my ($task, $pids, $vmid, $upid) = @_;
+
+    my @parsed;
+    foreach my $pid (@$pids) {
+        push @parsed, _parse_vzdump_args(_read_cmdline($pid));
+    }
+    if ($upid) {
+        my $logfile = (PVE::Tools::upid_decode($upid, 1))[1];
+        if ($logfile && open(my $fh, '<', $logfile)) {
+            my $n = 0;
+            while (my $line = <$fh>) {
+                if ($line =~ /starting new backup job: (vzdump\b.*)$/) {
+                    push @parsed, _parse_vzdump_args(split(' ', $1));
+                    last;
+                }
+                last if ++$n > 60;
+            }
+            close($fh);
+        }
+    }
+
+    my %ctx = (vmids => {}, all => 0, pids => {}, dirs => []);
+    foreach my $o (@parsed) {
+        $ctx{vmids}->{$_} = 1 foreach keys %{$o->{vmids}};
+        $ctx{all} = 1 if $o->{all};
+        foreach my $k (qw(storage dumpdir tmpdir)) {
+            $ctx{$k} //= $o->{$k};
+        }
+    }
+    $ctx{vmids}->{$vmid} = 1 if $vmid;
+    my $conf = _read_vzdump_conf();
+    if (!$ctx{storage} && !$ctx{dumpdir}) {
+        # a configured default only applies if the job did not name a target
+        $ctx{storage} = $conf->{storage};
+        $ctx{dumpdir} = $conf->{dumpdir};
+    }
+    $ctx{tmpdir} //= $conf->{tmpdir};
+
+    # all processes of the job (the kill loop kills these) - used to spot *other* running backups
+    foreach my $pid (@$pids) {
+        $ctx{pids}->{$pid} = 1;
+        $ctx{pids}->{$_} = 1 foreach _get_child_pids($pid);
+    }
+
+    # Only files modified after the task started. UPID start time, else the process start time.
+    my $start = $task ? $task->{starttime} : undef;
+    foreach my $pid (@$pids) {
+        my $s = _get_pid_starttime($pid);
+        $start = $s if $s && (!$start || $s < $start);
+    }
+    $ctx{start} = ($start || (time() - 86400)) - 5;
+
+    # candidate directories
+    my @dirs;
+    push @dirs, $ctx{tmpdir};
+    push @dirs, $ctx{dumpdir};
+    my $cfg = eval { PVE::Storage::config() };
+    if ($cfg) {
+        if ($ctx{storage}) {
+            push @dirs, _storage_backup_dir($cfg, $ctx{storage}) if $ctx{storage} =~ /^[A-Za-z][A-Za-z0-9_.-]*\z/;
+        } elsif (!$ctx{dumpdir}) {
+            # target unknown (process already gone): all directory storages that hold backups
+            foreach my $sid (sort keys %{$cfg->{ids}}) {
+                my $scfg = $cfg->{ids}->{$sid};
+                next if $scfg->{disable} || !$scfg->{content} || !$scfg->{content}->{backup};
+                push @dirs, _storage_backup_dir($cfg, $sid);
             }
         }
-        closedir($dh);
     }
+    push @dirs, '/var/tmp';
+
+    my %seen;
+    foreach my $d (@dirs) {
+        my $clean = _safe_dir($d) or next;
+        next if $seen{$clean}++ || !-d $clean;
+        push @{$ctx{dirs}}, $clean;
+    }
+    return \%ctx;
+}
+
+# Remove leftover temp files/dirs described by the context. Returns (\@removed_paths, $note).
+sub _cleanup_vzdump_tmp {
+    my ($ctx, $killed) = @_;
+    my @removed;
+    return (\@removed, undef) if !$ctx;
+    return (\@removed, 'Guests of the job unknown, temp files not cleaned')
+        if !$ctx->{all} && !%{$ctx->{vmids}};
+
+    my %ours = (%{$ctx->{pids}}, map { $_ => 1 } @{$killed // []});
+    if ($ctx->{all}) {
+        # without a VMID list only the modification time identifies our files: never do that
+        # while another backup is running (its fresh temp files would match as well)
+        my @others = grep { !$ours{$_} && _pid_alive($_) } _find_vzdump_pids(undef);
+        return (\@removed, 'Another backup is running, temp files of this "all guests" job not cleaned')
+            if @others;
+    }
+
+    foreach my $dir (@{$ctx->{dirs}}) {
+        opendir(my $dh, $dir) or next;
+        my @entries = readdir($dh);
+        closedir($dh);
+        foreach my $dent (@entries) {
+            # regex captures untaint the readdir() results
+            my ($name, $vm, $kind);
+            if ($dent =~ /^(vzdump-(?:qemu|lxc)-([0-9]+)-${VZDUMP_TS_RE}\.(tmp|dat))\z/) {
+                ($name, $vm, $kind) = ($1, $2, $3);
+            } elsif ($dent =~ /^(vzdumptmp([0-9]+)_([0-9]+))\z/) {
+                ($name, $vm, $kind) = ($1, $3, 'tmpdir');
+                next if $ours{$2} ? 0 : _pid_alive($2); # belongs to another running process
+            } else {
+                next;
+            }
+            next if !$ctx->{all} && !$ctx->{vmids}->{int($vm)};
+
+            my $path = "$dir/$name";
+            my @st = lstat($path) or next;
+            next if -l _;                       # never follow symlinks
+            next if $st[9] < $ctx->{start};     # older than the task: not ours
+            if ($kind eq 'dat') {
+                next if !-f _;
+                unlink($path);
+            } else {
+                next if !-d _;
+                File::Path::remove_tree($path, { error => \my $err });
+            }
+            push @removed, $path if !-e $path;
+        }
+    }
+    return (\@removed, undef);
 }
 
 # Remove a stale "lock: backup" with the regular PVE tools (they take the config lock).

@@ -187,7 +187,7 @@ Stop, force-kill, or clean up a backup task.
 2. `SIGKILL` child processes first (tar, zstd, ...), then the worker
 3. For VMs: send `backup-cancel` to QEMU (the backup job runs inside QEMU)
 4. Remove a stale `lock: backup` with `qm unlock` / `pct unlock`
-5. Clean up vzdump temp files from `/var/tmp/`
+5. Remove leftover vzdump temp files (also for multi-guest jobs). Before killing, the plugin reads storage, `--dumpdir`, `--tmpdir` and the guest list (or `--all`) from the process command line, the task log line "starting new backup job: vzdump ..." and `/etc/vzdump.conf`; the storage is resolved to its backup directory (directory storages; PBS: local tmpdir only), plus `/var/tmp`. Only these exact names are removed: `vzdump-(qemu|lxc)-<vmid>-<YYYY_MM_DD-HH_MM_SS>.tmp` (directory), `...dat` (partial archive) and `vzdumptmp<pid>_<vmid>` (directory), and only if modified after the task start. Final archives and logs are never touched. For `--all` jobs nothing is removed while another vzdump process runs.
 
 #### `clean-locks` — Lock cleanup only (no process killing)
 1. Refused while any vzdump task runs on the node (unless `force`)
@@ -199,9 +199,12 @@ Stop, force-kill, or clean up a backup task.
     "success": true,
     "message": "Killed PIDs: 4660, 4661, 4662. Cleaned locks: /run/lock/pve-backup-100.lock.",
     "killed_pids": "4660,4661,4662",
-    "cleaned_locks": "/run/lock/pve-backup-100.lock"
+    "cleaned_locks": "/run/lock/pve-backup-100.lock",
+    "cleaned_files": ["/var/lib/vz/dump/vzdump-qemu-100-2026_12_03-10_00_00.tmp", "/var/lib/vz/dump/vzdump-qemu-100-2026_12_03-10_00_00.dat"]
 }
 ```
+
+`cleaned_files` (array of paths) is only filled by `kill`.
 
 ---
 
@@ -695,6 +698,45 @@ Disable or re-enable HA services.
     "message": "pve-ha-crm: disabled and stopped. pve-ha-lrm: disabled and stopped."
 }
 ```
+
+---
+
+## Plugin Update
+
+Update check against the GitHub Releases of `Hotte512/hotte-pve-tools` and 1-click update of the `.deb` package.
+Both endpoints are protected (run in `pvedaemon`) and node-local (`proxyto: node`).
+
+### `GET plugin-update` — `Sys.Audit` on `/nodes/{node}`
+
+Parameter `force` (boolean): ignore the cache. The latest release is cached in `/var/cache/hotte-pve-tools/update.json`
+(24 h; a failed check is retried after 1 h). GitHub is asked at `https://api.github.com/repos/Hotte512/hotte-pve-tools/releases/latest`
+with `User-Agent: hotte-pve-tools/<version>` (timeout 15 s, Datacenter `http_proxy` honored).
+
+```json
+{
+    "installed": "0.9.0",
+    "latest": "0.10.0",
+    "update_available": true,
+    "release_url": "https://github.com/Hotte512/hotte-pve-tools/releases/tag/v0.10.0",
+    "published_at": "2026-12-10T08:00:00Z",
+    "deb_url": "https://github.com/Hotte512/hotte-pve-tools/releases/download/v0.10.0/hotte-pve-tools_0.10.0_all.deb",
+    "checked_at": 1796000000,
+    "install_method": "deb"
+}
+```
+
+`install_method` is `deb` (dpkg package installed) or `manual` (`install.sh`). If GitHub is not reachable (private
+repository: HTTP 404/403, no network) the call still succeeds, `latest`/`update_available` stay unset and `error`
+holds e.g. `repository not reachable (HTTP 404)`.
+
+### `POST plugin-update` — `root@pam` only (installs a package as root), returns a UPID
+
+Worker task `homelabupdate`: re-checks the release, downloads the `.deb` asset (URL must match
+`https://github.com/Hotte512/hotte-pve-tools/releases/download/...`) to a temp directory, verifies with
+`dpkg-deb -f` that `Package` = `hotte-pve-tools`, `Version` = release version and `Architecture` = `all`, then runs
+`apt-get install -y` with `DEBIAN_FRONTEND=noninteractive` and `NONINTERACTIVE=1`. The package's `postinst` runs the
+installer and restarts `pvedaemon`/`pveproxy`. Refused (error before the task starts) when the plugin was installed
+with `install.sh`. Applies to the addressed node only. No signature check beyond HTTPS to github.com.
 
 ---
 

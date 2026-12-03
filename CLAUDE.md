@@ -5,7 +5,7 @@ Name gewählt 2026-11-27. Interne Kennungen bleiben bewusst `homelab`/`pve-homel
 „Proxmox“ nur als „for Proxmox VE“ verwenden (Marke).
 
 GUI-Plugin für **Proxmox VE 9.x**, das HomeLab-Funktionen als zusätzliche Tabs in der Node-Ansicht einbaut.
-Stand: **v0.9.0** — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
+Stand: **v0.9.0 (+ 0.10.0 in Arbeit)** — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
 **noch nicht auf einem echten PVE-Host getestet** → `docs/TESTING.md`, `tests/smoke-test.sh`.
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
@@ -81,13 +81,14 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Modul | Endpunkte | Rechte |
 |---|---|---|
 | Storage Reconnect | `GET storage-status`, `POST storage-reconnect` | Datastore.Audit / .Allocate |
-| Backup Force Stop | `GET backup-status`, `POST backup-kill` (stop\|kill\|clean-locks) | Sys.Audit / Sys.Modify |
+| Backup Force Stop | `GET backup-status`, `POST backup-kill` (stop|kill|clean-locks; `kill` liefert `cleaned_files`) ||kill\|clean-locks) | Sys.Audit / Sys.Modify |
 | Single Node Mode | `GET single-node-status`, `POST single-node-apply` (disable-ha\|enable-ha) | Sys.Audit / Sys.Modify |
 | Simple Firewall | `GET firewall-overview`, `POST/DELETE firewall-preset` (scope cluster\|host, source) | Sys.Audit / Sys.Modify |
 | Host Backup | `GET host-backup-status/-snapshots/-fingerprint/-key`, `POST host-backup-config/-test/-run/-restore` (run/restore = Worker-Task) | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
 | Port Forwarding | `GET nat-status`, `POST/DELETE nat-forward`, `POST/DELETE nat-masquerade`, `POST nat-options` | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
 | IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET guest-ips`, `GET disk-health`, `GET certificates` | Sys.Audit |
 | Safe Apply (Rollback) | `GET safe-pending`, `POST safe-begin/-arm/-confirm/-revert` | Sys.Audit / Sys.Modify auf `/nodes/{node}` (+ `/` bei kind `firewall`) |
+| Plugin Update | `GET plugin-update` (Version + Cache, `force=1`), `POST plugin-update` (Worker-Task `homelabupdate`, UPID) | Sys.Audit / **nur root@pam** |
 | Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück) | Sys.Audit / Sys.Modify (+VM.Allocate) |
 
 Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in eigenem LXC, Caddy komplett entfernt.
@@ -173,6 +174,29 @@ Weitere Regeln (seit 0.8.0):
     Countdown. Uninstall stoppt Timer und löscht `/var/lib/pve-homelab-tools/rollback` (Änderung bleibt).
 - **Lokaler Test ohne PVE:** echte `pve-common`-Quellen (`git clone github.com/proxmox/pve-common`) + Stubs für
   `PVE::Cluster`/`PVE::RPCEnvironment`/`PVE::Storage`, dann `PVE::RESTHandler::validate_method_schemas()` und die
+
+Backup-Kill-Aufräumen (seit 0.10.0): vzdump legt `vzdump-<qemu|lxc>-<vmid>-<ts>.tmp` (Verzeichnis) und `.dat`
+(Teilarchiv) im Dump-Verzeichnis des Ziel-Storage an (`PVE::Storage::get_backup_dir`, nur Storages mit `path`; PBS nur
+lokales tmpdir), bei `--tmpdir`/PBS/Nicht-POSIX `<tmpdir|/var/tmp>/vzdumptmp<pid>_<vmid>`. `_vzdump_tmp_context` liest
+**vor dem Kill** Storage/`--dumpdir`/`--tmpdir`/VMIDs/`--all` aus `/proc/<pid>/cmdline`, der Task-Log-Zeile
+`starting new backup job: vzdump ...` (GUI-/Zeitplan-Jobs: der Worker-cmdline sagt nur `task UPID:...`; Log-Pfad aus
+`upid_decode` im List-Kontext) und `/etc/vzdump.conf`; `_cleanup_vzdump_tmp` löscht nur exakt diese Namen, nie Archive/Logs,
+nur mtime >= Task-Start, keine Symlinks, Pfade per `_safe_dir`/Regex-Capture untaintet. Bei `--all` wird nichts gelöscht,
+solange ein fremder vzdump-Prozess läuft. `backup-status` listet bewusst **keine** Reste (Scan von ggf. hängenden
+NFS-Verzeichnissen in pveproxy ist nicht billig).
+
+Plugin-Update (seit 0.10.0): `GET plugin-update` (protected wegen Cache-Schreiben, `proxyto node`) fragt
+`https://api.github.com/repos/Hotte512/hotte-pve-tools/releases/latest` per `curl` (UA `hotte-pve-tools/<ver>`, Timeout 15 s,
+Datacenter-`http_proxy`), Cache `/var/cache/hotte-pve-tools/update.json` (OK 24 h, Fehler 1 h; `force=1` ignoriert ihn).
+404/403/Netzfehler → `error` gesetzt, Aufruf bleibt erfolgreich, GUI zeigt grau (so lange das Repo privat ist).
+Installierte Version: `dpkg-query` (install_method `deb`) sonst die Konstante `$PLUGIN_VERSION` in `HomelabTools.pm` —
+**bei jedem Release mit `install.sh` PLUGIN_VERSION, `metadata.json` und `PVE.homelab.version` synchron halten.**
+`POST plugin-update` ist auf **root@pam** beschränkt (installiert als root ein Paket aus dem Internet; ohne Signatur,
+nur HTTPS zu github.com + Prüfung der Download-URL per Regex), Worker `homelabupdate`: `.deb` nach
+`/var/tmp/hotte-pve-tools-update-*`, `dpkg-deb -f` (Package/Version/Architecture), `apt-get install -y` mit
+`DEBIAN_FRONTEND=noninteractive` + `NONINTERACTIVE=1`. Ohne dpkg-Paket (`install.sh`) → Fehler mit Hinweis. Gilt nur für
+den angesprochenen Knoten (Cluster: je Knoten wiederholen). Das Paket-`postinst` startet `pvedaemon`/`pveproxy` neu,
+während der Worker läuft (siehe offene Punkte).
   Methoden direkt aufrufen (`PVE::API2::HomelabTools->firewall_preset({...})`). JS: `node --check www/*.js`.
 
 ## Neues Modul hinzufügen
@@ -247,8 +271,14 @@ IPv6-Forwarding, Host-Backup-Benachrichtigung, Proxmox-VE-Route mit ACME-Weiterl
 - Bekannte Grenzen: Reboot während des Countdowns → kein Revert; Revert von cluster.fw braucht Quorum
   (pmxcfs schreibbar); Lockdown wirkt erst mit eingeschalteter Datacenter-Firewall.
 
-**Wichtig (noch nicht umgesetzt)**
-- Backup-Kill: Temp-Dateien liegen meist im Dump-Verzeichnis des Ziel-Storage, nicht in `/var/tmp`.
+
+**Offen aus 0.10.0 – auf dem Testhost verifizieren**
+- Backup-Kill-Aufräumen (TESTING 39-40): echtes Backup auf Dir-Storage, Multi-Gast-Job aus der GUI, `tmpdir`; Format der Task-Log-Zeile `starting new backup job`.
+- Plugin-Update (TESTING 41-45): GitHub-API erst nach Veröffentlichung des Repos testbar (privat = 404 → grauer Status);
+  **überlebt der Worker-Task den `pvedaemon`-Neustart im `postinst`?** (sonst Update per `systemd-run` entkoppeln);
+  `apt-get install ./datei.deb` als root mit `_apt`-Hinweis; Release muss das Asset `hotte-pve-tools_<ver>_all.deb` enthalten
+  (Workflow `build.yml` bei Tag `v*`). Kein Signatur-Check (Idee: Release mit SHA256SUMS-Asset prüfen).
+- Nicht umgesetzt: Reste-Liste in `backup-status`.
 
 **Später**
 - Ideen: IPv6-Portweiterleitung (ip6-Tabelle), Hetzner-Zusatz-IPs/-Subnetze geroutet (statt NAT), Paket-Repo

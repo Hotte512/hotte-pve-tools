@@ -94,6 +94,13 @@ console (F12) and select the node.
 | 36 | `.deb`: `apt install ./hotte-pve-tools_0.9.0_all.deb` | Same result as `install.sh install`; `dpkg -s hotte-pve-tools` installed |
 | 37 | `.deb`: simulate a pve-manager update: `apt install --reinstall pve-manager` | Output contains "Re-applying Hotte Lab Tools patches"; menu still there after Ctrl+Shift+R |
 | 38 | `.deb`: `apt remove hotte-pve-tools` | Patches removed (`grep -c homelab` = 0 in both files), PVE UI stock |
+| 39 | *Backup Tasks*: start a backup of one VM to a directory storage (e.g. `vzdump <vmid> --storage local`), *Force Kill* | `<dump dir>` has no `vzdump-qemu-<vmid>-*.tmp` / `.dat` left; status line lists the removed paths; final archives and `.log` files of older backups are untouched; no `lock: backup` |
+| 40 | Same with a multi-guest GUI job (*Datacenter → Backup → Run now*, 2+ guests, no VMID in the UPID) and with `--tmpdir /var/tmp` or a `tmpdir:` line in `/etc/vzdump.conf` | Temp entries of both guests incl. `/var/tmp/vzdumptmp<pid>_<vmid>` removed; with an "all guests" job and a second backup running nothing is removed and the message says why |
+| 41 | *Overview → Check now* while the repository is private | Grey "Check not possible (repository not reachable)", no popup; `/var/cache/hotte-pve-tools/update.json` contains `error` |
+| 42 | Repository public + release `v0.10.0` with the `.deb` asset, installed 0.9.0: *Check now* | Orange "Update 0.10.0 available" with working release notes link; as non-root the *Update* button is disabled |
+| 43 | *Update* as root@pam, confirm | Task "Update Hotte Lab Tools" runs through (download, "verified: hotte-pve-tools 0.10.0 (all)", apt output) - **check that the task survives the `pvedaemon` restart done by `postinst`** and ends OK; after Ctrl+Shift+R the Overview shows 0.10.0 / "Up to date" |
+| 44 | Update on a plugin installed with `install.sh` (no dpkg package) | Button disabled / API error with the manual-install hint |
+| 45 | `POST plugin-update` as a non-root user with `Sys.Modify` | Permission error |
 
 **0.10.0 – safety net / automatic rollback** (only harmless changes on the test host, never a real lockout):
 
