@@ -170,16 +170,39 @@ Steuert **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in einem eigenen LXC-
 
 **Einrichtung (einmalig)**
 
-1. *Setup → Create NPMplus LXC*: freie CT-ID, Speicher, Bridge und IP (DHCP oder fest) wählen. Das Plugin startet
+1. *Setup → Create NPMplus LXC*: freie CT-ID, Speicher und **Netzwerk** wählen. Das Plugin startet
    den NPMplus-Installer als PVE-Task. Das Task-Fenster zeigt den Fortschritt, das dauert einige Minuten.
    Alternativ *Setup → Use existing NPMplus LXC*, wenn NPMplus schon in einem Container läuft.
-2. *Open NPMplus* öffnet `https://<CT-IP>:81`. Dort einmal das Admin-Konto anlegen.
+   Die **Netzwerk**-Auswahl:
+   - *Private only* (Voreinstellung): der CT hängt nur an einer privaten NAT-Bridge (Bridge ohne physische
+     Ports, z. B. aus dem Network Wizard). Bridge, feste IP (nächste freie Adresse im Subnetz) und Gateway
+     (= Adresse der Bridge) werden vorbelegt. Der Installer braucht Internet: gibt es für das Subnetz keine
+     Masquerade-Regel, sperrt der Dialog mit einem Hinweis – zuerst unter *Port Forwarding* bzw. im *Network Wizard*
+     den Internetzugang anlegen. Erreichbar wird NPMplus von außen über *Port forward 80/443* (siehe unten).
+   - *LAN only*: Bridge mit der Default-Route, DHCP oder feste IP (wie bisher).
+   - *Both*: LAN-Karte (`eth0`) für die Installation, danach wird zusätzlich eine zweite Karte (`eth1`) mit fester
+     IP an der privaten Bridge ergänzt.
+
+   Warnung im Dialog: „dhcp“ auf einer Bridge ohne Ports (kein DHCP-Server) lässt den Installer 120 s warten und
+   scheitern – dort eine feste IP verwenden.
+2. *Open NPMplus* öffnet `https://<LAN-IP>:81`. Dort einmal das Admin-Konto anlegen. Bei einem rein privaten CT
+   ist die Oberfläche (Port 81) absichtlich nicht von außen erreichbar; der Button zeigt dann den passenden
+   SSH-Tunnel (`ssh -L 8081:<private IP>:81 root@<Host>`, dann `https://localhost:8081/`).
 3. *Setup → NPMplus Login*: E-Mail und Passwort eines NPMplus-Kontos eintragen. Das Plugin prüft den Login
    sofort. Das Konto darf **keine 2FA** haben, sonst kann das Plugin die API nicht nutzen.
 
 Der Login wird nur für root lesbar auf dem Host gespeichert und nie an den Browser geschickt.
 
-**Statuskarten** oben im Tab: Container läuft? NPMplus läuft? Admin angelegt? Plugin-Login gespeichert?
+**Port forward 80/443 (ein Klick)**
+
+Die Schaltfläche *Port forward 80/443* leitet tcp 80 und 443 der öffentlichen Schnittstelle des Knotens
+(Default-Route) an den NPMplus-CT weiter (bei privatem Netz an dessen private IP) und schaltet Hairpin-NAT ein.
+Vor dem Anlegen zeigt ein Dialog, was passiert. Zeigen auf dieser Schnittstelle schon Weiterleitungen für 80/443 auf
+ein anderes Ziel, werden sie aufgelistet und nur nach Bestätigung **ersetzt**. Port 81 (NPMplus-Oberfläche) wird nie
+weitergeleitet. Die Regeln erscheinen im Tab *Port Forwarding* und lassen sich dort auch wieder löschen.
+
+**Statuskarten** oben im Tab: Container läuft (mit privater und LAN-IP)? NPMplus läuft? Admin angelegt?
+Plugin-Login gespeichert? Port forward 80/443 (*active → IP*, *missing* oder *points elsewhere*)?
 Hinweise darunter sagen, was als Nächstes zu tun ist. Kann das Plugin den Zustand nicht ermitteln (z. B. `pct`-Fehler),
 erscheint ein rotes Feld „Status problem“ mit der Ursache; dieselbe Meldung steht im Journal von `pvedaemon`.
 

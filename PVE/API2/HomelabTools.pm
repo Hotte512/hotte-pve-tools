@@ -111,6 +111,8 @@ __PACKAGE__->register_method({
             { subdir => 'proxy-access-lists' },
             { subdir => 'proxy-route' },
             { subdir => 'proxy-create-lxc' },
+            { subdir => 'proxy-network' },
+            { subdir => 'proxy-forward' },
             { subdir => 'proxy-pve-route' },
             { subdir => 'host-backup-status' },
             { subdir => 'host-backup-config' },
@@ -901,14 +903,19 @@ sub _proxy_ct_running {
     return $1 eq 'running' ? 1 : 0;
 }
 
-# IPv4 of the container: eth0 if it has one, otherwise the first global IPv4 address.
-sub _proxy_ct_ip {
-    my ($ctid, $errs) = @_;
+# Live IPv4 lookup inside the CT: of interface $dev, without $dev eth0 if it has one,
+# otherwise the first global IPv4 address.
+sub _proxy_ct_live_ip {
+    my ($ctid, $errs, $dev) = @_;
     my ($ip, $err) = ('', '');
+    my @cmd = ('pct', 'exec', $ctid, '--', 'sh', '-c');
+    if (defined($dev) && $dev =~ /^[A-Za-z0-9_.\-]{1,15}$/) {
+        push @cmd, q{ip -4 -o addr show dev "$1" scope global 2>/dev/null | awk '{ sub(/\/.*/, "", $4); print $4; exit }'}, 'sh', $dev;
+    } else {
+        push @cmd, q{ip -4 -o addr show scope global 2>/dev/null | awk '{ sub(/\/.*/, "", $4); if ($2 == "eth0") { e = $4; exit } if (f == "") f = $4 } END { print (e != "" ? e : f) }'};
+    }
     eval {
-        run_command(['pct', 'exec', $ctid, '--', 'sh', '-c',
-                q{ip -4 -o addr show scope global 2>/dev/null | awk '{ sub(/\/.*/, "", $4); if ($2 == "eth0") { e = $4; exit } if (f == "") f = $4 } END { print (e != "" ? e : f) }'}],
-            outfunc => sub { $ip .= $_[0]; }, errfunc => sub { $err .= "$_[0]\n"; },
+        run_command(\@cmd, outfunc => sub { $ip .= $_[0]; }, errfunc => sub { $err .= "$_[0]\n"; },
             noerr => 1, timeout => 10);
     };
     $err =~ s/\s+$//;
@@ -918,8 +925,241 @@ sub _proxy_ct_ip {
     }
     $ip =~ s/\s+$//;
     return $1 if $ip =~ /^(\d{1,3}(?:\.\d{1,3}){3})$/;
-    _proxy_problem($errs, "CT $ctid reports no IPv4 address" . (length($err) ? ": $err" : '.'));
+    _proxy_problem($errs, "CT $ctid reports no IPv4 address" . (defined($dev) ? " on $dev" : '') . (length($err) ? ": $err" : '.'));
     return '';
+}
+
+# "name=eth0,bridge=vmbr1,ip=172.10.10.2/24,..." (netN value of a guest config) -> hash
+sub _parse_netdev {
+    my ($str) = @_;
+    my %h;
+    foreach my $kv (split(/,/, $str // '')) {
+        $h{$1} = $2 if $kv =~ /^([A-Za-z0-9_]+)=(.*)$/;
+    }
+    return \%h;
+}
+
+# Bridges of this host that carry an IPv4 address: name => { ips, ports, default_route }.
+# ports = number of non-guest ports (physical NICs, VLAN/bond devices). A bridge without
+# ports (bridge-ports none) is a private bridge for NAT'ed guests.
+sub _host_bridges {
+    my $res = {};
+    foreach my $i (@{ _host_ipv4_ifaces() }) {
+        my $br = $i->{name};
+        next if !-d "/sys/class/net/$br/bridge";
+        my $ports = 0;
+        if (opendir(my $dh, "/sys/class/net/$br/brif")) {
+            $ports = grep { $_ !~ /^(?:\.|tap|veth|fwpr|fwln|fwbr)/ } readdir($dh);
+            closedir($dh);
+        }
+        $res->{$br} = { ips => $i->{ips}, ports => $ports, default_route => $i->{default_route} };
+    }
+    return $res;
+}
+
+sub _ip2int {
+    my @o = split(/\./, $_[0]);
+    return ($o[0] << 24) | ($o[1] << 16) | ($o[2] << 8) | $o[3];
+}
+
+sub _int2ip {
+    my $n = shift;
+    return join('.', ($n >> 24) & 255, ($n >> 16) & 255, ($n >> 8) & 255, $n & 255);
+}
+
+# ("a.b.c.d/len") -> (network address as int, netmask as int)
+sub _cidr_net {
+    my ($cidr) = @_;
+    my ($a, $len) = split('/', $cidr, 2);
+    $len //= 32;
+    my $mask = $len == 0 ? 0 : (0xFFFFFFFF << (32 - $len)) & 0xFFFFFFFF;
+    return (_ip2int($a) & $mask, $mask);
+}
+
+sub _ip_in_net {
+    my ($ip, $cidr) = @_;
+    my ($net, $mask) = _cidr_net($cidr);
+    return (_ip2int($ip) & $mask) == $net ? 1 : 0;
+}
+
+# All IPv4 addresses that are taken: host interfaces plus every static ip= of the LXC and
+# QEMU configs (netN / cloud-init ipconfigN) of all cluster nodes. DHCP leases are unknown.
+sub _used_ipv4 {
+    my %used;
+    foreach my $i (@{ _host_ipv4_ifaces() }) {
+        $used{ (split('/', $_))[0] } = 1 foreach @{ $i->{ips} };
+    }
+    foreach my $f (glob('/etc/pve/nodes/*/lxc/*.conf'), glob('/etc/pve/nodes/*/qemu-server/*.conf')) {
+        my $txt = eval { file_get_contents($f) };
+        next if !defined($txt);
+        foreach my $line (split(/\n/, $txt)) {
+            last if $line =~ /^\[/; # snapshot / pending sections
+            $used{$1} = 1 if $line =~ /^(?:net|ipconfig)\d+:.*?\bip=(\d{1,3}(?:\.\d{1,3}){3})/;
+        }
+    }
+    return \%used;
+}
+
+# Next free address in the subnet of the bridge address ("172.10.10.1/24"), starting after
+# the bridge address. Returns "a.b.c.d/len" or undef.
+sub _suggest_free_ip {
+    my ($bridge_cidr) = @_;
+    my ($addr, $len) = split('/', $bridge_cidr, 2);
+    return undef if !defined($len) || $len > 30;
+    my ($net, $mask) = _cidr_net($bridge_cidr);
+    my $bcast = $net | (~$mask & 0xFFFFFFFF);
+    my $used = _used_ipv4();
+    my $start = _ip2int($addr) + 1;
+    for (my $c = $start; $c < $bcast && $c < $start + 4096; $c++) {
+        return _int2ip($c) . "/$len" if !$used->{ _int2ip($c) };
+    }
+    return undef;
+}
+
+# Does a masquerade rule of the node cover this address? (private guests need internet)
+sub _has_masquerade_for {
+    my ($node, $ip) = @_;
+    foreach my $m (@{ _nat_get_config($node)->{masquerade} }) {
+        return 1 if eval { _ip_in_net($ip, $m->{source}) };
+    }
+    return 0;
+}
+
+# IPs of the NPMplus container from its config (netN bridge/ip) with a live lookup as
+# fallback: { ip, lan_ip, private_ip, private_bridge }. A NIC on a private bridge (no
+# physical ports, or the bridge chosen at setup) gives private_ip; `ip` (the one to forward
+# to) is the private IP if there is one, else the LAN IP.
+sub _proxy_ct_ips {
+    my ($ctid, $errs) = @_;
+    my $res = { ip => '', lan_ip => '', private_ip => '', private_bridge => '' };
+    my $bridges = _host_bridges();
+    my $stored_pb = _proxy_get_config()->{private_bridge} // '';
+
+    my ($conf, $err) = ('', '');
+    eval {
+        run_command(['pct', 'config', $ctid], outfunc => sub { $conf .= "$_[0]\n"; },
+            errfunc => sub { $err .= "$_[0]\n"; }, noerr => 1, timeout => 10);
+    };
+    if (my $e = $@) {
+        _proxy_problem($errs, "pct config $ctid failed: $e");
+    }
+
+    my @nics;
+    foreach my $line (split(/\n/, $conf)) {
+        last if $line =~ /^\[/;
+        next if $line !~ /^net(\d+):\s*(.+)$/;
+        my ($idx, $val) = ($1, $2);
+        my $n = _parse_netdev($val);
+        $n->{idx} = $idx;
+        push @nics, $n;
+    }
+    my $nic_ip = sub {
+        my ($n) = @_;
+        return $1 if ($n->{ip} // '') =~ /^(\d{1,3}(?:\.\d{1,3}){3})\/\d{1,2}$/;
+        return _proxy_ct_live_ip($ctid, $errs, $n->{name} // 'eth0'); # dhcp
+    };
+
+    my (@priv, @lan);
+    foreach my $n (sort { $a->{idx} <=> $b->{idx} } @nics) {
+        my $br = $n->{bridge} // '';
+        my $is_priv = ($bridges->{$br} && !$bridges->{$br}->{ports}) || ($stored_pb ne '' && $br eq $stored_pb);
+        push @{ $is_priv ? \@priv : \@lan }, $n;
+    }
+    if (@priv) {
+        $res->{private_ip} = $nic_ip->($priv[0]);
+        $res->{private_bridge} = $priv[0]->{bridge} // '' if $res->{private_ip} ne '';
+    }
+    if (@lan) {
+        my ($eth0) = grep { ($_->{name} // '') eq 'eth0' } @lan;
+        $res->{lan_ip} = $nic_ip->($eth0 // $lan[0]);
+    } elsif (!@priv) {
+        # config not readable / no NIC found: old behaviour
+        $res->{lan_ip} = _proxy_ct_live_ip($ctid, $errs);
+    }
+    $res->{ip} = $res->{private_ip} ne '' ? $res->{private_ip} : $res->{lan_ip};
+    return $res;
+}
+
+# Forward state for proxy-status (never dies: problems end up in the status error).
+sub _proxy_forward_state {
+    my ($to_ip, $errs) = @_;
+    my $iface = eval { _proxy_default_iface() };
+    return { state => 'unavailable', reason => 'This node has no default route interface.' } if !$iface;
+    return { state => 'unavailable', iface => $iface, reason => 'The CT has no IPv4 address.' } if !$to_ip;
+    my $plan = eval { _proxy_forward_plan(_nat_get_config(PVE::INotify::nodename()), $iface, $to_ip) };
+    if (my $e = $@) {
+        _proxy_problem($errs, "reading the port forwards failed: $e");
+        return { state => 'unavailable', iface => $iface, to_ip => $to_ip, reason => 'Cannot read the NAT config.' };
+    }
+    return { state => $plan->{state}, iface => $iface, to_ip => $to_ip, conflicts => $plan->{conflicts} };
+}
+
+# Interface that carries the default route of this host (incoming side of the forwards).
+sub _proxy_default_iface {
+    foreach my $i (@{ _host_ipv4_ifaces() }) {
+        return $i->{name} if $i->{default_route};
+    }
+    return undef;
+}
+
+# State of the tcp 80/443 forwards on $iface against the NAT config:
+#   active   both ports forward to $to_ip
+#   missing  nothing in the way (some or all ports not forwarded yet)
+#   conflict at least one of the ports already forwards somewhere else
+# Forwards with the right target that are disabled are 'stale' (re-created on apply).
+sub _proxy_forward_plan {
+    my ($cfg, $iface, $to_ip) = @_;
+    my (%have, @conflicts, @stale);
+    foreach my $f (@{ $cfg->{forwards} }) {
+        next if ($f->{iface} // '') ne $iface;
+        next if ($f->{dport} // '') !~ /^(?:80|443)$/;
+        next if $f->{proto} ne 'tcp' && $f->{proto} ne 'both';
+        if (($f->{to_ip} // '') eq $to_ip && (!$f->{to_port} || $f->{to_port} eq $f->{dport})) {
+            if (defined($f->{enabled}) && !$f->{enabled}) { push @stale, $f; }
+            else { $have{ $f->{dport} } = 1; }
+        } else {
+            push @conflicts, $f;
+        }
+    }
+    my $state = @conflicts ? 'conflict' : ($have{80} && $have{443}) ? 'active' : 'missing';
+    return {
+        iface => $iface, to_ip => $to_ip, state => $state, have => \%have, stale => \@stale,
+        conflicts => [map { {
+            id => $_->{id}, proto => $_->{proto}, dport => "$_->{dport}", to_ip => "$_->{to_ip}",
+            to_port => $_->{to_port} ? "$_->{to_port}" : '',
+        } } @conflicts],
+    };
+}
+
+# Shared internal function (callers may wrap it, e.g. with a safety net): forward tcp
+# 80+443 of $iface to $to_ip and enable hairpin NAT, in one NAT lock/apply. Existing
+# forwards of 80/443 on $iface that point elsewhere make it die with a list unless
+# $replace is set (they are then removed).
+sub _proxy_forward_apply {
+    my ($node, $iface, $to_ip, $replace, $ctid) = @_;
+    return _nat_update($node, sub {
+        my $cfg = shift;
+        my $plan = _proxy_forward_plan($cfg, $iface, $to_ip);
+        my @c = @{ $plan->{conflicts} };
+        my $list = join(', ', map { "$_->{proto}/$_->{dport} -> $_->{to_ip}" . ($_->{to_port} ? ":$_->{to_port}" : '') } @c);
+        die "Port 80/443 on $iface already forwards elsewhere: $list. Use replace to overwrite.\n"
+            if @c && !$replace;
+
+        my %drop = map { $_->{id} => 1 } (@c, @{ $plan->{stale} });
+        $cfg->{forwards} = [grep { !$drop{ $_->{id} } } @{ $cfg->{forwards} }] if %drop;
+
+        my $added = 0;
+        foreach my $port ('80', '443') {
+            next if $plan->{have}->{$port};
+            push @{ $cfg->{forwards} }, {
+                id => _nat_next_id($cfg->{forwards}), iface => $iface, proto => 'tcp', dport => $port,
+                to_ip => $to_ip, to_port => '', comment => 'NPMplus' . ($ctid ? " (CT $ctid)" : ''), enabled => 1,
+            };
+            $added++;
+        }
+        $cfg->{options}->{hairpin} = 1;
+        return { added => $added, replaced => \@c };
+    });
 }
 
 # Unauthenticated health check: GET /api -> { status: "OK", setup: <admin exists> }
@@ -1048,6 +1288,26 @@ __PACKAGE__->register_method({
                 type => 'string', optional => 1,
                 description => 'Why the container/NPMplus state could not be determined (also logged to the journal).',
             },
+            ip => {
+                type => 'string', optional => 1,
+                description => 'Best address for port forwards: the IP on the private bridge if the CT has a NIC there, else lan_ip.',
+            },
+            lan_ip => {
+                type => 'string', optional => 1,
+                description => 'IPv4 of the CT on a non-private (LAN) bridge; empty for a private-only CT.',
+            },
+            private_ip => {
+                type => 'string', optional => 1,
+                description => 'IPv4 of the CT on a private bridge (no physical ports); empty if none.',
+            },
+            private_bridge => {
+                type => 'string', optional => 1,
+                description => 'Private bridge the CT is attached to.',
+            },
+            forward => {
+                type => 'object', optional => 1, additionalProperties => 1,
+                description => 'State of the tcp 80/443 forwards to the CT: { state: active|missing|conflict|unavailable, iface, to_ip, conflicts[] }.',
+            },
         },
     },
     code => sub {
@@ -1065,6 +1325,9 @@ __PACKAGE__->register_method({
             admin_setup     => 0,
             credentials_set => _proxy_get_credentials() ? 1 : 0,
             ip              => '',
+            lan_ip          => '',
+            private_ip      => '',
+            private_bridge  => '',
             installer_ref   => $NPMPLUS_INSTALLER_REF,
             owner_node      => _proxy_owner_node() // '',
         };
@@ -1073,7 +1336,9 @@ __PACKAGE__->register_method({
         $res->{exists} = -f "/etc/pve/lxc/$ctid.conf" ? 1 : 0;
         $res->{running} = _proxy_ct_running($ctid, \@errs);
         if ($res->{running}) {
-            $res->{ip} = _proxy_ct_ip($ctid, \@errs);
+            my $ips = _proxy_ct_ips($ctid, \@errs);
+            $res->{$_} = $ips->{$_} foreach qw(ip lan_ip private_ip private_bridge);
+            $res->{forward} = _proxy_forward_state($res->{ip}, \@errs);
             if (my $h = _proxy_health($ctid, $port, \@errs)) {
                 $res->{npmplus_running} = 1;
                 $res->{admin_setup} = $h->{setup} ? 1 : 0;
@@ -1442,6 +1707,7 @@ __PACKAGE__->register_method({
     name      => 'proxy_create_lxc',
     path      => 'proxy-create-lxc',
     method    => 'POST',
+    proxyto   => 'node', # the CT is created on the node selected in the GUI
     description => 'Create a new LXC with NPMplus · Hotte (runs install/proxmox.sh of the project). Returns a task UPID.',
     protected  => 1,
     permissions => {
@@ -1487,6 +1753,20 @@ __PACKAGE__->register_method({
                 type => 'string', format => 'ipv4', optional => 1,
                 description => 'Gateway (static IP only).',
             },
+            network => {
+                type => 'string', enum => ['private', 'lan', 'both'], optional => 1, default => 'lan',
+                description => "'lan': one NIC from bridge/vlan/ip/gateway (the old behaviour). 'private': one NIC with a"
+                    . " static IP on private_bridge (bridge without physical ports, needs a masquerade rule for internet"
+                    . " during the install). 'both': LAN NIC as eth0 for the install, then a second NIC (eth1) on private_bridge.",
+            },
+            private_bridge => {
+                type => 'string', format => 'pve-iface', optional => 1,
+                description => "Private bridge for network=private|both.",
+            },
+            private_ip => {
+                type => 'string', optional => 1, pattern => '\d{1,3}(?:\.\d{1,3}){3}/\d{1,2}',
+                description => 'Static IPv4 in CIDR notation on private_bridge (must be inside its subnet and unused).',
+            },
             'acme-email' => {
                 type => 'string', optional => 1, maxLength => 254, pattern => '[^\s@]+@[^\s@]+',
                 description => "E-mail for Let's Encrypt.",
@@ -1520,8 +1800,31 @@ __PACKAGE__->register_method({
         die "CT/VM $ctid already exists.\n"
             if -e "/etc/pve/lxc/$ctid.conf" || -e "/etc/pve/qemu-server/$ctid.conf"
                 || PVE::Cluster::get_vmlist()->{ids}->{$ctid};
-        my $ip = $param->{ip} // 'dhcp';
-        die "Gateway is required for a static IP.\n" if $ip ne 'dhcp' && !$param->{gateway};
+        my $network = $param->{network} // 'lan';
+        my ($bridge, $vlan, $ip, $gateway) = ($param->{bridge} // 'vmbr0', $param->{vlan} // '',
+            $param->{ip} // 'dhcp', $param->{gateway});
+        my ($pbridge, $pip);
+        if ($network ne 'lan') {
+            $pbridge = $param->{private_bridge} // die "private_bridge is required for network=$network.\n";
+            $pip = $param->{private_ip} // die "private_ip is required for network=$network (a private bridge has no DHCP).\n";
+            my $node = PVE::INotify::nodename();
+            my $br = _host_bridges()->{$pbridge}
+                or die "Bridge $pbridge has no IPv4 address on node $node (the gateway of the private network).\n";
+            my ($br_cidr) = @{ $br->{ips} };
+            my ($br_addr) = split('/', $br_cidr);
+            my ($paddr) = split('/', $pip);
+            _nat_check_ipv4($paddr, 0);
+            die "$pip is not inside the subnet $br_cidr of $pbridge.\n" if !_ip_in_net($paddr, $br_cidr);
+            die "$pip is the address of the bridge itself.\n" if $paddr eq $br_addr;
+            die "$paddr is already in use (host interface or a guest config).\n" if _used_ipv4()->{$paddr};
+            if ($network eq 'private') {
+                die "No masquerade rule covers $pip: the installer needs internet access. Create it first in"
+                    . " Port Forwarding (masquerade) or the Network Wizard.\n"
+                    if !_has_masquerade_for($node, $paddr);
+                ($bridge, $vlan, $ip, $gateway) = ($pbridge, '', $pip, $br_addr);
+            }
+        }
+        die "Gateway is required for a static IP.\n" if $ip ne 'dhcp' && !$gateway;
 
         my $ref = $param->{'installer-ref'} // $NPMPLUS_INSTALLER_REF;
         die "Invalid installer ref.\n" if $ref =~ /\.\./;
@@ -1536,10 +1839,10 @@ __PACKAGE__->register_method({
             CT_OS            => $param->{os} // 'alpine',
             TEMPLATE_STORAGE => $param->{'template-storage'} // 'local',
             ROOTFS_STORAGE   => $param->{storage} // 'local-lvm',
-            BRIDGE           => $param->{bridge} // 'vmbr0',
-            VLAN             => $param->{vlan} // '',
+            BRIDGE           => $bridge,
+            VLAN             => $vlan,
             IP               => $ip,
-            GATEWAY          => $ip eq 'dhcp' ? '' : $param->{gateway},
+            GATEWAY          => $ip eq 'dhcp' ? '' : $gateway,
             UNPRIVILEGED     => 'yes',
             ONBOOT           => 'yes',
             ACME_EMAIL       => $param->{'acme-email'} // '',
@@ -1575,12 +1878,143 @@ __PACKAGE__->register_method({
             rmdir($tmpdir);
             die $err if $err;
 
-            _proxy_save_config({ %{ _proxy_get_config() }, ctid => int($ctid), port => 81 });
-            print "\nCT $ctid is ready. Open NPMplus at https://<CT-IP>:81, create the admin account,\n";
-            print "then enter that login in the Reverse Proxy tab.\n";
+            _proxy_save_config({
+                %{ _proxy_get_config() }, ctid => int($ctid), port => 81, network => $network,
+                ($pbridge ? (private_bridge => $pbridge, private_ip => $pip) : ()),
+            });
+
+            if ($network eq 'both') {
+                # the installer creates exactly one NIC (LAN, eth0); add the private one now
+                print "\nAdding the private NIC eth1 on $pbridge ($pip)...\n";
+                run_command(['pct', 'set', $ctid, '-net1', "name=eth1,bridge=$pbridge,ip=$pip"],
+                    timeout => 60, outfunc => sub { print "$_[0]\n"; }, errfunc => sub { print "$_[0]\n"; });
+            }
+            print "\nCT $ctid is ready. ";
+            if ($network eq 'private') {
+                print "It is only reachable on the private network ($pip). Forward ports 80/443 to it\n";
+                print "(Reverse Proxy tab -> Port forward 80/443) and reach the admin UI (port 81) from the host\n";
+                print "or through an SSH tunnel: ssh -L 8081:$pip:81 root\@<host>\n";
+            } else {
+                print "Open NPMplus at https://<CT-IP>:81, create the admin account,\n";
+                print "then enter that login in the Reverse Proxy tab.\n";
+            }
         };
 
         return $rpcenv->fork_worker('homelabnpm', $ctid, $authuser, $worker);
+    },
+});
+
+# ============================================================
+# GET /api2/json/nodes/{node}/homelab-tools/proxy-network
+# Bridges of the node as network choices for the NPMplus LXC
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'proxy_network',
+    path      => 'proxy-network',
+    method    => 'GET',
+    proxyto   => 'node',
+    protected => 1, # reads /etc/pve configs of all nodes
+    description => 'Bridges of this node with their private/LAN role, masquerade state and a free IP suggestion.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Audit']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my $node = PVE::INotify::nodename();
+        my $masq = _nat_get_config($node)->{masquerade};
+
+        my @list;
+        my ($default_bridge, $private_bridge, $private_fallback);
+        my $bridges = _host_bridges();
+        foreach my $name (sort keys %$bridges) {
+            my $b = $bridges->{$name};
+            my ($cidr) = @{ $b->{ips} };
+            my ($addr) = split('/', $cidr);
+            my $private = $b->{ports} ? 0 : 1;
+            my @m = map { { source => "$_->{source}", oif => "$_->{oif}" } }
+                grep { eval { _ip_in_net($addr, $_->{source}) } } @$masq;
+            push @list, {
+                name          => $name,
+                ips           => $b->{ips},
+                address       => $addr,
+                cidr          => $cidr,
+                ports         => $b->{ports},
+                private       => $private ? 1 : 0,
+                default_route => $b->{default_route} ? 1 : 0,
+                masquerade    => \@m,
+                internet      => @m ? 1 : 0,
+                gateway       => $addr,
+                suggested_ip  => $private ? _suggest_free_ip($cidr) : undef,
+            };
+            $default_bridge //= $name if $b->{default_route};
+            if ($private) {
+                $private_bridge //= $name if @m;
+                $private_fallback //= $name;
+            }
+        }
+        return {
+            node           => $node,
+            bridges        => \@list,
+            default_bridge => $default_bridge,
+            private_bridge => $private_bridge // $private_fallback,
+        };
+    },
+});
+
+# ============================================================
+# POST /api2/json/nodes/{node}/homelab-tools/proxy-forward
+# One click: forward tcp 80+443 of the default-route interface to the NPMplus CT
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'proxy_forward',
+    proxyto_callback => $proxy_proxyto,
+    protected => 1, # nft + systemctl
+    path      => 'proxy-forward',
+    method    => 'POST',
+    description => 'Forward tcp 80 and 443 of the default-route interface of the node to the NPMplus CT'
+        . ' (its private IP if it has one) and enable hairpin NAT. Port 81 (admin UI) is never forwarded.',
+    permissions => {
+        check => ['perm', '/', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            replace => {
+                type => 'boolean', optional => 1, default => 0,
+                description => 'Replace existing 80/443 forwards of that interface that point elsewhere (otherwise they are reported as a conflict).',
+            },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+
+        my $ctid = _proxy_get_ctid() or die "NPMplus LXC not configured.\n";
+        my @errs;
+        die "LXC CT $ctid is not running.\n" if !_proxy_ct_running($ctid, \@errs);
+        my $to_ip = _proxy_ct_ips($ctid, \@errs)->{ip}
+            or die "Cannot determine the IPv4 address of CT $ctid" . (@errs ? " (@errs)" : '') . ".\n";
+        my $iface = _proxy_default_iface()
+            or die "This node has no default route interface (needed as the public side of the forward).\n";
+
+        my $r = _proxy_forward_apply(PVE::INotify::nodename(), $iface, $to_ip, $param->{replace}, $ctid);
+        return {
+            success  => 1,
+            message  => "tcp 80/443 on $iface now forward to $to_ip ($r->{added} added, " . scalar(@{ $r->{replaced} })
+                . " replaced), hairpin NAT enabled.",
+            iface    => $iface,
+            to_ip    => $to_ip,
+            added    => $r->{added},
+            replaced => $r->{replaced},
+        };
     },
 });
 
