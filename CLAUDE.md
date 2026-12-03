@@ -154,7 +154,7 @@ Community Scripts (seit 0.10.0, nur Katalog – **führt nie etwas aus**):
 - Datenquelle: öffentliche PocketBase-API `https://db.community-scripts.org` (`script_scripts`, `script_categories`,
   nicht versioniert → tolerant parsen, jedes Feld längenbegrenzt/zeichengeprüft, Unbekanntes verwerfen). Das GitHub-Repo
   hat keine JSON-Metadaten mehr. Fehlerhafte Antworten (sporadisch 400/500) → 3 Versuche. Abruf per LWP im Prozess
-  (kein exec, kein Taint-Problem); `fields=` hält die Antwort klein (~1,3 MB für ~890 Skripte, 2 Seiten à 500).
+  (kein exec, kein Taint-Problem, Datacenter-`http_proxy` wie beim Update); `fields=` hält die Antwort klein (~1,3 MB für ~890 Skripte, 2 Seiten à 500).
 - Cache `/var/cache/hotte-pve-tools/community-scripts.json` (24 h, atomar per rename, knotenlokal → deshalb `protected`).
   `force=1` wird bei Cache < 60 s ignoriert (Rate-Limit). Bei Abruffehler: alter Cache mit `stale`+`error`.
   `PVE::Tools::file_get_contents` hat Standard-Limit 32 KB → für den Cache explizit 32 MB übergeben.
@@ -217,7 +217,7 @@ Weitere Regeln (seit 0.8.0):
   `PVE::Cluster`/`PVE::RPCEnvironment`/`PVE::Storage`, dann `PVE::RESTHandler::validate_method_schemas()` und die Methoden direkt aufrufen (`PVE::API2::HomelabTools->firewall_preset({...})`). JS: `node --check www/*.js`.
 
 Backup-Kill-Aufräumen (seit 0.10.0): vzdump legt `vzdump-<qemu|lxc>-<vmid>-<ts>.tmp` (Verzeichnis) und `.dat`
-(Teilarchiv) im Dump-Verzeichnis des Ziel-Storage an (`PVE::Storage::get_backup_dir`, nur Storages mit `path`; PBS nur
+(Teilarchiv; komprimiert `<ts>.vma.dat`/`.tar.dat`, vzdump ersetzt nur die letzte Endung) im Dump-Verzeichnis des Ziel-Storage an (`PVE::Storage::get_backup_dir`, nur Storages mit `path`; PBS nur
 lokales tmpdir), bei `--tmpdir`/PBS/Nicht-POSIX `<tmpdir|/var/tmp>/vzdumptmp<pid>_<vmid>`. `_vzdump_tmp_context` liest
 **vor dem Kill** Storage/`--dumpdir`/`--tmpdir`/VMIDs/`--all` aus `/proc/<pid>/cmdline`, der Task-Log-Zeile
 `starting new backup job: vzdump ...` (GUI-/Zeitplan-Jobs: der Worker-cmdline sagt nur `task UPID:...`; Log-Pfad aus
@@ -328,7 +328,7 @@ IPv6-Forwarding, Host-Backup-Benachrichtigung, Proxmox-VE-Route mit ACME-Weiterl
   - Nicht umgesetzt: Reste-Liste in `backup-status`.
 - **Plugin Update:**
   - Plugin-Update (TESTING 41-45): GitHub-API erst nach Veröffentlichung des Repos testbar (privat = 404 → grauer Status);
-    `apt-get` läuft per `systemd-run --wait` in eigener Unit (pvedaemon hat `KillMode=control-group`, der `postinst`-Neustart würde sonst dpkg abbrechen) – prüfen, dass die Installation auch bei abgebrochenem Task fertig wird;
+    `apt-get` läuft per `systemd-run --wait` in eigener Unit, **ohne `--pipe`** (Ausgabe ins Journal, danach `journalctl -u` ins Task-Log; mit `--pipe` bekäme dpkg beim Tod des Workers SIGPIPE) (pvedaemon hat `KillMode=control-group`, der `postinst`-Neustart würde sonst dpkg abbrechen) – prüfen, dass die Installation auch bei abgebrochenem Task fertig wird;
     `apt-get install ./datei.deb` als root mit `_apt`-Hinweis; Release muss das Asset `hotte-pve-tools_<ver>_all.deb` enthalten
     (Workflow `build.yml` bei Tag `v*`). Kein Signatur-Check (Idee: Release mit SHA256SUMS-Asset prüfen).
 

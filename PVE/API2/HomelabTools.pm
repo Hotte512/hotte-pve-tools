@@ -4393,7 +4393,8 @@ __PACKAGE__->register_method({
         # run outside pvedaemon (ifreload/nft must not die with this request)
         my $out = '';
         eval {
-            run_command(['systemd-run', "--unit=$SAFE_UNIT-$id-now", '--quiet', '--wait', '--collect',
+            # unique name: after a client timeout the previous unit may still be running
+            run_command(['systemd-run', "--unit=$SAFE_UNIT-$id-now-" . time(), '--quiet', '--wait', '--collect',
                 "--description=Hotte Lab Tools: rollback $id", '/bin/sh', "$d/revert.sh"],
                 outfunc => sub { $out .= "$_[0]\n"; }, errfunc => sub { $out .= "$_[0]\n"; }, timeout => 180);
         };
@@ -5078,10 +5079,24 @@ __PACKAGE__->register_method({
                 # The package restarts pvedaemon, whose unit uses KillMode=control-group: that would kill this
                 # worker and apt/dpkg with it. Run apt in an own transient unit so the installation always
                 # finishes; if this task gets killed by the restart, check the result with 'dpkg -l'.
-                run_command(['systemd-run', '--unit=hotte-pve-tools-update-' . time(), '--collect', '--wait',
-                        '--pipe', '--quiet', '-E', 'DEBIAN_FRONTEND=noninteractive', '-E', 'NONINTERACTIVE=1',
-                        'apt-get', 'install', '-y', '-o', 'Dpkg::Options::=--force-confold', $path],
-                    outfunc => $print, errfunc => $print, timeout => 600);
+                # No --pipe: apt/dpkg must not write into this worker's pipe, which closes when the restart
+                # kills the worker (SIGPIPE would abort dpkg). Their output goes to the journal instead.
+                my $unit = 'hotte-pve-tools-update-' . time();
+                print "running in unit $unit (log: journalctl -u $unit)\n";
+                my $err;
+                eval {
+                    run_command(['systemd-run', "--unit=$unit", '--wait', '--collect', '--quiet',
+                            '-p', 'StandardOutput=journal', '-p', 'StandardError=journal',
+                            '-E', 'DEBIAN_FRONTEND=noninteractive', '-E', 'NONINTERACTIVE=1',
+                            'apt-get', 'install', '-y', '-o', 'Dpkg::Options::=--force-confold', $path],
+                        outfunc => $print, errfunc => $print, timeout => 600);
+                };
+                $err = $@;
+                eval {
+                    run_command(['journalctl', '-u', $unit, '-o', 'cat', '--no-pager'],
+                        outfunc => $print, errfunc => sub {}, timeout => 30);
+                };
+                die $err if $err;
 
                 my $now = '?';
                 run_command(['dpkg-query', '-W', '-f', '${Version}', $UPDATE_PACKAGE], outfunc => sub { $now = $_[0]; }, timeout => 30);
@@ -5405,6 +5420,9 @@ sub _cs_http_json {
         ssl_opts => { verify_hostname => 1 },
     );
     $ua->default_header('Accept' => 'application/json');
+    # same proxy as the plugin update check: Datacenter -> Options -> HTTP proxy
+    my $proxy = eval { PVE::Cluster::cfs_read_file('datacenter.cfg')->{http_proxy} };
+    $ua->proxy(['http', 'https'], $proxy) if $proxy;
     my $res;
     for my $try (1 .. 3) {
         $res = $ua->get($url);
@@ -5913,8 +5931,9 @@ sub _cleanup_vzdump_tmp {
         foreach my $dent (@entries) {
             # regex captures untaint the readdir() results
             my ($name, $vm, $kind);
-            if ($dent =~ /^(vzdump-(?:qemu|lxc)-([0-9]+)-${VZDUMP_TS_RE}\.(tmp|dat))\z/) {
-                ($name, $vm, $kind) = ($1, $2, $3);
+            # vzdump replaces only the last extension: "...vma.zst" -> "...vma.dat", "...vma" -> "....dat"
+            if ($dent =~ /^(vzdump-(?:qemu|lxc)-([0-9]+)-${VZDUMP_TS_RE}(?:\.(tmp)|(?:\.(?:vma|tar))?\.(dat)))\z/) {
+                ($name, $vm, $kind) = ($1, $2, $3 // $4);
             } elsif ($dent =~ /^(vzdumptmp([0-9]+)_([0-9]+))\z/) {
                 ($name, $vm, $kind) = ($1, $3, 'tmpdir');
                 next if $ours{$2} ? 0 : _pid_alive($2); # belongs to another running process

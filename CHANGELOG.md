@@ -20,7 +20,8 @@ Not yet fully tested on a real host (see `docs/TESTING.md`).
   *Update* (root@pam only) downloads the `.deb` asset in a worker task, verifies package name, version and
   architecture with `dpkg-deb -f` and installs it with `apt-get install -y` (non-interactive). Only works for the
   .deb installation (not `install.sh`); applies to the selected node only. New endpoints `GET/POST plugin-update`,
-  task type `homelabupdate`. Honors the Datacenter `http_proxy` setting.
+  task type `homelabupdate`. Honors the Datacenter `http_proxy` setting. `apt-get` runs in its own transient
+  systemd unit (output via the journal, shown in the task log), so the pvedaemon restart of the package cannot abort it.
 - **Reverse Proxy: choose the network of the NPMplus LXC.** The *Create NPMplus LXC* dialog has a *Network* choice:
   **private only** (default; static IP on a NAT bridge without physical ports, pre-selected and pre-filled with the
   next free address, gateway = bridge address), **LAN only** (bridge with the default route, DHCP or static) or
@@ -53,7 +54,8 @@ Not yet fully tested on a real host (see `docs/TESTING.md`).
   **Nothing is run by the plugin:** *Copy command* and *Open Shell* (node shell, needs `Sys.Console`) - you review
   the script and paste the command yourself. Prominent warning: third-party scripts run as root on the host.
   Backend `GET community-scripts` (protected, `Sys.Audit`): metadata from the public API `db.community-scripts.org`,
-  cached 24 h in `/var/cache/hotte-pve-tools/community-scripts.json`, stale cache on errors, tolerant parser.
+  cached 24 h in `/var/cache/hotte-pve-tools/community-scripts.json`, stale cache on errors, tolerant parser,
+  uses the Datacenter `http_proxy`.
   Not affiliated with the community-scripts project (MIT licensed catalog data).
 
 ### Changed
@@ -83,7 +85,7 @@ Not yet fully tested on a real host (see `docs/TESTING.md`).
 
 ### Fixed
 - **Backup Tasks - Force Kill left temp files behind:** vzdump writes `vzdump-<type>-<vmid>-<timestamp>.tmp`
-  (a directory) and partial `.dat` archives into the *dump directory of the target storage* (or `--tmpdir`, or
+  (a directory) and partial `.dat` archives (`.vma.dat`/`.tar.dat` when compressed) into the *dump directory of the target storage* (or `--tmpdir`, or
   `/var/tmp/vzdumptmp<pid>_<vmid>`), not only `/var/tmp`, and the old cleanup ignored multi-guest jobs (no VMID in the
   UPID). Force Kill now reads storage/`--dumpdir`/`--tmpdir`/guest list from the process command line, the
   "starting new backup job" line of the task log and `/etc/vzdump.conf` *before* killing, resolves the storage to its
