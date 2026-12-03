@@ -86,10 +86,10 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Simple Firewall | `GET firewall-overview`, `POST/DELETE firewall-preset` (scope cluster\|host, source) | Sys.Audit / Sys.Modify |
 | Host Backup | `GET host-backup-status/-snapshots/-fingerprint/-key`, `POST host-backup-config/-test/-run/-restore` (run/restore = Worker-Task) | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
 | Port Forwarding | `GET nat-status`, `POST/DELETE nat-forward`, `POST/DELETE nat-masquerade`, `POST nat-options` | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
+| Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück), `GET proxy-network`, `POST proxy-forward` | Sys.Audit / Sys.Modify (+VM.Allocate) |
 | IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET guest-ips`, `GET disk-health`, `GET certificates` | Sys.Audit |
 | Safe Apply (Rollback) | `GET safe-pending`, `POST safe-begin/-arm/-confirm/-revert` | Sys.Audit / Sys.Modify auf `/nodes/{node}` (+ `/` bei kind `firewall`) |
 | Plugin Update | `GET plugin-update` (Version + Cache, `force=1`), `POST plugin-update` (Worker-Task `homelabupdate`, UPID) | Sys.Audit / **nur root@pam** |
-| Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück) | Sys.Audit / Sys.Modify (+VM.Allocate) |
 
 Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in eigenem LXC, Caddy komplett entfernt.
 - Config `/etc/pve/homelab-tools/npmplus.json` `{ctid, port}` (Lock `cfs_lock_domain('homelab-tools')`),
@@ -100,6 +100,25 @@ Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) i
   Letzte Ausgabezeile = HTTP-Code, `LOGIN<code>` = Login fehlgeschlagen.
 - LXC-Erstellung: Worker lädt `install/proxmox.sh` + `install/install.sh` vom gepinnten Commit
   (`$NPMPLUS_INSTALLER_REF`) und startet `proxmox.sh` mit `NONINTERACTIVE=1` + Env-Variablen.
+- **Netzwerkwahl beim Erstellen** (`network` = `private` (GUI-Default) | `lan` (API-Default, altes Verhalten) | `both`):
+  der Installer legt genau eine NIC an (`net0`, `BRIDGE/IP/GATEWAY/VLAN`, kein Nameserver). `private`: `BRIDGE` =
+  `private_bridge`, `IP` = `private_ip` (statisch, Subnetz der Bridge, frei laut `_used_ipv4` = Host-IPs + alle
+  statischen `ip=` der LXC/QEMU-Configs aller Knoten), `GATEWAY` = Bridge-Adresse; ohne Masquerade-Regel für das Subnetz
+  bricht die API ab (Installer braucht Internet; DHCP auf einer Bridge ohne Ports → Installer wartet 120 s und stirbt).
+  `both`: LAN-NIC als `eth0` für den Installer, danach im Worker `pct set <ctid> -net1 name=eth1,bridge=..,ip=..`.
+  Private Bridge = Bridge mit IPv4 und ohne Nicht-Gast-Ports (`_host_bridges`, `/sys/class/net/<br>/brif` ohne
+  tap/veth/fw*) oder die in `npmplus.json` gespeicherte `private_bridge`. `npmplus.json` enthält zusätzlich
+  `network`, `private_bridge`, `private_ip`. `GET proxy-network` liefert Bridges + `suggested_ip` für den Dialog.
+- `_proxy_ct_ips` (ersetzt `_proxy_ct_ip`): liest `pct config` (netN bridge/ip, statisch genügt, sonst Live-Abfrage
+  je Interface) → `private_ip`/`lan_ip`; `ip` = private bevorzugt (Ziel für Forwards). Der Button „Open NPMplus“ nutzt
+  `lan_ip`; bei rein privatem CT erklärt er den SSH-Tunnel (Port 81 wird **nie** automatisch weitergeleitet).
+- **`proxy-forward`** (protected, `proxyto_callback` → CT-Knoten, Sys.Modify): Interface = Default-Route-Interface,
+  Ziel = `ip` des CT; ruft `_proxy_forward_apply` (ein `_nat_update`-Lock: Konflikte prüfen/ersetzen, tcp 80+443
+  anlegen, Hairpin an). Konflikt (80/443 auf dem Interface zeigen woanders hin) → Fehler mit Liste, `replace=1`
+  ersetzt. `preview=1` liefert die nftables-Regeln (Trockenlauf über `_proxy_forward_modify` auf einer Kopie der
+  Config), `rollback=N` ruft wie `nat-forward` `_safe_begin('nat', ...)`/`_safe_discard` (Safe-Apply-Modul); die GUI
+  nutzt `PVE.homelab.previewWindow` + `safeConfirm` (60 s). `_proxy_forward_apply` = ein `_nat_update`-Lock. NAT-Config ist je Knoten → immer
+  `PVE::INotify::nodename()` des CT-Knotens. `proxy-status.forward` = `_proxy_forward_plan` (active/missing/conflict).
 - NPMplus hat keinen Default-Admin: Admin wird einmal im NPMplus-UI angelegt, dann Login im Tab eintragen.
 - **Proxmox VE Route** (`proxy-pve-route`): Proxy-Host → `https://<node-ip>:8006` mit `npmplus_acme_passthrough`
   (Port 80) und `npmplus_disable_proxy_request_buffering`. Die GUI setzt danach über die **native** API die Domain
@@ -233,6 +252,14 @@ VMID alle vzdump-Prozesse; erkannte keine echten Locks). **0.7.0:** Caddy → NP
 - Accounts mit 2FA (TOTP) können die API nicht nutzen → eigenen Account ohne 2FA verwenden.
 - Installer-Ref ist gepinnt; bei neuen NPMplus-Installer-Versionen `$NPMPLUS_INSTALLER_REF` nachziehen.
 - Alter Caddy-CT und `proxy-routes.json` aus ≤0.6.0 werden nicht mehr verwaltet (nicht gelöscht).
+
+**Offen aus 0.10.0 (Reverse-Proxy-Netzwerk, nur lokal/`perl -T` geprüft) – auf dem Testhost verifizieren**
+- `proxy-create-lxc` mit `network=private` (Installer läuft auf der NAT-Bridge mit statischer IP und Masquerade
+  durch), `both` (`pct set -net1` im Worker, Hotplug im laufenden CT), `lan` unverändert.
+- GUI-Dialog im Browser: Moduswechsel, Vorbelegung (Bridge/IP/Gateway), Warnung bei DHCP ohne Ports, Sperre ohne Masquerade.
+- `proxy-forward` über die HTTPS-API (Taint): Anlegen, Idempotenz (`active`), Konflikt + `replace=1`, Hairpin;
+  Zusammenspiel mit dem Sicherheitsnetz für Uplink-Forwards (anderer Agent) nach dem Merge.
+- Testhost-Stand: CT 101 hat `net1` auf vmbr1; Forwards 80/443 auf vmbr0 → 172.10.10.20 (Konflikt-Fall vorhanden).
 
 **Erledigt in 0.8.0:** Lockdown wirksam (Alias `local_network`), Presets für `host.fw`, Preset entfernen,
 Tabs nach Rechten, Reverse Proxy im Cluster (`proxyto_callback`), fehlendes `protected` bei proxy-GETs.

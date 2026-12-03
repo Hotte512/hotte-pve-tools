@@ -238,7 +238,10 @@ the NPMplus CT (or the CT given as `ctid`), so the tab works on every node where
 | `npmplus_running` | boolean | `GET /api` inside the CT answers |
 | `admin_setup` | boolean | NPMplus already has an admin account |
 | `credentials_set` | boolean | plugin login is stored |
-| `ip` | string | IPv4 of the CT (eth0, otherwise the first global address) |
+| `ip` | string | best address for port forwards: the IPv4 of the CT on a private bridge if it has a NIC there, otherwise `lan_ip` |
+| `lan_ip` | string | IPv4 on a non-private (LAN) bridge (eth0 preferred); empty for a private-only CT |
+| `private_ip`, `private_bridge` | string | IPv4 and bridge of the CT's NIC on a private bridge (no physical ports, or the bridge chosen at setup); empty if none |
+| `forward` | object | state of the tcp 80/443 forwards to `ip` on the default-route interface: `state` = `active` \| `missing` \| `conflict` \| `unavailable`, `iface`, `to_ip`, `conflicts[]` (`id`, `proto`, `dport`, `to_ip`, `to_port`), `reason` (unavailable) |
 | `installer_ref` | string | default git ref used by `proxy-create-lxc` |
 | `owner_node` | string | node the NPMplus CT runs on |
 | `error` | string | only if the state could not be determined (`pct status`, IP lookup, NPMplus health check); also logged to the journal |
@@ -303,13 +306,44 @@ NPMplus web UI (`https://<ct-ip>:81`), then the login is entered with `proxy-con
 | `vlan` | integer | no | – | |
 | `ip` | string | no | `dhcp` | IPv4/CIDR or `dhcp` |
 | `gateway` | string | static IP | – | |
+| `network` | `private` \| `lan` \| `both` | no | `lan` | `lan`: one NIC from `bridge`/`vlan`/`ip`/`gateway` (old behaviour). `private`: one NIC on `private_bridge` with static `private_ip`, gateway = bridge address; `bridge`/`vlan`/`ip`/`gateway` are ignored; needs a masquerade rule for the subnet (the installer needs internet). `both`: LAN NIC as `eth0` for the install, then `pct set -net1 name=eth1,bridge=<private_bridge>,ip=<private_ip>` after the installer |
+| `private_bridge` | string | `private`/`both` | – | bridge with an IPv4 address on the node (gateway of the private network) |
+| `private_ip` | string | `private`/`both` | – | static IPv4/CIDR inside the bridge subnet, not in use (host interfaces, static `ip=` of all guest configs) |
 | `acme-email` | string | no | – | Let's Encrypt e-mail |
 | `crowdsec`, `unifi-guard` | boolean | no | 0 | optional components of the installer |
 | `auto-update` | boolean | no | 1 | daily image updates in the CT |
 | `installer-ref` | string | no | pinned commit | git commit/branch of the installer |
 
 The container is unprivileged, starts on boot, and gets the installer's default size (cores/RAM/disk).
+The call runs on `{node}` (`proxyto => node`); the CT is created there. After a successful install `npmplus.json`
+additionally stores `network`, `private_bridge`, `private_ip`.
 Permissions: `Sys.Modify` on `/` and `VM.Allocate` on `/vms/{ctid}`.
+
+### `GET /nodes/{node}/homelab-tools/proxy-network`
+
+Bridges of the node as network choices for `proxy-create-lxc`. Needs `Sys.Audit` on `/nodes/{node}`.
+
+| Field | Description |
+|---|---|
+| `bridges[]` | `name`, `ips`, `address`, `cidr` (first IPv4 of the bridge), `ports` (number of non-guest ports), `private` (no ports), `default_route`, `masquerade[]` (rules covering the bridge subnet), `internet` (a masquerade rule exists), `gateway` (= `address`), `suggested_ip` (next free `a.b.c.d/len`, private bridges only) |
+| `default_bridge` | bridge with the default route (LAN choice) |
+| `private_bridge` | suggested private bridge: first private one with masquerade, else the first private one |
+
+### `POST /nodes/{node}/homelab-tools/proxy-forward`
+
+One click: forwards **tcp 80 and 443** of the default-route interface of the node to the NPMplus CT (`ip` of
+`proxy-status`, i.e. its private IP if it has one) and enables hairpin NAT. Uses the same internal NAT functions and
+lock as `nat-forward` (comment `NPMplus (CT <id>)`); port 81 (admin UI) is never forwarded. Forwarded to the node of
+the NPMplus CT. Needs `Sys.Modify` on `/`.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `replace` | boolean | no | 0 | remove existing 80/443 forwards of that interface that point elsewhere; without it they are an error listing them (`Port 80/443 on vmbr0 already forwards elsewhere: tcp/80 -> 10.0.0.5. Use replace to overwrite.`) |
+| `preview` | boolean | no | 0 | dry run: returns the nftables `rules` that would be added and the `replaced` forwards, changes nothing |
+| `rollback` | integer | no | 0 | revert automatically after 30-600 s unless confirmed with `safe-confirm` (same safety net as `nat-forward` on the uplink; the GUI uses 60) |
+
+Returns `{ success, message, iface, to_ip, added, replaced[] }`. Calling it again when everything is in place adds
+nothing (`added` = 0).
 
 ### `POST /nodes/{node}/homelab-tools/proxy-pve-route`
 

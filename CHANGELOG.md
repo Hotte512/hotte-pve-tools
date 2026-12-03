@@ -19,6 +19,26 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   architecture with `dpkg-deb -f` and installs it with `apt-get install -y` (non-interactive). Only works for the
   .deb installation (not `install.sh`); applies to the selected node only. New endpoints `GET/POST plugin-update`,
   task type `homelabupdate`. Honors the Datacenter `http_proxy` setting.
+- **Reverse Proxy: choose the network of the NPMplus LXC.** The *Create NPMplus LXC* dialog has a *Network* choice:
+  **private only** (default; static IP on a NAT bridge without physical ports, pre-selected and pre-filled with the
+  next free address, gateway = bridge address), **LAN only** (bridge with the default route, DHCP or static) or
+  **both** (LAN NIC `eth0` for the installer, then the private NIC `eth1` is added with `pct set -net1` after the
+  installer finished). Private-only needs a masquerade rule for the subnet (the installer downloads from the
+  internet), otherwise the dialog is blocked with a hint to create it in Port Forwarding / Network Wizard.
+  A warning appears for `dhcp` on a bridge without ports (the installer would wait 120 s and fail).
+  API: `proxy-create-lxc` got `network`, `private_bridge`, `private_ip` (old parameters unchanged, default
+  `network=lan`); new `GET proxy-network` (bridges, private/LAN role, masquerade state, free IP suggestion).
+- **Reverse Proxy: one-click "Port forward 80/443".** New endpoint `POST proxy-forward` (+ toolbar button with
+  confirmation) forwards tcp 80+443 of the default-route interface to the NPMplus CT (its private IP if it has one)
+  and enables hairpin NAT, in one NAT apply. Existing 80/443 forwards that point elsewhere are reported as a conflict
+  and only replaced with `replace=1` (the GUI lists them in the confirmation). Port 81 is never forwarded.
+- `proxy-status`: `ip` is the best address for forwarding (private IP if present), plus `lan_ip`, `private_ip`,
+  `private_bridge` and `forward` (`active` / `missing` / `conflict`); the status cards show the forward state.
+  *Open NPMplus* uses the LAN IP; for a private-only CT it explains the SSH tunnel to the admin UI.
+
+### Changed
+- `proxy-create-lxc` now runs on the node selected in the GUI (`proxyto => node`) instead of the node that happened
+  to answer the request.
 - **IP Overview:** shows the address that is actually in use. The *Configured* column reads `dhcp -> 10.0.0.42/24`
   when the config says dhcp/auto/empty; new fields `live_status` (`agent`, `agent-off`, `agent-error`, `lxc`,
   `stopped`), `live_error` and `effective_ip` per row. The *Live* column explains why nothing is shown (agent

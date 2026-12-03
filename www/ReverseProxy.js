@@ -18,6 +18,8 @@
  *   POST   /nodes/{node}/homelab-tools/proxy-route
  *   DELETE /nodes/{node}/homelab-tools/proxy-route
  *   POST   /nodes/{node}/homelab-tools/proxy-create-lxc
+ *   GET    /nodes/{node}/homelab-tools/proxy-network   (bridges for the network choice of the setup dialog)
+ *   POST   /nodes/{node}/homelab-tools/proxy-forward   (one-click forward of tcp 80/443 to the CT)
  */
 
 Ext.define('PVE.homelab.ReverseProxyPanel', {
@@ -135,6 +137,14 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
             handler: 'onPveRoute',
         },
         {
+            text: gettext('Port forward 80/443'),
+            iconCls: 'fa fa-random',
+            itemId: 'forwardBtn',
+            disabled: true,
+            tooltip: gettext('Forward tcp 80 and 443 of this node (default-route interface) to the NPMplus container'),
+            handler: 'onForward',
+        },
+        {
             text: gettext('Delete'),
             iconCls: 'fa fa-trash-o',
             itemId: 'deleteBtn',
@@ -238,6 +248,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
             view.down('#pveRouteBtn').setDisabled(!ready);
             view.down('#deleteBtn').setDisabled(!ready || !view.getSelection().length);
             view.down('#openBtn').setDisabled(!(s.running && s.ip));
+            view.down('#forwardBtn').setDisabled(!(s.running && s.ip));
 
             if (!s.configured) {
                 html.push(
@@ -248,8 +259,11 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                 );
             } else {
                 html.push('<div style="display: flex; gap: 12px; flex-wrap: wrap;">');
+                var addrs = [];
+                if (s.private_ip) addrs.push(gettext('private') + ' ' + s.private_ip);
+                if (s.lan_ip) addrs.push('LAN ' + s.lan_ip);
                 html.push(me.card('LXC', 'CT ' + s.ctid + ' — ' +
-                    (s.running ? gettext('Running') : gettext('Stopped')) + (s.ip ? ' (' + s.ip + ')' : ''),
+                    (s.running ? gettext('Running') : gettext('Stopped')) + (addrs.length ? ' (' + addrs.join(', ') + ')' : ''),
                     'fa-cube', s.running ? '#27ae60' : '#e74c3c'));
                 html.push(me.card('NPMplus', s.npmplus_running
                     ? (s.admin_setup ? gettext('Running') : gettext('Running, admin not set up'))
@@ -257,6 +271,22 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                     'fa-exchange', s.npmplus_running ? (s.admin_setup ? '#27ae60' : '#e67e22') : '#e74c3c'));
                 html.push(me.card(gettext('Plugin login'), s.credentials_set ? gettext('Stored') : gettext('Missing'),
                     'fa-key', s.credentials_set ? '#27ae60' : '#e67e22'));
+                if (s.running && s.forward) {
+                    var fw = s.forward;
+                    if (fw.state === 'active') {
+                        html.push(me.card(gettext('Port forward 80/443'),
+                            gettext('active') + ' → ' + fw.to_ip, 'fa-random', '#27ae60'));
+                    } else if (fw.state === 'conflict') {
+                        html.push(me.card(gettext('Port forward 80/443'),
+                            gettext('points elsewhere') + ' (' + fw.conflicts.map(function(c) {
+                                return c.dport + ' → ' + c.to_ip;
+                            }).join(', ') + ')', 'fa-random', '#e67e22'));
+                    } else if (fw.state === 'missing') {
+                        html.push(me.card(gettext('Port forward 80/443'), gettext('missing'), 'fa-random', '#e67e22'));
+                    } else {
+                        html.push(me.card(gettext('Port forward 80/443'), gettext('unavailable'), 'fa-random', '#999'));
+                    }
+                }
                 if (s.owner_node) {
                     html.push(me.card(gettext('Node'), s.owner_node, 'fa-server', '#3498db'));
                 }
@@ -314,9 +344,90 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
 
         onOpenUI: function() {
             var s = this.status || {};
-            if (s.ip) {
-                window.open('https://' + s.ip + ':' + (s.port || 81) + '/', '_blank', 'noopener');
+            var port = s.port || 81;
+            if (s.lan_ip) {
+                window.open('https://' + s.lan_ip + ':' + port + '/', '_blank', 'noopener');
+            } else if (s.private_ip) {
+                // private-only container: not reachable from the browser directly (port 81 is never forwarded)
+                Ext.Msg.show({
+                    title: gettext('NPMplus admin UI'),
+                    icon: Ext.Msg.INFO,
+                    buttons: Ext.Msg.OK,
+                    msg: Ext.htmlEncode(Ext.String.format(
+                        gettext('The container is only reachable on the private network ({0}). The admin UI (port {1}) is intentionally not forwarded. Open an SSH tunnel and browse to https://localhost:8081/ :'),
+                        s.private_ip, port)) +
+                        '<pre style="margin-top: 8px;">ssh -L 8081:' + Ext.htmlEncode(s.private_ip) + ':' + Ext.htmlEncode(String(port)) +
+                        ' root@&lt;' + Ext.htmlEncode(gettext('host')) + '&gt;</pre>',
+                });
+            } else if (s.ip) {
+                window.open('https://' + s.ip + ':' + port + '/', '_blank', 'noopener');
             }
+        },
+
+        // ---- One-click forward of 80/443 to NPMplus ----
+
+        onForward: function() {
+            var me = this;
+            var s = me.status || {};
+            var fw = s.forward || {};
+            if (fw.state === 'unavailable' || !fw.iface || !fw.to_ip) {
+                Ext.Msg.alert(gettext('Error'), Ext.htmlEncode(fw.reason || gettext('Forward target unknown.')));
+                return;
+            }
+            if (fw.state === 'active') {
+                Ext.Msg.alert(gettext('Info'), Ext.htmlEncode(Ext.String.format(
+                    gettext('tcp 80/443 on {0} already forward to {1}.'), fw.iface, fw.to_ip)));
+                return;
+            }
+            var conflict = fw.state === 'conflict';
+            var replaced = (fw.conflicts || []).map(function(c) {
+                return c.proto + '/' + c.dport + ' → ' + c.to_ip + (c.to_port ? ':' + c.to_port : '');
+            });
+
+            // dry run: same preview + automatic rollback as for any forward on the uplink
+            Proxmox.Utils.API2Request({
+                url: me.api('proxy-forward'),
+                method: 'POST',
+                params: { preview: 1, replace: conflict ? 1 : 0 },
+                failure: function(r) { Ext.Msg.alert(gettext('Error'), r.htmlStatus); },
+                success: function(r) {
+                    var d = r.result.data || {};
+                    var warning = gettext('Ports 80/443 become reachable from every network this interface is reachable from. The admin UI (port 81) is not forwarded. After applying you have 60 seconds to confirm; otherwise the change is reverted automatically.');
+                    if (replaced.length) {
+                        warning = Ext.String.format(gettext('These existing forwards will be REPLACED: {0}.'), replaced.join(', ')) + ' ' + warning;
+                    }
+                    PVE.homelab.previewWindow({
+                        title: gettext('Port forward 80/443'),
+                        intro: Ext.String.format(
+                            gettext('Forward tcp 80 and 443 on {0} (default route of this node) to {1} (NPMplus, CT {2}) and enable hairpin NAT. These nftables rules will be added:'),
+                            fw.iface, fw.to_ip, s.ctid),
+                        lines: d.rules || [],
+                        warning: warning,
+                        warnLevel: replaced.length ? 'warn' : 'info',
+                        onApply: function(pwin) {
+                            PVE.homelab.request({
+                                url: me.api('proxy-forward'),
+                                params: { rollback: 60, replace: conflict ? 1 : 0 },
+                                win: pwin,
+                                success: function(data) {
+                                    me.showResult(true, data.message);
+                                    me.loadStatus();
+                                    PVE.homelab.safeConfirm(data.rollback, {
+                                        title: gettext('Keep the port forward?'),
+                                        text: data.message,
+                                        onDone: function(result) {
+                                            if (result !== 'kept') {
+                                                me.showResult(false, gettext('Port forward reverted.'));
+                                            }
+                                            me.loadStatus();
+                                        },
+                                    });
+                                },
+                            });
+                        },
+                    });
+                },
+            });
         },
 
         // ---- Generic dialog helper ----
@@ -359,17 +470,95 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
         onCreateLXC: function() {
             var me = this;
             var node = me.getNode();
+            // next free CT ID and the bridges of the node (private/LAN role, masquerade, free IP)
+            var nextid = '';
+            var netinfo = { bridges: [] };
+            var pending = 2;
+            var done = function() {
+                if (--pending === 0) me.showCreateDialog(node, nextid, netinfo);
+            };
             Proxmox.Utils.API2Request({
                 url: '/cluster/nextid',
                 method: 'GET',
-                success: function(r) { me.showCreateDialog(node, r.result.data); },
-                failure: function() { me.showCreateDialog(node, ''); },
+                success: function(r) { nextid = r.result.data; done(); },
+                failure: done,
+            });
+            Proxmox.Utils.API2Request({
+                url: me.api('proxy-network'),
+                method: 'GET',
+                success: function(r) { netinfo = r.result.data || netinfo; done(); },
+                failure: done,
             });
         },
 
-        showCreateDialog: function(node, nextid) {
+        showCreateDialog: function(node, nextid, netinfo) {
             var me = this;
-            me.formWindow(gettext('Create NPMplus LXC'), 560, [
+            var bridges = netinfo.bridges || [];
+            var byName = {};
+            bridges.forEach(function(b) { byName[b.name] = b; });
+            var privBridges = bridges.filter(function(b) { return b.private; });
+
+            var privStore = Ext.create('Ext.data.Store', {
+                fields: ['name', 'label'],
+                data: privBridges.map(function(b) { return { name: b.name, label: b.name + ' (' + b.cidr + ')' }; }),
+            });
+
+            var win; // set below, used by the handlers
+            var mode = function() {
+                var f = win && win.down('[name=network]');
+                return f ? f.getValue() : 'private';
+            };
+
+            var updateWarn = function() {
+                if (!win) return; // fired while the window is still being built
+                var warn = [];
+                var m = mode();
+                if (m !== 'private') {
+                    var lb = win.down('[name=bridge]').getValue();
+                    var ip = win.down('[name=ip]').getValue();
+                    if (byName[lb] && !byName[lb].ports && String(ip).toLowerCase() === 'dhcp') {
+                        warn.push(Ext.String.format(
+                            gettext('Bridge {0} has no physical port and no DHCP server: "dhcp" makes the installer wait 120 s and fail. Use a static IP.'), lb));
+                    }
+                }
+                if (m !== 'lan' && !privBridges.length) {
+                    warn.push(gettext('No private bridge found on this node (a bridge with an IP and without physical ports). Create one with the Network Wizard first.'));
+                }
+                if (m === 'private') {
+                    var b = byName[win.down('[name=private_bridge]').getValue()];
+                    if (b && !b.internet) {
+                        warn.push(Ext.String.format(
+                            gettext('No masquerade rule covers {0}: the installer needs internet access. Create internet access first in "Port Forwarding" (masquerade) or the "Network Wizard".'), b.cidr));
+                    }
+                }
+                var c = win.down('#netWarn');
+                c.setHidden(!warn.length);
+                c.setHtml('<i class="fa fa-exclamation-triangle"></i> ' +
+                    warn.map(function(w) { return Ext.htmlEncode(w); }).join('<br>'));
+            };
+
+            var onModeChange = function(m) {
+                if (!win) return;
+                var lan = m !== 'private', priv = m !== 'lan';
+                // disabled fields are neither validated nor submitted
+                win.down('#lanSet').setHidden(!lan);
+                win.down('#lanSet').query('field').forEach(function(f) { f.setDisabled(!lan); });
+                win.down('#privSet').setHidden(!priv);
+                win.down('#privSet').query('field').forEach(function(f) { f.setDisabled(!priv); });
+                win.down('[name=private_bridge]').validate();
+                updateWarn();
+            };
+
+            var onPrivBridgeChange = function(field, value) {
+                if (!win) return;
+                var b = byName[value];
+                win.down('[name=private_gateway]').setValue(b ? b.gateway : '');
+                win.down('[name=private_ip]').setValue(b && b.suggested_ip ? b.suggested_ip : '');
+                field.validate();
+                updateWarn();
+            };
+
+            win = me.formWindow(gettext('Create NPMplus LXC'), 600, [
                 {
                     xtype: 'component',
                     html: '<div style="color: #666; margin-bottom: 10px;">' +
@@ -384,21 +573,81 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                 },
                 { xtype: 'pveStorageSelector', fieldLabel: gettext('Storage'), name: 'storage', nodename: node, storageContent: 'rootdir', autoSelect: true },
                 { xtype: 'pveStorageSelector', fieldLabel: gettext('Template Storage'), name: 'template-storage', nodename: node, storageContent: 'vztmpl', autoSelect: true },
-                { xtype: 'PVE.form.BridgeSelector', fieldLabel: gettext('Bridge'), name: 'bridge', nodename: node, value: 'vmbr0', autoSelect: false },
-                { xtype: 'proxmoxintegerfield', fieldLabel: 'VLAN Tag', name: 'vlan', minValue: 1, maxValue: 4094, emptyText: gettext('none') },
-                { xtype: 'textfield', fieldLabel: 'IPv4/CIDR', name: 'ip', value: 'dhcp', emptyText: 'dhcp or 192.168.1.20/24', allowBlank: false },
-                { xtype: 'textfield', fieldLabel: gettext('Gateway'), name: 'gateway', emptyText: gettext('only for static IP') },
+                {
+                    xtype: 'proxmoxKVComboBox', fieldLabel: gettext('Network'), name: 'network', value: 'private',
+                    editable: false, allowBlank: false,
+                    comboItems: [
+                        ['private', gettext('Private only (NAT bridge, reached via port forward)')],
+                        ['lan', gettext('LAN only')],
+                        ['both', gettext('Both (LAN for install + private NIC)')],
+                    ],
+                    listeners: { change: function(f, v) { onModeChange(v); } },
+                },
+                {
+                    xtype: 'container', itemId: 'privSet', layout: 'anchor',
+                    defaults: { anchor: '100%', labelWidth: 150 },
+                    items: [
+                        {
+                            xtype: 'combobox', fieldLabel: gettext('Private bridge'), name: 'private_bridge',
+                            store: privStore, valueField: 'name', displayField: 'label', queryMode: 'local',
+                            editable: false, allowBlank: false, forceSelection: true,
+                            value: netinfo.private_bridge || '',
+                            validator: function(v) {
+                                var b = byName[v];
+                                if (mode() === 'private' && b && !b.internet) {
+                                    return gettext('No masquerade rule for this network (installer needs internet).');
+                                }
+                                return true;
+                            },
+                            listeners: { change: onPrivBridgeChange },
+                        },
+                        {
+                            xtype: 'textfield', fieldLabel: gettext('Private IPv4/CIDR'), name: 'private_ip', allowBlank: false,
+                            regex: /^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/, regexText: gettext('e.g. 172.10.10.2/24'),
+                            emptyText: '172.10.10.2/24',
+                        },
+                        { xtype: 'displayfield', fieldLabel: gettext('Gateway'), name: 'private_gateway', submitValue: false },
+                    ],
+                },
+                {
+                    xtype: 'container', itemId: 'lanSet', layout: 'anchor', hidden: true, disabled: true,
+                    defaults: { anchor: '100%', labelWidth: 150 },
+                    items: [
+                        {
+                            xtype: 'PVE.form.BridgeSelector', fieldLabel: gettext('LAN bridge'), name: 'bridge', nodename: node,
+                            value: netinfo.default_bridge || 'vmbr0', autoSelect: false,
+                            listeners: { change: function() { updateWarn(); } },
+                        },
+                        { xtype: 'proxmoxintegerfield', fieldLabel: 'VLAN Tag', name: 'vlan', minValue: 1, maxValue: 4094, emptyText: gettext('none') },
+                        {
+                            xtype: 'textfield', fieldLabel: 'IPv4/CIDR', name: 'ip', value: 'dhcp', emptyText: 'dhcp or 192.168.1.20/24', allowBlank: false,
+                            listeners: { change: function() { updateWarn(); } },
+                        },
+                        { xtype: 'textfield', fieldLabel: gettext('Gateway'), name: 'gateway', emptyText: gettext('only for static IP') },
+                    ],
+                },
+                {
+                    xtype: 'component', itemId: 'netWarn', hidden: true, margin: '0 0 10 0',
+                    style: 'background: #fff8e6; border-left: 4px solid #e67e22; padding: 8px 12px;',
+                    html: '',
+                },
                 { xtype: 'textfield', fieldLabel: "Let's Encrypt E-Mail", name: 'acme-email', vtype: 'email' },
                 { xtype: 'proxmoxcheckbox', fieldLabel: 'CrowdSec', name: 'crowdsec', uncheckedValue: 0, inputValue: 1 },
                 { xtype: 'proxmoxcheckbox', fieldLabel: 'UniFi API Guard', name: 'unifi-guard', uncheckedValue: 0, inputValue: 1 },
                 { xtype: 'proxmoxcheckbox', fieldLabel: gettext('Auto update'), name: 'auto-update', checked: true, uncheckedValue: 0, inputValue: 1 },
-            ], gettext('Create'), function(values, win) {
+            ], gettext('Create'), function(values, w) {
+                delete values.private_gateway; // display only (the backend uses the bridge address)
+                if (values.network === 'private') {
+                    ['bridge', 'vlan', 'ip', 'gateway'].forEach(function(k) { delete values[k]; });
+                } else if (values.network === 'lan') {
+                    ['private_bridge', 'private_ip'].forEach(function(k) { delete values[k]; });
+                }
                 Proxmox.Utils.API2Request({
                     url: me.api('proxy-create-lxc'),
                     method: 'POST',
                     params: values,
                     success: function(response) {
-                        win.close();
+                        w.close();
                         Ext.create('Proxmox.window.TaskViewer', {
                             autoShow: true,
                             upid: response.result.data,
@@ -410,6 +659,9 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                     },
                 });
             });
+            // initial state (default: private only)
+            onModeChange('private');
+            onPrivBridgeChange(win.down('[name=private_bridge]'), netinfo.private_bridge || '');
         },
 
         // ---- Setup: existing LXC / login ----

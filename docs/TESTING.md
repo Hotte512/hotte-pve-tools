@@ -101,6 +101,12 @@ console (F12) and select the node.
 | 43 | *Update* as root@pam, confirm | Task "Update Hotte Lab Tools" runs through (download, "verified: hotte-pve-tools 0.10.0 (all)", apt output) - **check that the task survives the `pvedaemon` restart done by `postinst`** and ends OK; after Ctrl+Shift+R the Overview shows 0.10.0 / "Up to date" |
 | 44 | Update on a plugin installed with `install.sh` (no dpkg package) | Button disabled / API error with the manual-install hint |
 | 45 | `POST plugin-update` as a non-root user with `Sys.Modify` | Permission error |
+| 39 | *Reverse Proxy → Create NPMplus LXC*: *Network* = Private only (default) | Private bridge (vmbr1) pre-selected, IP = next free address (e.g. 172.10.10.3/24), gateway = bridge IP; without a masquerade rule the *Create* button is blocked with the hint; with it the task ends `TASK OK`; `pct config <id>` shows one NIC on vmbr1 with static IP and gw; status: `private_ip` set, `lan_ip` empty |
+| 40 | Same with *LAN only* + `dhcp` on a bridge without ports (vmbr1) | Warning "no DHCP server ... use a static IP" shown; LAN bridge defaults to the default-route bridge |
+| 41 | Same with *Both* (LAN dhcp on vmbr0) | After the installer: `pct config <id>` has `net0` (vmbr0) and `net1` name=eth1 on vmbr1 with the private IP; status shows both IPs, `ip` = private |
+| 42 | *Port forward 80/443* on an NPMplus CT without 80/443 forwards | Confirmation, then tcp 80+443 on vmbr0 → CT private IP in *Port Forwarding* (comment `NPMplus (CT <id>)`), hairpin on; card shows "active → <ip>"; clicking again says "already forward" |
+| 43 | *Port forward 80/443* while 80/443 forward to another IP | Confirmation lists the forwards to be REPLACED; after *Yes* only the NPMplus forwards remain; port 81 is not forwarded (`nft list table ip pve_homelab_nat`) |
+| 44 | *Open NPMplus* with a private-only CT / with a LAN IP | Private only: message with the SSH tunnel command; LAN IP: opens `https://<lan_ip>:81/` |
 
 **0.10.0 – safety net / automatic rollback** (only harmless changes on the test host, never a real lockout):
 
