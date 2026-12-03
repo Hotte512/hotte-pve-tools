@@ -4,6 +4,9 @@
  * Port forwards (DNAT) from a public interface to guests on a private bridge,
  * and masquerading (outgoing NAT) of private networks. Typical for a root
  * server with one public IP. Presets: Web, SSH 2222, WireGuard, Plex, Minecraft.
+ * Forwards on the uplink (interface with the default route) are shown as a
+ * preview first and applied with automatic rollback (60 s countdown); management
+ * ports of the host (22, 8006, 3128, 5900-5999, 60000-60050) need an explicit "force".
  *
  * Integrates into: Node -> "Port Forwarding" tab
  * API endpoints:
@@ -23,7 +26,9 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
         xclass: 'Ext.app.ViewController',
 
         init: function(view) {
-            this.load();
+            var me = this;
+            me.load();
+            PVE.homelab.safeCheckPending(PVE.homelab.getNode(view), function() { me.load(); });
         },
 
         api: function(path) {
@@ -193,15 +198,82 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                     delete values.dport;
                     delete values.to_port;
                 }
-                PVE.homelab.request({
-                    url: me.api('nat-forward'),
-                    params: values,
-                    win: win,
-                    success: function(data) {
-                        me.setStatus(PVE.homelab.resultHtml(true, data.message));
-                        me.load();
-                    },
-                });
+                me.previewForward(values, win);
+            });
+        },
+
+        // dry run first; forwards on the uplink get a preview and an automatic rollback
+        previewForward: function(values, win) {
+            var me = this;
+            win.mask(gettext('Please wait...'));
+            Proxmox.Utils.API2Request({
+                url: me.api('nat-forward'),
+                method: 'POST',
+                params: Ext.apply({ preview: 1 }, values),
+                failure: function(r) {
+                    win.unmask();
+                    Ext.Msg.alert(gettext('Error'), r.htmlStatus);
+                },
+                success: function(r) {
+                    var d = r.result.data || {};
+                    var critical = d.critical || [];
+                    if (!d.uplink && !critical.length) {
+                        win.unmask();
+                        PVE.homelab.request({
+                            url: me.api('nat-forward'),
+                            params: values,
+                            win: win,
+                            success: function(data) {
+                                me.setStatus(PVE.homelab.resultHtml(true, data.message));
+                                me.load();
+                            },
+                        });
+                        return;
+                    }
+                    win.close();
+                    PVE.homelab.previewWindow({
+                        title: gettext('Port forward on the uplink: preview'),
+                        intro: Ext.String.format(gettext('{0} carries the default route (and usually the access to this host). These nftables rules will be added:'), values.iface),
+                        lines: d.rules || [],
+                        warning: critical.length
+                            ? Ext.String.format(gettext('This forwards management ports of the host to a guest: {0}. You would lose this access via {1}.'), critical.join(', '), values.iface)
+                            : gettext('After applying you have 60 seconds to confirm that the host is still reachable; otherwise the rule is removed automatically.'),
+                        warnLevel: critical.length ? 'error' : 'info',
+                        forceLabel: critical.length ? gettext('I know what I am doing: forward these ports anyway') : undefined,
+                        onApply: function(pwin, force) {
+                            Ext.Msg.confirm(gettext('Add port forward'),
+                                gettext('Apply the port forward now? It is removed automatically unless you confirm within 60 seconds.'),
+                                function(btn) {
+                                    if (btn !== 'yes') {
+                                        return;
+                                    }
+                                    var params = Ext.apply({ rollback: 60 }, values);
+                                    if (force) {
+                                        params.force = 1;
+                                    }
+                                    PVE.homelab.request({
+                                        url: me.api('nat-forward'),
+                                        params: params,
+                                        win: pwin,
+                                        success: function(data) {
+                                            me.setStatus(PVE.homelab.resultHtml(true, data.message));
+                                            me.load();
+                                            PVE.homelab.safeConfirm(data.rollback, {
+                                                title: gettext('Keep the port forward?'),
+                                                text: data.message,
+                                                onDone: function(result) {
+                                                    if (result !== 'kept') {
+                                                        me.setStatus(PVE.homelab.resultHtml(false, gettext('Port forward reverted.')));
+                                                    }
+                                                    me.load();
+                                                },
+                                            });
+                                        },
+                                    });
+                                });
+                        },
+                    });
+                },
             });
         },
 

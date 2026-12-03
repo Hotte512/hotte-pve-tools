@@ -250,6 +250,10 @@ comment) and sets `policy_in: DROP` if it was `ACCEPT` (the previous value is re
 `local_network` alias that was not created by the plugin is never overwritten. Presets that open 22/8006 to everyone
 (*SSH*, *PVE Access* without source) undo the effect — remove them or give them a source.
 
+**Safety net (0.10.0):** the GUI shows the resulting `cluster.fw` lines and your IP address as seen by the host,
+refuses a network that does not contain it (unless forced), requires typing `LOCKDOWN` and applies it with a
+60-second automatic rollback (see *Port Forwarding / NAT → Safety net*).
+
 ### API Endpoints
 
 | Method | Path | Description |
@@ -309,6 +313,12 @@ For guests on a private bridge (e.g. `vmbr1` with `10.10.10.1/24`) behind one pu
   `/etc/pve-homelab-tools/nat.nft`, checked with `nft -c` before they are loaded, and loaded at boot by
   `pve-homelab-nat.service`. `net.ipv4.ip_forward=1` is set via `/etc/sysctl.d/99-pve-homelab-nat.conf`.
 - Config per node: `/etc/pve/homelab-tools/nat/<node>.json`.
+- **Safety net (0.10.0)** for the Network Wizard, firewall Lockdown and port forwards on the uplink (default route):
+  preview of the changes, second confirmation, then a 60-second countdown "Keep these changes?". Without *Keep* the
+  host restores the snapshot itself (`/var/lib/pve-homelab-tools/rollback/<id>/`, transient systemd timer outside
+  pvedaemon/pveproxy) – also when the browser lost the connection. Management ports of the host (TCP 22, 8006, 3128,
+  5900-5999, 60000-60050) are not forwarded on the uplink without `force`. The wizard rejects networks overlapping an
+  existing interface and warns about non-private (non-RFC-1918) networks.
 
 | Method | Path | Description |
 |--------|------|-------------|

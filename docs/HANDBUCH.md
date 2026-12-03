@@ -97,6 +97,8 @@ ebenso ein angelegter NPMplus-Container.
   eingeschaltet.
 - **Port-Weiterleitungen** bleiben aktiv, sie brauchen das Plugin nicht. Abschalten:
   `systemctl disable --now pve-homelab-nat.service`.
+- Wartet gerade eine Änderung auf *Keep changes* (automatisches Zurücksetzen, siehe 2.0), wird der Countdown
+  abgebrochen – die Änderung bleibt dann bestehen.
 
 ---
 
@@ -106,6 +108,26 @@ Alle Funktionen stehen im Menü eines Knotens (*Datacenter → Knoten*) unter de
 der Liste. Der Eintrag selbst zeigt eine Übersicht mit Version, die einzelnen Werkzeuge stehen darunter.
 Einträge erscheinen nur für Benutzer mit passenden Rechten (*Sys.Audit* auf dem Knoten, für *Network Storage*
 *Datastore.Audit*). Ändern braucht *Sys.Modify*. `root@pam` sieht alles.
+
+### 2.0 Schutz vor dem Aussperren (automatisches Zurücksetzen)
+
+Drei Aktionen können die Verbindung zum Host kappen: der **Network Wizard**, **Lockdown** in *Simple Firewall* und
+**Port-Weiterleitungen auf dem Uplink** (die Schnittstelle mit der Standardroute, meist `vmbr0`). Für sie gilt:
+
+1. **Vorschau:** Vor dem Anwenden zeigt ein Fenster genau, was sich ändert (Netzwerk-Diff, nftables-Regeln,
+   Firewall-Zeilen). *Cancel* verwirft alles.
+2. **Zweite Bestätigung:** Rückfrage bzw. bei Lockdown das Wort `LOCKDOWN` eintippen.
+3. **60-Sekunden-Countdown „Keep these changes?“:** Nach dem Anwenden läuft ein Countdown. Funktioniert die
+   Seite noch, auf **Keep changes** klicken. Ohne Klick stellt der Host die vorherige Konfiguration nach
+   60 Sekunden **selbst** wieder her – auch wenn der Browser die Verbindung verloren hat. **Revert now** setzt
+   sofort zurück.
+
+Lädt man die Seite während des Countdowns neu, erscheint das Fenster beim Öffnen des Tabs wieder. Es kann immer nur
+eine Änderung pro Knoten auf Bestätigung warten. Startet der Host während des Countdowns neu, wird nicht
+zurückgesetzt; der Tab zeigt die Änderung dann ohne Countdown an (*Keep* oder *Revert now* wählen).
+
+Notfall ohne GUI (an der Konsole): `ls /var/lib/pve-homelab-tools/rollback/` und
+`sh /var/lib/pve-homelab-tools/rollback/<id>/revert.sh` setzt die wartende Änderung sofort zurück.
 
 ### 2.1 Network Storage
 
@@ -156,8 +178,13 @@ Migration automatisch aus dem „lokalen Netz“. Lockdown legt dieses Netz fest
 z. B. auf `192.168.1.0/24` oder nur auf die IP deines Admin-PCs (`192.168.1.20/32`), und stellt die Eingangs-Policy
 auf `DROP`. Danach kommt man nur noch aus diesem Netz an die Verwaltung.
 
+Sicherungen (siehe 2.0): Die Vorschau zeigt die Zeilen für `cluster.fw` und deine IP-Adresse, wie der Host sie
+sieht. Liegt sie **nicht** im angegebenen Netz, lehnt das Plugin Lockdown ab – außer du setzt ausdrücklich den Haken
+*Apply anyway*. Zum Anwenden `LOCKDOWN` eintippen, danach 60 Sekunden Zeit für *Keep changes*, sonst wird die
+vorherige Firewall-Konfiguration wiederhergestellt.
+
 > **Achtung, Aussperr-Gefahr:** Der Rechner, an dem du sitzt, muss in diesem Netz liegen. Wirksam wird Lockdown
-> erst, wenn die Datacenter-Firewall eingeschaltet ist. Vorher testen: Lockdown anwenden, Firewall einschalten,
+> erst, wenn die Datacenter-Firewall eingeschaltet ist (der Countdown schützt also nur, wenn sie schon an ist). Vorher testen: Lockdown anwenden, Firewall einschalten,
 > in einem **zweiten** Browserfenster neu anmelden. Notfalls an der Konsole des Hosts: `pve-firewall stop`.
 > Presets wie *SSH* oder *PVE Access* ohne Quelle öffnen 22/8006 wieder für alle und heben Lockdown damit auf.
 
@@ -292,6 +319,10 @@ Für Gäste in einem privaten Netz hinter einer öffentlichen IP, z. B. ein Root
 - **Masquerading → Add**: privates Netz (`10.10.10.0/24`) und ausgehende Schnittstelle (`vmbr0`). Damit kommen die
   Gäste ins Internet.
 - **Delete** entfernt die gewählte Regel sofort.
+- **Weiterleitung auf dem Uplink** (Schnittstelle mit der Standardroute): Vorschau der nftables-Regeln, Rückfrage,
+  danach 60 Sekunden Countdown *Keep changes* (siehe 2.0). Ports, über die du den Host selbst verwaltest
+  (TCP 22, 8006, 3128, 5900-5999, 60000-60050 – auch als Teil eines Bereichs), werden dort abgelehnt; nur mit dem
+  Haken *I know what I am doing* möglich. Tipp: SSH eines Gastes z. B. über das Preset *SSH on 2222 → 22*.
 
 Die Regeln liegen in einer eigenen nftables-Tabelle und gelten sofort und nach jedem Neustart. Weitergeleitete Ports
 gehen am Host vorbei direkt zum Gast – den Gast selbst schützen (Firewall im Gast oder Gast-Firewall in PVE).
@@ -309,9 +340,18 @@ Gäste im privaten Netz brauchen als Gateway die IP des Hosts auf `vmbr1` (z. B.
 Für gemietete Server mit einer öffentlichen IP. *Create private NAT network* richtet in einem Schritt ein:
 
 1. eine neue Bridge ohne Netzwerkkarte (Vorschlag: nächste freie `vmbrN`, `10.10.10.1/24`, optional IPv6),
-2. lädt die Netzwerkkonfiguration neu (Task-Fenster),
+2. lädt die Netzwerkkonfiguration neu,
 3. Masquerading des Netzes über die Uplink-Schnittstelle und auf Wunsch Hairpin NAT,
 4. bei einer IPv6-Adresse auch IPv6-Forwarding.
+
+Ablauf: Formular ausfüllen → *Next* → **Vorschau** (Änderung an `/etc/network/interfaces` und die NAT-Regeln) →
+*Apply* und Rückfrage bestätigen → 60 Sekunden Countdown *Keep changes* (siehe 2.0). *Cancel* in der Vorschau
+verwirft die vorbereitete Änderung. Ohne *Keep* werden Netzwerk und NAT automatisch auf den vorherigen Stand
+zurückgesetzt.
+
+Prüfungen: Ein Netz, das sich mit einer vorhandenen Schnittstelle überschneidet, wird abgelehnt. Liegt es nicht in
+einem privaten Bereich (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), fragt der Assistent nach – z. B. ist
+`172.10.10.0/24` **kein** privates Netz, sondern gehört jemandem im Internet.
 
 Bestehende Schnittstellen werden nicht verändert. Gibt es unter *System → Network* noch nicht angewendete
 Änderungen, bricht der Assistent ab, weil er sonst auch diese anwenden würde.
@@ -384,6 +424,7 @@ und alle Zertifikate in NPMplus. Weniger als 30 Tage Restlaufzeit werden orange,
 | `/etc/systemd/system/pve-homelab-host-backup.timer` | Zeitplan der Host-Backups (pro Knoten) |
 | `/etc/pve/homelab-tools/nat/<knoten>.json` | Port-Weiterleitungen und Masquerading |
 | `/etc/pve-homelab-tools/nat.nft`, `pve-homelab-nat.service` | erzeugte nftables-Regeln, Laden beim Start (pro Knoten) |
+| `/var/lib/pve-homelab-tools/rollback/<id>/` | Sicherung einer Änderung, die auf *Keep changes* wartet, mit `revert.sh` (pro Knoten, wird nach Bestätigung gelöscht) |
 
 `/etc/pve` wird im Cluster automatisch auf alle Knoten verteilt.
 
@@ -403,4 +444,6 @@ und alle Zertifikate in NPMplus. Weniger als 30 Tage Restlaufzeit werden orange,
 | Host-Backup: Prune schlägt fehl | Token braucht *Datastore.Prune* oder Aufbewahrung leer lassen |
 | Zeitplan läuft nicht | `systemctl status pve-homelab-host-backup.timer`, `systemctl list-timers` |
 | Port-Weiterleitung geht nicht | Gateway des Gastes = Host-IP auf der privaten Bridge? Firewall im Gast? `nft list table ip pve_homelab_nat` |
-| Lockdown hat ausgesperrt | An der Host-Konsole: `pve-firewall stop`, dann Lockdown im Tab entfernen |
+| Lockdown hat ausgesperrt | 60 Sekunden warten (automatisches Zurücksetzen); sonst an der Host-Konsole: `pve-firewall stop`, dann Lockdown im Tab entfernen |
+| „Another change … is still waiting for confirmation“ | Erst die wartende Änderung bestätigen oder zurücksetzen (Tab neu öffnen zeigt das Fenster) |
+| Countdown abgelaufen, Seite reagiert nicht | 1 Minute warten, Seite neu laden – der Host hat zurückgesetzt; Protokoll: `journalctl -t pve-homelab-tools` |

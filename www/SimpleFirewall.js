@@ -4,7 +4,8 @@
  * Simplified firewall management for HomeLab users:
  * - One-click presets, for all nodes (cluster.fw) or only this node (host.fw)
  * - Optional source restriction (IP, CIDR or +ipset)
- * - Lockdown: management access only from one network
+ * - Lockdown: management access only from one network (preview, client IP check,
+ *   typed confirmation and automatic rollback after 60 s without "Keep")
  * - Applied presets can be removed again
  * - Visual overview of the firewall state per VM/CT
  *
@@ -46,7 +47,10 @@ Ext.define('PVE.homelab.SimpleFirewallPanel', {
         xclass: 'Ext.app.ViewController',
 
         init: function(view) {
-            this.loadOverview();
+            var me = this;
+            me.loadOverview();
+            // a lockdown rollback lives on the node that served the request (the one this GUI talks to)
+            PVE.homelab.safeCheckPending(Proxmox.NodeName || PVE.homelab.getNode(view), function() { me.loadOverview(); });
         },
 
         api: function(path) {
@@ -257,12 +261,72 @@ Ext.define('PVE.homelab.SimpleFirewallPanel', {
                     });
                 };
                 if (isLockdown) {
-                    Ext.Msg.confirm(gettext('Lockdown'),
-                        Ext.String.format(gettext('Allow management access only from {0}?'), Ext.htmlEncode(values.source)),
-                        function(btn) { if (btn === 'yes') { doApply(); } });
+                    me.previewLockdown(values, win);
                 } else {
                     doApply();
                 }
+            });
+        },
+
+        // Lockdown: preview of the cluster.fw lines + client IP check, then typed confirmation,
+        // apply with automatic rollback and the "Keep these changes?" countdown
+        previewLockdown: function(values, win) {
+            var me = this;
+            win.mask(gettext('Please wait...'));
+            Proxmox.Utils.API2Request({
+                url: me.api('firewall-preset'),
+                method: 'POST',
+                params: { preset: 'lockdown', source: values.source, preview: 1 },
+                failure: function(r) {
+                    win.unmask();
+                    Ext.Msg.alert(gettext('Error'), r.htmlStatus);
+                },
+                success: function(r) {
+                    var d = r.result.data || {};
+                    var outside = !d.client_in_source;
+                    win.close();
+                    var ipText = d.client_ip
+                        ? Ext.String.format(gettext('Your IP address as seen by the host: {0}'), d.client_ip) + ' - ' +
+                            (outside ? Ext.String.format(gettext('NOT inside {0}!'), values.source) : Ext.String.format(gettext('inside {0}.'), values.source))
+                        : gettext('Your IP address is not known (local request).');
+                    PVE.homelab.previewWindow({
+                        title: gettext('Lockdown: preview'),
+                        intro: Ext.String.format(gettext('These lines will be written to {0}:'), d.file || 'cluster.fw'),
+                        lines: (d.changes || []).concat(['', ipText]),
+                        warning: outside
+                            ? gettext('You would lock yourself out: the computer you are using is not in this network. Only continue if you will access the host from that network.')
+                            : gettext('After applying you have 60 seconds to confirm that the GUI still works; otherwise the previous firewall configuration is restored automatically.'),
+                        warnLevel: outside ? 'error' : 'info',
+                        forceLabel: outside ? gettext('Apply anyway (I will access the host from that network)') : undefined,
+                        confirmWord: 'LOCKDOWN',
+                        applyText: gettext('Apply lockdown'),
+                        onApply: function(pwin, force) {
+                            var params = { preset: 'lockdown', source: values.source, rollback: 60 };
+                            if (force) {
+                                params.force = 1;
+                            }
+                            PVE.homelab.request({
+                                url: me.api('firewall-preset'),
+                                params: params,
+                                win: pwin,
+                                success: function(data) {
+                                    me.setStatus(PVE.homelab.resultHtml(true, data.message));
+                                    me.loadOverview();
+                                    PVE.homelab.safeConfirm(data.rollback, {
+                                        title: gettext('Keep the lockdown?'),
+                                        text: data.message,
+                                        onDone: function(result) {
+                                            if (result !== 'kept') {
+                                                me.setStatus(PVE.homelab.resultHtml(false, gettext('Lockdown reverted.')));
+                                            }
+                                            me.loadOverview();
+                                        },
+                                    });
+                                },
+                            });
+                        },
+                    });
+                },
             });
         },
 

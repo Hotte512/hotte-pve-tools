@@ -357,6 +357,16 @@ The GUI then uses the native API of the node (as *Node → Certificates → ACME
 | `preset` | enum | yes | `webserver`, `ssh`, `mail`, `dns`, `database`, `monitoring`, `pveaccess`, `cluster`, `pbs`, `ping`, `wireguard`, `lockdown` |
 | `scope` | enum | no | `cluster` (default, cluster.fw) or `host` (host.fw of `{node}`); `lockdown` is always cluster |
 | `source` | string | for `cluster`, `lockdown` | IP, CIDR or `+ipset` the rules are limited to |
+| `preview` | boolean | no | change nothing, return `{ preview: 1, file, changes[] }` (lines that would be written); for `lockdown` also `client_ip`, `client_in_source` |
+| `force` | boolean | no | `lockdown` only: apply although the requesting client IP is not inside `source` |
+| `rollback` | integer | no | `lockdown` only: 0 (default) or 30-600 s – automatic rollback unless confirmed with `safe-confirm` (see *Safe apply*) |
+
+**Lockdown client check:** the request is refused (unless `force`) if the IP address of the client
+(`RPCEnvironment::get_client_ip`, pveproxy passes the browser address to pvedaemon in the `PVEClientIP` header) is not
+inside `source`. Requests without client IP (`pvesh` on the host) and from localhost are always allowed. Behind a
+reverse proxy the address of the proxy is checked – which is also the address the firewall sees.
+The endpoint has no `proxyto`: it runs on the node that received the request, the rollback snapshot is stored there
+(`rollback.node` in the response).
 
 Rules are inserted at the top of `[RULES]` under the cluster/host firewall lock, tagged
 `# <label> (homelab-preset:<id>)`; identical lines are skipped. `lockdown` writes
@@ -364,7 +374,8 @@ Rules are inserted at the top of `[RULES]` under the cluster/host firewall lock,
 `policy_in: DROP` (previous value saved in `/etc/pve/homelab-tools/firewall-state.json`). It refuses to overwrite a
 `local_network` alias not created by the plugin.
 
-**Response:** `{ success, message, rules_added }`
+**Response:** `{ success, message, rules_added, rollback? }` – `rollback` is `{ id, node, expires, timeout, remaining }`
+when `rollback` was set.
 
 ### `DELETE /nodes/{node}/homelab-tools/firewall-preset`
 
@@ -467,6 +478,13 @@ hairpin, ipv6_forward, ipv6_uplink, ipv6_forward_active }`
 | `dport` | string | without preset | port or range `60000-60010` |
 | `to_port` | integer | no | default: same port (not with a range) |
 | `comment` | string | no | |
+| `preview` | boolean | no | dry run: `{ preview: 1, rules[], uplink, critical[], message }` – the nftables lines that would be added (incl. hairpin), nothing is saved |
+| `force` | boolean | no | allow management ports on the uplink (see below) |
+| `rollback` | integer | no | 0 (default) or 30-600 s: automatic rollback unless confirmed with `safe-confirm`; the response then contains `rollback: { id, node, expires, timeout, remaining }` |
+
+On the **uplink** (the interface with the IPv4 default route) a forward whose TCP port or range covers 22, 8006, 3128,
+5900-5999 or 60000-60050 is refused unless `force=1` (UDP-only forwards are not checked). The GUI previews every
+uplink forward and applies it with `rollback=60`.
 
 ### `DELETE nat-forward` — parameter `id`
 
@@ -486,14 +504,69 @@ hairpin, ipv6_forward, ipv6_uplink, ipv6_forward_active }`
 
 ## Network Wizard
 
-GUI only, no own endpoints. It uses the native PVE network API and the NAT endpoints above:
+GUI only. It uses the native PVE network API, the NAT endpoints above and *Safe apply*:
 
 1. `POST /nodes/{node}/network` (type `bridge`, `iface`, `cidr`, optional `cidr6`, `autostart`, `comments`, no `bridge_ports`)
-2. `PUT /nodes/{node}/network` (apply, returns a UPID)
-3. `POST nat-masquerade` (source = bridge network, comment = bridge name), if enabled
-4. `POST nat-options` (`hairpin`; `ipv6_forward` + `ipv6_uplink` when an IPv6 address is set)
+2. `GET /nodes/{node}/network` → `changes` (diff `interfaces` → `interfaces.new`) is shown with the NAT rules as
+   preview; *Cancel* = `DELETE /nodes/{node}/network` (drops the pending change)
+3. `POST safe-begin` (`kind=network`, `timeout=180` as safety net while the steps run)
+4. `PUT /nodes/{node}/network` (apply, returns a UPID; the GUI polls `GET /nodes/{node}/tasks/{upid}/status`)
+5. `POST nat-masquerade` (source = bridge network, comment = bridge name), if enabled
+6. `POST nat-options` (`hairpin`; `ipv6_forward` + `ipv6_uplink` when an IPv6 address is set)
+7. `POST safe-arm` (`timeout=60`) → countdown dialog → `safe-confirm` or `safe-revert`.
+   If a step fails, the GUI calls `safe-revert` at once.
 
-The wizard refuses to start while `GET /nodes/{node}/network` reports pending changes.
+The wizard refuses to start while `GET /nodes/{node}/network` reports pending changes. Client-side checks: the new
+network must not overlap an existing interface address; a non-RFC-1918 network needs an extra confirmation.
+
+## Safe apply (automatic rollback)
+
+Per node (`proxyto => 'node'`, protected). Changes that can cut the connection are applied with a snapshot and a
+timer **outside** pvedaemon/pveproxy:
+
+- Snapshot directory `/var/lib/pve-homelab-tools/rollback/<id>/` (`<id>` = `<epoch>-<8 hex>`): `files/<n>` copies,
+  `meta.json`, generated `revert.sh` (only constant paths), marker `armed`, after a revert `reverted`.
+- Timer: `systemd-run --unit=pve-homelab-rollback-<id>-<expires> --on-active=<timeout>s /bin/sh …/revert.sh`
+  (transient unit, gone after a reboot).
+- `revert.sh` takes `flock` on `<id>/lock` (same lock as `safe-confirm`), restores/removes the files and reloads:
+
+| kind | files | reload |
+|---|---|---|
+| `network` | `/etc/network/interfaces` + everything of `nat` | `rm interfaces.new`, `ifreload -a`, then NAT |
+| `nat` | `nat/<node>.json`, `nat.nft`, `99-pve-homelab-nat.conf`, `99-pve-homelab-ipv6.conf` | `nft -f nat.nft` (or delete the table), unit removed if it did not exist, `ip_forward`/IPv6 forwarding sysctls reset |
+| `firewall` | `/etc/pve/firewall/cluster.fw`, `firewall-state.json` | none, pve-firewall reads `cluster.fw` within 10 s |
+
+Only one pending rollback per node; a second `safe-begin` (or a write with `rollback`) is refused until the first is
+kept or reverted. Finished snapshots are removed after one hour.
+
+### `GET safe-pending` — `Sys.Audit` on `/nodes/{node}`
+
+`[{ id, kind, node, description, user, created, expires, timeout, remaining, state, timer_active, reverted_at }]`,
+`state` = `pending` | `reverted` | `unknown`. `timer_active=0` with `state=pending`: the timer is gone (reboot) –
+keep or revert by hand.
+
+### `POST safe-begin` — `Sys.Modify` on `/nodes/{node}`
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `kind` | `network` \| `nat` | yes | what to snapshot |
+| `description` | string | no | shown in the dialog |
+| `timeout` | integer | no | 30-600, default 60 |
+
+**Response:** `{ id, node, expires, timeout, remaining }`
+
+### `POST safe-arm` — `Sys.Modify`
+
+Parameters `id`, `timeout` (30-600, default 60): restarts the countdown (new transient unit). Same response.
+
+### `POST safe-confirm` — `Sys.Modify`
+
+Parameter `id`: keep the change – stops the timer and deletes the snapshot. Fails with "Too late" if the revert
+already ran. Firewall rollbacks additionally need `Sys.Modify` on `/`.
+
+### `POST safe-revert` — `Sys.Modify`
+
+Parameter `id`: stops the timer and runs `revert.sh` now (`systemd-run --wait`, outside pvedaemon).
 
 ## IP Overview
 
