@@ -6,7 +6,7 @@
  */
 Ext.ns('PVE.homelab');
 
-PVE.homelab.version = '0.9.0'; // keep in sync with install.sh PLUGIN_VERSION
+PVE.homelab.version = '0.10.0'; // keep in sync with install.sh PLUGIN_VERSION
 PVE.homelab.groupId = 'homelab';
 
 /*

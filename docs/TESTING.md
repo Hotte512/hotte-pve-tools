@@ -5,8 +5,8 @@ virtualization is fine) is ideal; take a snapshot of it before installing.
 
 ## 0. Preferred: install the .deb package
 
-Get `hotte-pve-tools_0.9.0_all.deb` from GitHub (*Actions → Build → Artifacts*, or a release) or build it with
-`./build-deb.sh`, copy it to the host and run `apt install ./hotte-pve-tools_0.9.0_all.deb`. The package runs the
+Get `hotte-pve-tools_0.10.0_all.deb` from GitHub (*Actions → Build → Artifacts*, or a release) or build it with
+`./build-deb.sh`, copy it to the host and run `apt install ./hotte-pve-tools_0.10.0_all.deb`. The package runs the
 same installer (checks + rollback). Then continue with section 3. Sections 1-2 are the manual way.
 
 ## 1. Copy the plugin to the host
@@ -81,8 +81,7 @@ console (F12) and select the node.
 | 24 | *Certificates* | pve-ssl.pem of every node + cluster CA; NPMplus certificates if configured |
 | 25 | Log in as a user with only `PVEAuditor` on `/` | Tabs visible, changes fail with "permission check failed"; a user without `Sys.Audit` on the node sees no plugin tabs |
 | 26 | Cluster (if available): open *Reverse Proxy* / *Host Backup* on the other node | Reverse Proxy works on both nodes (card *Node* shows where the CT runs); Host Backup shows that node's own settings |
-
-| 27 | Node menu | One entry *Hotte Lab Tools* (overview page with version 0.9.0), all tools listed below it; selecting a tool and reloading the page (F5) keeps the selection |
+| 27 | Node menu | One entry *Hotte Lab Tools* (overview page with version 0.10.0), all tools listed below it; selecting a tool and reloading the page (F5) keeps the selection |
 | 28 | *Reverse Proxy → Proxmox VE Route* (DNS of a test domain points to NPMplus, ACME account exists), *Node certificate* on | Proxy host appears (NPMplus UI: ACME pass-through on, port 80); then the order task ends with `TASK OK`; *Certificates* shows the Let's Encrypt certificate of the node; `https://<domain>` opens the PVE UI, console (noVNC) works |
 | 29 | Same, but NPMplus reached via port forward 80/443 on the public interface | Order still works (challenge goes to the node's private IP, not forwarded) |
 | 30 | *Proxmox VE Route* a second time with the same domain | Error "already exists" |
@@ -91,7 +90,7 @@ console (F12) and select the node.
 | 33 | *Network Wizard → Create private NAT network* (defaults) | Task "reload network" OK, `vmbr1` with 10.10.10.1/24 in System → Network, masquerade rule in Port Forwarding, a CT on vmbr1 with 10.10.10.10/24 gw 10.10.10.1 reaches the internet |
 | 34 | *Network Wizard* with a pending change in System → Network | Wizard refuses with "pending network changes" |
 | 35 | *Host Backup → Configure*: Notification *always*, *Back up now* | Task log ends with "notification sent (info)"; mail/target from Datacenter → Notifications receives "Host backup ok on <node>" |
-| 36 | `.deb`: `apt install ./hotte-pve-tools_0.9.0_all.deb` | Same result as `install.sh install`; `dpkg -s hotte-pve-tools` installed |
+| 36 | `.deb`: `apt install ./hotte-pve-tools_0.10.0_all.deb` | Same result as `install.sh install`; `dpkg -s hotte-pve-tools` installed |
 | 37 | `.deb`: simulate a pve-manager update: `apt install --reinstall pve-manager` | Output contains "Re-applying Hotte Lab Tools patches"; menu still there after Ctrl+Shift+R |
 | 38 | `.deb`: `apt remove hotte-pve-tools` | Patches removed (`grep -c homelab` = 0 in both files), PVE UI stock |
 | 39 | *Backup Tasks*: start a backup of one VM to a directory storage (e.g. `vzdump <vmid> --storage local`), *Force Kill* | `<dump dir>` has no `vzdump-qemu-<vmid>-*.tmp` / `.dat` left; status line lists the removed paths; final archives and `.log` files of older backups are untouched; no `lock: backup` |
@@ -101,38 +100,43 @@ console (F12) and select the node.
 | 43 | *Update* as root@pam, confirm | Task "Update Hotte Lab Tools" runs through (download, "verified: hotte-pve-tools 0.10.0 (all)", apt output) - **check that the task survives the `pvedaemon` restart done by `postinst`** and ends OK; after Ctrl+Shift+R the Overview shows 0.10.0 / "Up to date" |
 | 44 | Update on a plugin installed with `install.sh` (no dpkg package) | Button disabled / API error with the manual-install hint |
 | 45 | `POST plugin-update` as a non-root user with `Sys.Modify` | Permission error |
-| 39 | *Reverse Proxy → Create NPMplus LXC*: *Network* = Private only (default) | Private bridge (vmbr1) pre-selected, IP = next free address (e.g. 172.10.10.3/24), gateway = bridge IP; without a masquerade rule the *Create* button is blocked with the hint; with it the task ends `TASK OK`; `pct config <id>` shows one NIC on vmbr1 with static IP and gw; status: `private_ip` set, `lan_ip` empty |
-| 40 | Same with *LAN only* + `dhcp` on a bridge without ports (vmbr1) | Warning "no DHCP server ... use a static IP" shown; LAN bridge defaults to the default-route bridge |
-| 41 | Same with *Both* (LAN dhcp on vmbr0) | After the installer: `pct config <id>` has `net0` (vmbr0) and `net1` name=eth1 on vmbr1 with the private IP; status shows both IPs, `ip` = private |
-| 42 | *Port forward 80/443* on an NPMplus CT without 80/443 forwards | Confirmation, then tcp 80+443 on vmbr0 → CT private IP in *Port Forwarding* (comment `NPMplus (CT <id>)`), hairpin on; card shows "active → <ip>"; clicking again says "already forward" |
-| 43 | *Port forward 80/443* while 80/443 forward to another IP | Confirmation lists the forwards to be REPLACED; after *Yes* only the NPMplus forwards remain; port 81 is not forwarded (`nft list table ip pve_homelab_nat`) |
-| 44 | *Open NPMplus* with a private-only CT / with a LAN IP | Private only: message with the SSH tunnel command; LAN IP: opens `https://<lan_ip>:81/` |
+| 46 | *Reverse Proxy → Create NPMplus LXC*: *Network* = Private only (default) | Private bridge (vmbr1) pre-selected, IP = next free address (e.g. 172.10.10.3/24), gateway = bridge IP; without a masquerade rule the *Create* button is blocked with the hint; with it the task ends `TASK OK`; `pct config <id>` shows one NIC on vmbr1 with static IP and gw; status: `private_ip` set, `lan_ip` empty |
+| 47 | Same with *LAN only* + `dhcp` on a bridge without ports (vmbr1) | Warning "no DHCP server ... use a static IP" shown; LAN bridge defaults to the default-route bridge |
+| 48 | Same with *Both* (LAN dhcp on vmbr0) | After the installer: `pct config <id>` has `net0` (vmbr0) and `net1` name=eth1 on vmbr1 with the private IP; status shows both IPs, `ip` = private |
+| 49 | *Port forward 80/443* on an NPMplus CT without 80/443 forwards | Confirmation, then tcp 80+443 on vmbr0 → CT private IP in *Port Forwarding* (comment `NPMplus (CT <id>)`), hairpin on; card shows "active → <ip>"; clicking again says "already forward" |
+| 50 | *Port forward 80/443* while 80/443 forward to another IP | Confirmation lists the forwards to be REPLACED; after *Yes* only the NPMplus forwards remain; port 81 is not forwarded (`nft list table ip pve_homelab_nat`) |
+| 51 | *Open NPMplus* with a private-only CT / with a LAN IP | Private only: message with the SSH tunnel command; LAN IP: opens `https://<lan_ip>:81/` |
 
 **0.10.0 – safety net / automatic rollback** (only harmless changes on the test host, never a real lockout):
 
 | # | Check | Expected |
 |---|-------|----------|
-| 39 | **Harmless rollback test:** *Port Forwarding → Add*, uplink `vmbr0`, TCP `18080` → `10.10.10.250` (non-existing guest), *Apply*, do **not** click anything | Preview lists the `dnat` line; countdown 60 s; afterwards "reverted automatically"; forward gone from the grid and from `nft list table ip pve_homelab_nat`; `journalctl -t pve-homelab-tools` shows "rollback … applied"; `ls /var/lib/pve-homelab-tools/rollback/` only a `reverted` entry |
-| 40 | Same, click *Keep changes* | Forward stays; `systemctl list-timers 'pve-homelab-rollback-*'` empty; snapshot directory deleted. Delete the forward afterwards |
-| 41 | Same, *Revert now* | Forward removed at once (no 60 s wait) |
-| 42 | Same, reload the browser (F5) during the countdown, reopen *Port Forwarding* | Dialog appears again with the remaining time |
-| 43 | Forward on `vmbr0` TCP `8000-8010` / `22` / preset *Web* | `8000-8010` (covers 8006) and `22` rejected without the force checkbox (API: error without `force`); *Web* only preview + countdown |
-| 44 | Forward on a non-uplink interface (e.g. `vmbr1`) | No preview, applied directly as before |
-| 45 | Second change while one is pending (start 39, then try another uplink forward in a 2nd tab) | "Another change … is still waiting for confirmation" |
-| 46 | *Simple Firewall → Lockdown* with a network that does **not** contain your PC (datacenter firewall **off**) | Preview shows the `local_network` line and "NOT inside"; *Apply lockdown* stays disabled until *Apply anyway* is ticked and `LOCKDOWN` typed. Let the countdown run out → alias removed from `cluster.fw`, policy as before |
-| 47 | *Lockdown* with your own LAN, *Keep changes* | Alias stays; API without `force` from a PC outside the network → refused |
-| 48 | *Network Wizard*: network `172.10.10.1/24` / the uplink's own network / `10.10.10.1/24` | Non-RFC-1918 warning / "overlaps" error / preview with the `interfaces` diff and the masquerade line; *Cancel* → no pending changes in System → Network |
-| 49 | *Network Wizard* with `10.10.99.1/24`, apply, let the countdown run out | `vmbr<N>` removed again (`ip link` and System → Network), masquerade rule gone, `/etc/network/interfaces` identical to before (`diff` with a copy made before the test) |
-| 50 | Same, *Keep changes* | Bridge and NAT stay; snapshot deleted |
-| 51 | `bash install.sh status` during a countdown, then `bash install.sh uninstall` (or `apt remove`) during a countdown | status lists the pending rollback; uninstall cancels the timer ("change stays applied"), `/var/lib/pve-homelab-tools/rollback` removed |
-| 52 | API check via HTTPS token (not only `pvesh`, taint mode): `POST nat-forward preview=1`, `rollback=60`, `GET safe-pending`, `POST safe-confirm` | No "Insecure dependency" errors in `journalctl -u pvedaemon` |
-| 39 | *Community Scripts* (node needs outbound HTTPS) | Warning banner on top; catalog with ~870 scripts and 28 categories loads (first load can take up to a minute); status shows the fetch time; `/var/cache/hotte-pve-tools/community-scripts.json` exists |
-| 40 | Search "adguard", type *LXC*, category *Adblock & DNS*; select *AdGuard Home* | Detail panel with notes, port 3000, resources; variants *Default* and *Alpine*; command changes with the variant (Alpine: `var_os=alpine bash -c ...`) |
-| 41 | *Copy command*, paste into a text field | Exact command text; the *Review script* link opens the script on GitHub |
-| 42 | *Open Shell* | Node shell opens in a new window, nothing typed or started; as a user without `Sys.Console` the button is grey |
-| 43 | Select a VM script (*haos-vm*) and an add-on/PVE tool (*post-pve-install*) | Commands use `vm/haos-vm.sh` and `tools/pve/post-pve-install.sh`; disabled scripts (e.g. *CasaOS*) only show with *Show disabled scripts* and have no command |
-| 44 | Block outbound HTTPS (or `force` right after expiry) with a cache present | Catalog still shown, status line warns "could not refresh, showing cached data" |
-| 45 | Logos | Appear lazily while scrolling (loaded by the browser from cdn.jsdelivr.net); a broken logo is hidden, no console errors from the plugin |
+| 52 | **Harmless rollback test:** *Port Forwarding → Add*, uplink `vmbr0`, TCP `18080` → `10.10.10.250` (non-existing guest), *Apply*, do **not** click anything | Preview lists the `dnat` line; countdown 60 s; afterwards "reverted automatically"; forward gone from the grid and from `nft list table ip pve_homelab_nat`; `journalctl -t pve-homelab-tools` shows "rollback … applied"; `ls /var/lib/pve-homelab-tools/rollback/` only a `reverted` entry |
+| 53 | Same, click *Keep changes* | Forward stays; `systemctl list-timers 'pve-homelab-rollback-*'` empty; snapshot directory deleted. Delete the forward afterwards |
+| 54 | Same, *Revert now* | Forward removed at once (no 60 s wait) |
+| 55 | Same, reload the browser (F5) during the countdown, reopen *Port Forwarding* | Dialog appears again with the remaining time |
+| 56 | Forward on `vmbr0` TCP `8000-8010` / `22` / preset *Web* | `8000-8010` (covers 8006) and `22` rejected without the force checkbox (API: error without `force`); *Web* only preview + countdown |
+| 57 | Forward on a non-uplink interface (e.g. `vmbr1`) | No preview, applied directly as before |
+| 58 | Second change while one is pending (start 52, then try another uplink forward in a 2nd tab) | "Another change … is still waiting for confirmation" |
+| 59 | *Simple Firewall → Lockdown* with a network that does **not** contain your PC (datacenter firewall **off**) | Preview shows the `local_network` line and "NOT inside"; *Apply lockdown* stays disabled until *Apply anyway* is ticked and `LOCKDOWN` typed. Let the countdown run out → alias removed from `cluster.fw`, policy as before |
+| 60 | *Lockdown* with your own LAN, *Keep changes* | Alias stays; API without `force` from a PC outside the network → refused |
+| 61 | *Network Wizard*: network `172.10.10.1/24` / the uplink's own network / `10.10.10.1/24` | Non-RFC-1918 warning / "overlaps" error / preview with the `interfaces` diff and the masquerade line; *Cancel* → no pending changes in System → Network |
+| 62 | *Network Wizard* with `10.10.99.1/24`, apply, let the countdown run out | `vmbr<N>` removed again (`ip link` and System → Network), masquerade rule gone, `/etc/network/interfaces` identical to before (`diff` with a copy made before the test) |
+| 63 | Same, *Keep changes* | Bridge and NAT stay; snapshot deleted |
+| 64 | `bash install.sh status` during a countdown, then `bash install.sh uninstall` (or `apt remove`) during a countdown | status lists the pending rollback; uninstall cancels the timer ("change stays applied"), `/var/lib/pve-homelab-tools/rollback` removed |
+| 65 | API check via HTTPS token (not only `pvesh`, taint mode): `POST nat-forward preview=1`, `rollback=60`, `GET safe-pending`, `POST safe-confirm` | No "Insecure dependency" errors in `journalctl -u pvedaemon` |
+
+**0.10.0 – Community Scripts** (nur Katalog, das Plugin führt nichts aus):
+
+| # | Check | Expected |
+|---|-------|----------|
+| 66 | *Community Scripts* (node needs outbound HTTPS) | Warning banner on top; catalog with ~870 scripts and 28 categories loads (first load can take up to a minute); status shows the fetch time; `/var/cache/hotte-pve-tools/community-scripts.json` exists |
+| 67 | Search "adguard", type *LXC*, category *Adblock & DNS*; select *AdGuard Home* | Detail panel with notes, port 3000, resources; variants *Default* and *Alpine*; command changes with the variant (Alpine: `var_os=alpine bash -c ...`) |
+| 68 | *Copy command*, paste into a text field | Exact command text; the *Review script* link opens the script on GitHub |
+| 69 | *Open Shell* | Node shell opens in a new window, nothing typed or started; as a user without `Sys.Console` the button is grey |
+| 70 | Select a VM script (*haos-vm*) and an add-on/PVE tool (*post-pve-install*) | Commands use `vm/haos-vm.sh` and `tools/pve/post-pve-install.sh`; disabled scripts (e.g. *CasaOS*) only show with *Show disabled scripts* and have no command |
+| 71 | Block outbound HTTPS (or `force` right after expiry) with a cache present | Catalog still shown, status line warns "could not refresh, showing cached data" |
+| 72 | Logos | Appear lazily while scrolling (loaded by the browser from cdn.jsdelivr.net); a broken logo is hidden, no console errors from the plugin |
 
 Optional backup stress test: start a backup, then *Force Kill* → only that
 backup's processes die, `qm config <vmid>` shows no `lock: backup` afterwards.

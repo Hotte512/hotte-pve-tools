@@ -7,7 +7,9 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
-## [Unreleased] - 0.10.0
+## [0.10.0] - 2026-12-03
+
+Not yet fully tested on a real host (see `docs/TESTING.md`).
 
 ### Added
 - **Plugin update check and 1-click update** (Overview page *Hotte Lab Tools*): shows the installed version and asks
@@ -35,6 +37,24 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `proxy-status`: `ip` is the best address for forwarding (private IP if present), plus `lan_ip`, `private_ip`,
   `private_bridge` and `forward` (`active` / `missing` / `conflict`); the status cards show the forward state.
   *Open NPMplus* uses the LAN IP; for a private-only CT it explains the SSH tunnel to the admin UI.
+- **Port Forwarding:** the *Add port forward* dialog has a guest picker (ID, name, type) and an address picker
+  (prefers addresses on private bridges, not the uplink); the choice fills *Guest IP*, which stays editable.
+- New endpoint `GET guest-ips` (guests with their IPv4 addresses, optional `bridge` filter).
+- **Safety net against locking yourself out (automatic rollback).** The Network Wizard, the firewall *Lockdown* and
+  port forwards on the uplink (interface with the default route) show a preview, ask a second time and are applied
+  with a 60-second countdown "Keep these changes?". Without a click on *Keep changes* the host restores the previous
+  configuration by itself (snapshot in `/var/lib/pve-homelab-tools/rollback/<id>/`, transient systemd timer outside
+  pvedaemon/pveproxy) – also when the browser lost the connection. *Revert now* restores immediately. A pending
+  change is shown again when the tab is reopened.
+- New endpoints `GET safe-pending`, `POST safe-begin`, `POST safe-arm`, `POST safe-confirm`, `POST safe-revert`.
+- **Community Scripts** tab: searchable catalog of the community-scripts/ProxmoxVE project (~870 scripts for LXC, VMs,
+  add-ons and PVE tools) with filters (search, type, category), details (description, notes, default login, port,
+  resources, links) and the install command as shown on the project website, with variants (default/Alpine).
+  **Nothing is run by the plugin:** *Copy command* and *Open Shell* (node shell, needs `Sys.Console`) - you review
+  the script and paste the command yourself. Prominent warning: third-party scripts run as root on the host.
+  Backend `GET community-scripts` (protected, `Sys.Audit`): metadata from the public API `db.community-scripts.org`,
+  cached 24 h in `/var/cache/hotte-pve-tools/community-scripts.json`, stale cache on errors, tolerant parser.
+  Not affiliated with the community-scripts project (MIT licensed catalog data).
 
 ### Changed
 - `proxy-create-lxc` now runs on the node selected in the GUI (`proxyto => node`) instead of the node that happened
@@ -46,23 +66,11 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **IP Overview:** CT addresses are now assigned to the right interface by MAC (read from the CT network namespace
   with `nsenter ... ip -j addr`; before, all addresses landed on the first NIC). Errors are reported per row instead
   of being swallowed.
-- **Port Forwarding:** the *Add port forward* dialog has a guest picker (ID, name, type) and an address picker
-  (prefers addresses on private bridges, not the uplink); the choice fills *Guest IP*, which stays editable.
-- New endpoint `GET guest-ips` (guests with their IPv4 addresses, optional `bridge` filter).
-- **Safety net against locking yourself out (automatic rollback).** The Network Wizard, the firewall *Lockdown* and
-  port forwards on the uplink (interface with the default route) show a preview, ask a second time and are applied
-  with a 60-second countdown "Keep these changes?". Without a click on *Keep changes* the host restores the previous
-  configuration by itself (snapshot in `/var/lib/pve-homelab-tools/rollback/<id>/`, transient systemd timer outside
-  pvedaemon/pveproxy) – also when the browser lost the connection. *Revert now* restores immediately. A pending
-  change is shown again when the tab is reopened.
-- New endpoints `GET safe-pending`, `POST safe-begin`, `POST safe-arm`, `POST safe-confirm`, `POST safe-revert`.
 - `POST nat-forward`: parameters `preview` (dry run, returns the nftables rules), `force`, `rollback`.
 - `POST firewall-preset`: parameters `preview`, `force`, `rollback`.
 - **Network Wizard:** preview of the pending `/etc/network/interfaces` diff and of the NAT rules before applying
   (*Cancel* discards the pending change); refuses a network that overlaps an existing interface; warns if the
   network is not private (RFC 1918).
-
-### Changed
 - **Firewall Lockdown** is refused if the IP address of the requesting browser is not inside the new management
   network (override with `force`); the GUI shows the resulting `cluster.fw` lines and your IP and requires typing
   `LOCKDOWN`.
@@ -70,14 +78,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   60000-60050; also when a range covers them) are refused unless `force` is set.
 - Network Wizard waits for the network reload task itself instead of opening the task viewer.
 - `install.sh uninstall` cancels pending automatic rollbacks (the changes stay applied), `status` lists them.
-- **Community Scripts** tab: searchable catalog of the community-scripts/ProxmoxVE project (~870 scripts for LXC, VMs,
-  add-ons and PVE tools) with filters (search, type, category), details (description, notes, default login, port,
-  resources, links) and the install command as shown on the project website, with variants (default/Alpine).
-  **Nothing is run by the plugin:** *Copy command* and *Open Shell* (node shell, needs `Sys.Console`) - you review
-  the script and paste the command yourself. Prominent warning: third-party scripts run as root on the host.
-  Backend `GET community-scripts` (protected, `Sys.Audit`): metadata from the public API `db.community-scripts.org`,
-  cached 24 h in `/var/cache/hotte-pve-tools/community-scripts.json`, stale cache on errors, tolerant parser.
-  Not affiliated with the community-scripts project (MIT licensed catalog data).
+- `tests/smoke-test.sh` calls every GET endpoint additionally through `https://127.0.0.1:8006` (daemon, taint mode)
+  with a temporary API token and compares the result with `pvesh`; `--no-https` skips it.
 
 ### Fixed
 - **Backup Tasks - Force Kill left temp files behind:** vzdump writes `vzdump-<type>-<vmid>-<timestamp>.tmp`
@@ -104,10 +106,6 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   listed or reconnected. The mount point now comes from the storage config (`path`, default `/mnt/pve/<id>`).
 - **IP Overview:** containers always showed as stopped without live IPs (`lxc-info -H` keeps its `State:`/`IP:` labels).
 - NPMplus IP in `proxy-status`: eth0, otherwise the first global IPv4 address of the container.
-
-### Changed
-- `tests/smoke-test.sh` calls every GET endpoint additionally through `https://127.0.0.1:8006` (daemon, taint mode)
-  with a temporary API token and compares the result with `pvesh`; `--no-https` skips it.
 
 ## [0.9.0] - 2026-12-02
 

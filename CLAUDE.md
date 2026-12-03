@@ -5,7 +5,7 @@ Name gewählt 2026-11-27. Interne Kennungen bleiben bewusst `homelab`/`pve-homel
 „Proxmox“ nur als „for Proxmox VE“ verwenden (Marke).
 
 GUI-Plugin für **Proxmox VE 9.x**, das HomeLab-Funktionen als zusätzliche Tabs in der Node-Ansicht einbaut.
-Stand: **v0.9.0 (+ 0.10.0 in Arbeit)** — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
+Stand: **v0.10.0** — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
 **noch nicht auf einem echten PVE-Host getestet** → `docs/TESTING.md`, `tests/smoke-test.sh`.
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
@@ -61,12 +61,12 @@ www/ReverseProxy.js           Tab "Reverse Proxy"
 www/HostBackup.js             Tab "Host Backup" (proxmox-backup-client -> PBS)
 www/PortForwarding.js         Tab "Port Forwarding" (nftables DNAT/masquerade, Hairpin, IPv6)
 www/NetworkWizard.js          Tab "Network Wizard" (nur GUI: native /network-API + nat-masquerade/nat-options)
-templates/                    PVE-Notification-Templates (homelab-host-backup-*.hbs)
-packaging/debian/, build-deb.sh, .github/workflows/build.yml   .deb-Paket
 www/IpOverview.js             Tab "IP Overview"
 www/DiskHealth.js             Tab "Disk Health"
 www/Certificates.js           Tab "Certificates"
-www/CommunityScripts.js     Tab "Community Scripts" (Katalog, Befehl kopieren, Node-Shell öffnen)
+www/CommunityScripts.js       Tab "Community Scripts" (Katalog, Befehl kopieren, Node-Shell öffnen)
+templates/                    PVE-Notification-Templates (homelab-host-backup-*.hbs)
+packaging/debian/, build-deb.sh, .github/workflows/build.yml   .deb-Paket
 docs/API.md                   REST-Referenz
 docs/TESTING.md               Testanleitung für PVE-Testhost
 docs/HANDBUCH.md              Benutzerhandbuch (Deutsch, Installation + Bedienung)
@@ -82,7 +82,7 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Modul | Endpunkte | Rechte |
 |---|---|---|
 | Storage Reconnect | `GET storage-status`, `POST storage-reconnect` | Datastore.Audit / .Allocate |
-| Backup Force Stop | `GET backup-status`, `POST backup-kill` (stop|kill|clean-locks; `kill` liefert `cleaned_files`) ||kill\|clean-locks) | Sys.Audit / Sys.Modify |
+| Backup Force Stop | `GET backup-status`, `POST backup-kill` (stop\|kill\|clean-locks; `kill` liefert `cleaned_files`) | Sys.Audit / Sys.Modify |
 | Single Node Mode | `GET single-node-status`, `POST single-node-apply` (disable-ha\|enable-ha) | Sys.Audit / Sys.Modify |
 | Simple Firewall | `GET firewall-overview`, `POST/DELETE firewall-preset` (scope cluster\|host, source) | Sys.Audit / Sys.Modify |
 | Host Backup | `GET host-backup-status/-snapshots/-fingerprint/-key`, `POST host-backup-config/-test/-run/-restore` (run/restore = Worker-Task) | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
@@ -214,7 +214,7 @@ Weitere Regeln (seit 0.8.0):
   - Transiente Timer überleben keinen Reboot: Snapshot bleibt `pending` mit `timer_active=0`, GUI zeigt ihn ohne
     Countdown. Uninstall stoppt Timer und löscht `/var/lib/pve-homelab-tools/rollback` (Änderung bleibt).
 - **Lokaler Test ohne PVE:** echte `pve-common`-Quellen (`git clone github.com/proxmox/pve-common`) + Stubs für
-  `PVE::Cluster`/`PVE::RPCEnvironment`/`PVE::Storage`, dann `PVE::RESTHandler::validate_method_schemas()` und die
+  `PVE::Cluster`/`PVE::RPCEnvironment`/`PVE::Storage`, dann `PVE::RESTHandler::validate_method_schemas()` und die Methoden direkt aufrufen (`PVE::API2::HomelabTools->firewall_preset({...})`). JS: `node --check www/*.js`.
 
 Backup-Kill-Aufräumen (seit 0.10.0): vzdump legt `vzdump-<qemu|lxc>-<vmid>-<ts>.tmp` (Verzeichnis) und `.dat`
 (Teilarchiv) im Dump-Verzeichnis des Ziel-Storage an (`PVE::Storage::get_backup_dir`, nur Storages mit `path`; PBS nur
@@ -238,7 +238,6 @@ nur HTTPS zu github.com + Prüfung der Download-URL per Regex), Worker `homelabu
 `DEBIAN_FRONTEND=noninteractive` + `NONINTERACTIVE=1`. Ohne dpkg-Paket (`install.sh`) → Fehler mit Hinweis. Gilt nur für
 den angesprochenen Knoten (Cluster: je Knoten wiederholen). Das Paket-`postinst` startet `pvedaemon`/`pveproxy` neu,
 während der Worker läuft (siehe offene Punkte).
-  Methoden direkt aufrufen (`PVE::API2::HomelabTools->firewall_preset({...})`). JS: `node --check www/*.js`.
 
 ## Neues Modul hinzufügen
 
@@ -275,14 +274,6 @@ VMID alle vzdump-Prozesse; erkannte keine echten Locks). **0.7.0:** Caddy → NP
 - Installer-Ref ist gepinnt; bei neuen NPMplus-Installer-Versionen `$NPMPLUS_INSTALLER_REF` nachziehen.
 - Alter Caddy-CT und `proxy-routes.json` aus ≤0.6.0 werden nicht mehr verwaltet (nicht gelöscht).
 
-**Offen aus 0.10.0 (Reverse-Proxy-Netzwerk, nur lokal/`perl -T` geprüft) – auf dem Testhost verifizieren**
-- `proxy-create-lxc` mit `network=private` (Installer läuft auf der NAT-Bridge mit statischer IP und Masquerade
-  durch), `both` (`pct set -net1` im Worker, Hotplug im laufenden CT), `lan` unverändert.
-- GUI-Dialog im Browser: Moduswechsel, Vorbelegung (Bridge/IP/Gateway), Warnung bei DHCP ohne Ports, Sperre ohne Masquerade.
-- `proxy-forward` über die HTTPS-API (Taint): Anlegen, Idempotenz (`active`), Konflikt + `replace=1`, Hairpin;
-  Zusammenspiel mit dem Sicherheitsnetz für Uplink-Forwards (anderer Agent) nach dem Merge.
-- Testhost-Stand: CT 101 hat `net1` auf vmbr1; Forwards 80/443 auf vmbr0 → 172.10.10.20 (Konflikt-Fall vorhanden).
-
 **Erledigt in 0.8.0:** Lockdown wirksam (Alias `local_network`), Presets für `host.fw`, Preset entfernen,
 Tabs nach Rechten, Reverse Proxy im Cluster (`proxyto_callback`), fehlendes `protected` bei proxy-GETs.
 
@@ -302,9 +293,7 @@ Tabs nach Rechten, Reverse Proxy im Cluster (`proxyto_callback`), fehlendes `pro
 **Erledigt in 0.9.0:** .deb mit Re-Patch-Trigger, Menü-Gruppe, Hetzner/Network Wizard, Hairpin-NAT,
 IPv6-Forwarding, Host-Backup-Benachrichtigung, Proxmox-VE-Route mit ACME-Weiterleitung.
 
-**Offen aus 0.10.0 (Community Scripts) – im Browser prüfen**
-- GUI nur per `node --check` geprüft: Segmented-Button der Varianten, `Ext.toast`, Open Shell (xterm.js-Fenster),
-  Clipboard-API, Logo-Lazy-Loading, Kategorie-Auswahl/Filter. Erstladen dauert bis ~1 Min (API langsam/flaky).
+**Erledigt in 0.10.0:** Taint-Audit, Safe Apply (Vorschau + 60-s-Rollback), NPMplus-Netzwahl + 1-Klick-Weiterleitung, IP Overview effektive IPs + Gast-Auswahl, Backup-Kill-Aufräumen, Plugin-Update, Community Scripts.
 
 **Offen aus 0.9.0 – auf dem Testhost verifizieren**
 - dpkg-Trigger (`apt install --reinstall pve-manager`), `prerm` beim Entfernen, Installer ohne TTY.
@@ -313,25 +302,35 @@ IPv6-Forwarding, Host-Backup-Benachrichtigung, Proxmox-VE-Route mit ACME-Weiterl
 - Network Wizard: `POST /nodes/{node}/network` ohne `bridge_ports`, Reload-Task, `result.changes`-Erkennung.
 - PVE::Notify-Template-Suche (`/usr/share/pve-manager/templates/default/`) und Matcher-Feld `type`.
 
-**Offen aus 0.10.0 (Safe Apply) – auf dem Testhost verifizieren** (`docs/TESTING.md` 39-52)
-- Kompletter Ablauf über die HTTPS-API (Taint!): `systemd-run` aus pvedaemon, `revert.sh` in pmxcfs (`cat` + `mv`
-  in `/etc/pve/firewall/`), `flock` zwischen Timer und `safe-confirm`, `systemd-run --wait` bei `safe-revert`.
-- `get_client_ip()` liefert in pvedaemon wirklich die Browser-IP (auch IPv4-in-IPv6 `::ffff:`); hinter NPMplus die
-  Proxy-IP.
-- Wizard-Revert: entfernt `ifreload -a` die neue Bridge wieder vollständig? Dauer von `PUT /network` < 180 s.
-- `GET /network` liefert `changes` als Diff-Text (Vorschau), `DELETE /network` verwirft nur den Wizard-Entwurf.
-- GUI: Countdown-Dialog, erneutes Öffnen nach F5, Dialog bei Verbindungsverlust.
-- Bekannte Grenzen: Reboot während des Countdowns → kein Revert; Revert von cluster.fw braucht Quorum
-  (pmxcfs schreibbar); Lockdown wirkt erst mit eingeschalteter Datacenter-Firewall.
-
-
 **Offen aus 0.10.0 – auf dem Testhost verifizieren**
-- Backup-Kill-Aufräumen (TESTING 39-40): echtes Backup auf Dir-Storage, Multi-Gast-Job aus der GUI, `tmpdir`; Format der Task-Log-Zeile `starting new backup job`.
-- Plugin-Update (TESTING 41-45): GitHub-API erst nach Veröffentlichung des Repos testbar (privat = 404 → grauer Status);
-  `apt-get` läuft per `systemd-run --wait` in eigener Unit (pvedaemon hat `KillMode=control-group`, der `postinst`-Neustart würde sonst dpkg abbrechen) – prüfen, dass die Installation auch bei abgebrochenem Task fertig wird;
-  `apt-get install ./datei.deb` als root mit `_apt`-Hinweis; Release muss das Asset `hotte-pve-tools_<ver>_all.deb` enthalten
-  (Workflow `build.yml` bei Tag `v*`). Kein Signatur-Check (Idee: Release mit SHA256SUMS-Asset prüfen).
-- Nicht umgesetzt: Reste-Liste in `backup-status`.
+- **Reverse Proxy, Netzwerk** (nur lokal/`perl -T` geprüft):
+  - `proxy-create-lxc` mit `network=private` (Installer läuft auf der NAT-Bridge mit statischer IP und Masquerade
+    durch), `both` (`pct set -net1` im Worker, Hotplug im laufenden CT), `lan` unverändert.
+  - GUI-Dialog im Browser: Moduswechsel, Vorbelegung (Bridge/IP/Gateway), Warnung bei DHCP ohne Ports, Sperre ohne Masquerade.
+  - `proxy-forward` über die HTTPS-API (Taint): Anlegen, Idempotenz (`active`), Konflikt + `replace=1`, Hairpin;
+    Zusammenspiel mit dem Sicherheitsnetz für Uplink-Forwards (anderer Agent) nach dem Merge.
+  - Testhost-Stand: CT 101 hat `net1` auf vmbr1; Forwards 80/443 auf vmbr0 → 172.10.10.20 (Konflikt-Fall vorhanden).
+- **Community Scripts** (im Browser prüfen):
+  - GUI nur per `node --check` geprüft: Segmented-Button der Varianten, `Ext.toast`, Open Shell (xterm.js-Fenster),
+    Clipboard-API, Logo-Lazy-Loading, Kategorie-Auswahl/Filter. Erstladen dauert bis ~1 Min (API langsam/flaky).
+- **Safe Apply** (`docs/TESTING.md` 52-65):
+  - Kompletter Ablauf über die HTTPS-API (Taint!): `systemd-run` aus pvedaemon, `revert.sh` in pmxcfs (`cat` + `mv`
+    in `/etc/pve/firewall/`), `flock` zwischen Timer und `safe-confirm`, `systemd-run --wait` bei `safe-revert`.
+  - `get_client_ip()` liefert in pvedaemon wirklich die Browser-IP (auch IPv4-in-IPv6 `::ffff:`); hinter NPMplus die
+    Proxy-IP.
+  - Wizard-Revert: entfernt `ifreload -a` die neue Bridge wieder vollständig? Dauer von `PUT /network` < 180 s.
+  - `GET /network` liefert `changes` als Diff-Text (Vorschau), `DELETE /network` verwirft nur den Wizard-Entwurf.
+  - GUI: Countdown-Dialog, erneutes Öffnen nach F5, Dialog bei Verbindungsverlust.
+  - Bekannte Grenzen: Reboot während des Countdowns → kein Revert; Revert von cluster.fw braucht Quorum
+    (pmxcfs schreibbar); Lockdown wirkt erst mit eingeschalteter Datacenter-Firewall.
+- **Backup Force Stop:**
+  - Backup-Kill-Aufräumen (TESTING 39-40): echtes Backup auf Dir-Storage, Multi-Gast-Job aus der GUI, `tmpdir`; Format der Task-Log-Zeile `starting new backup job`.
+  - Nicht umgesetzt: Reste-Liste in `backup-status`.
+- **Plugin Update:**
+  - Plugin-Update (TESTING 41-45): GitHub-API erst nach Veröffentlichung des Repos testbar (privat = 404 → grauer Status);
+    `apt-get` läuft per `systemd-run --wait` in eigener Unit (pvedaemon hat `KillMode=control-group`, der `postinst`-Neustart würde sonst dpkg abbrechen) – prüfen, dass die Installation auch bei abgebrochenem Task fertig wird;
+    `apt-get install ./datei.deb` als root mit `_apt`-Hinweis; Release muss das Asset `hotte-pve-tools_<ver>_all.deb` enthalten
+    (Workflow `build.yml` bei Tag `v*`). Kein Signatur-Check (Idee: Release mit SHA256SUMS-Asset prüfen).
 
 **Später**
 - Ideen: IPv6-Portweiterleitung (ip6-Tabelle), Hetzner-Zusatz-IPs/-Subnetze geroutet (statt NAT), Paket-Repo
