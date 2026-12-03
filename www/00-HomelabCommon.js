@@ -33,6 +33,7 @@ Ext.define('PVE.homelab.Overview', {
             ['fa-list', gettext('IP Overview'), gettext('IPs of all guests and of the host')],
             ['fa-heartbeat', gettext('Disk Health'), gettext('SMART and ZFS status')],
             ['fa-certificate', gettext('Certificates'), gettext('Expiry of node and NPMplus certificates')],
+            ['fa-download', gettext('Community Scripts'), gettext('Catalog of community-scripts.org: copy the install command, open the node shell')],
         ];
         var rows = tabs.map(function(t) {
             return '<tr><td style="padding: 4px 10px 4px 0;"><i class="fa fa-fw ' + t[0] + '"></i> <b>' +

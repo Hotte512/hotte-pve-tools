@@ -70,6 +70,15 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   60000-60050; also when a range covers them) are refused unless `force` is set.
 - Network Wizard waits for the network reload task itself instead of opening the task viewer.
 - `install.sh uninstall` cancels pending automatic rollbacks (the changes stay applied), `status` lists them.
+- **Community Scripts** tab: searchable catalog of the community-scripts/ProxmoxVE project (~870 scripts for LXC, VMs,
+  add-ons and PVE tools) with filters (search, type, category), details (description, notes, default login, port,
+  resources, links) and the install command as shown on the project website, with variants (default/Alpine).
+  **Nothing is run by the plugin:** *Copy command* and *Open Shell* (node shell, needs `Sys.Console`) - you review
+  the script and paste the command yourself. Prominent warning: third-party scripts run as root on the host.
+  Backend `GET community-scripts` (protected, `Sys.Audit`): metadata from the public API `db.community-scripts.org`,
+  cached 24 h in `/var/cache/hotte-pve-tools/community-scripts.json`, stale cache on errors, tolerant parser.
+  Not affiliated with the community-scripts project (MIT licensed catalog data).
+
 ### Fixed
 - **Backup Tasks - Force Kill left temp files behind:** vzdump writes `vzdump-<type>-<vmid>-<timestamp>.tmp`
   (a directory) and partial `.dat` archives into the *dump directory of the target storage* (or `--tmpdir`, or

@@ -88,6 +88,7 @@ api_get "/nat-status"
 api_get "/ip-overview"
 api_get "/disk-health"
 api_get "/certificates"
+api_get "/community-scripts"   # not in the https_compare list: the cached/fetched fields differ between calls
 if [[ -f "/etc/pve/homelab-tools/host-backup/${NODE}.json" ]]; then
     api_get "/host-backup-snapshots"
 else

@@ -431,6 +431,28 @@ Standby werden nicht aufgeweckt (*standby*). Darunter ZFS-Pools mit Zustand, Bel
 Ablaufdaten der Zertifikate: PVE-Zertifikate aller Cluster-Knoten (selbstsigniert und eigenes/ACME), die Cluster-CA
 und alle Zertifikate in NPMplus. Weniger als 30 Tage Restlaufzeit werden orange, weniger als 14 Tage rot angezeigt.
 
+### 2.12 Community Scripts
+
+Katalog des Projekts [community-scripts/ProxmoxVE](https://community-scripts.org) (LXC, VMs, Add-ons, PVE-Tools).
+
+**Wichtig:** Das sind Skripte von Dritten, die **als root auf dem Proxmox-Host** laufen. Das Plugin führt nie selbst
+ein Skript aus und ist nicht mit dem Projekt verbunden. Lies das Skript vor dem Start (Link *Review script*) und lege
+vorher ein Backup oder einen Snapshot an.
+
+1. Links filtern: Suchfeld, Typ (LXC, VM, Add-on, PVE tool, TurnKey), Kategorie (mit Anzahl). Deaktivierte Skripte
+   sind standardmäßig ausgeblendet (*Show disabled scripts*).
+2. Skript in der Liste wählen: rechts stehen Beschreibung, Hinweise (blau = Info, orange = Warnung, rot = Gefahr),
+   Standard-Zugang, Port, Ressourcen und Links (Website, Dokumentation, community-scripts.org).
+3. Variante wählen (*Default* / *Alpine*, falls vorhanden), **Copy command** kopiert den Installationsbefehl.
+4. **Open Shell** öffnet die Shell des Knotens (braucht das Recht `Sys.Console`, sonst ist der Knopf grau).
+   Befehl einfügen, Enter, den Fragen des Skripts folgen.
+
+Der Katalog kommt von `db.community-scripts.org` und wird 24 Stunden auf dem Knoten zwischengespeichert
+(*Refresh catalog* lädt neu). Ist die Quelle nicht erreichbar, siehst du den letzten Stand mit einem Hinweis. Der Knoten
+braucht dafür ausgehendes HTTPS. Die Logos lädt dein Browser direkt von `cdn.jsdelivr.net` (nur Anzeige, nichts wird
+gespeichert). Skripte mit Entwicklungs-Kennzeichen (Kolben-Symbol) stammen aus dem Entwicklungs-Repository und können
+fehlen oder instabil sein.
+
 ---
 
 ## 3. Betrieb im Cluster (z. B. 2 Knoten)
@@ -471,6 +493,7 @@ und alle Zertifikate in NPMplus. Weniger als 30 Tage Restlaufzeit werden orange,
 | `/etc/pve/homelab-tools/nat/<knoten>.json` | Port-Weiterleitungen und Masquerading |
 | `/etc/pve-homelab-tools/nat.nft`, `pve-homelab-nat.service` | erzeugte nftables-Regeln, Laden beim Start (pro Knoten) |
 | `/var/lib/pve-homelab-tools/rollback/<id>/` | Sicherung einer Änderung, die auf *Keep changes* wartet, mit `revert.sh` (pro Knoten, wird nach Bestätigung gelöscht) |
+| `/var/cache/hotte-pve-tools/community-scripts.json` | Zwischenspeicher des Community-Scripts-Katalogs (24 h, kann gelöscht werden; pro Knoten) |
 
 `/etc/pve` wird im Cluster automatisch auf alle Knoten verteilt.
 

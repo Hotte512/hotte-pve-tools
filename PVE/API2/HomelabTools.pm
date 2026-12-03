@@ -138,6 +138,7 @@ __PACKAGE__->register_method({
             { subdir => 'safe-confirm' },
             { subdir => 'safe-revert' },
             { subdir => 'plugin-update' },
+            { subdir => 'community-scripts' },
         ];
     },
 });
@@ -5217,6 +5218,315 @@ sub _plugin_update_info {
         if $res->{latest} && !$res->{error} && _version_cmp($res->{latest}, $installed) > 0;
     return $res;
 }
+
+# ################################################################
+# MODULE: Community Scripts (catalog of community-scripts/ProxmoxVE, MIT)
+#
+# Read-only catalog. Metadata comes from the public PocketBase API of
+# community-scripts.org (the GitHub repo no longer holds JSON metadata). The
+# plugin NEVER runs a script: it only builds the install command (as shown on
+# the website) which the user copies into the node shell and reviews there.
+# The API is not versioned, so parsing is tolerant: anything unexpected is
+# skipped or defaulted, every string is length-limited and character-checked.
+# ################################################################
+
+my $CS_API       = 'https://db.community-scripts.org/api/collections';
+my $CS_RAW       = 'https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main';
+# scripts flagged is_dev live in the separate development repository
+my $CS_RAW_DEV   = 'https://raw.githubusercontent.com/community-scripts/ProxmoxVED/main';
+my $CS_SITE      = 'https://community-scripts.org/scripts';
+my $CS_CACHE_DIR = '/var/cache/hotte-pve-tools';
+my $CS_CACHE     = "$CS_CACHE_DIR/community-scripts.json";
+my $CS_TTL       = 24 * 3600;  # cache lifetime
+my $CS_MIN_FORCE = 60;         # force=1 is ignored if the cache is younger than this (rate limit)
+my $CS_FIELDS    = join(',', qw(
+    id slug name description logo website documentation type categories updateable privileged port
+    default_user default_passwd notes execute_in install_methods platforms is_dev is_disabled is_deleted
+    disable_message script_updated repository_data.version expand.type.type expand.categories.name
+));
+my %CS_TYPE_DIR = (lxc => 'ct', vm => 'vm', pve => 'tools/pve', addon => 'tools/addon', turnkey => 'turnkey');
+
+# Printable string, no control characters, at most $max characters.
+sub _cs_str {
+    my ($v, $max) = @_;
+    return '' if !defined($v) || ref($v);
+    $v = "$v";
+    $v =~ s/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]//g;
+    $v = substr($v, 0, $max // 200);
+    return $v;
+}
+
+sub _cs_num {
+    my ($v) = @_;
+    return (defined($v) && !ref($v) && $v =~ /^(\d{1,9})(?:\.\d+)?$/) ? int($1) : 0;
+}
+
+sub _cs_bool {
+    my ($v) = @_;
+    return 0 if !defined($v);
+    return $v ? 1 : 0 if ref($v) =~ /Boolean/;
+    return (!ref($v) && $v ne '' && $v ne '0' && $v ne 'false') ? 1 : 0;
+}
+
+# Only plain http(s) URLs without whitespace/quotes/angle brackets.
+sub _cs_url {
+    my ($v) = @_;
+    $v = _cs_str($v, 500);
+    return $v =~ m{^https?://[^\s<>"'\\`]+$} ? $v : '';
+}
+
+# Install command, built only from validated parts. Returns undef if anything is off.
+# $script: optional path/basename from install_methods[].script; $dev: script lives in the dev repository
+sub _cs_command {
+    my ($type, $slug, $script, $prefix, $dev) = @_;
+    my $dir = $CS_TYPE_DIR{$type // ''} // return undef;
+    return undef if !defined($slug) || $slug !~ /^[a-z0-9][a-z0-9._-]{0,99}$/;
+    my $path;
+    if (defined($script) && length($script)) {
+        # allowed: "<name>.sh" (relative to the type dir) or "<dir>/.../<name>.sh" below a known top dir
+        return undef if $script !~ m{^[a-z0-9][a-z0-9._/-]{0,150}\.sh$} || $script =~ m{\.\.|//};
+        $path = $script =~ m{/} ? $script : "$dir/$script";
+        return undef if $path !~ m{^(?:ct|vm|turnkey|tools)/};
+    } else {
+        $path = "$dir/$slug.sh";
+    }
+    my $cmd = qq{bash -c "\$(curl -fsSL @{[ $dev ? $CS_RAW_DEV : $CS_RAW ]}/$path)"};
+    return $prefix ? "$prefix$cmd" : $cmd;
+}
+
+sub _cs_resources {
+    my ($m) = @_;
+    my $r = ref($m->{resources}) eq 'HASH' ? $m->{resources} : {};
+    return {
+        cpu     => _cs_num($r->{cpu}),
+        ram     => _cs_num($r->{ram}),
+        hdd     => _cs_num($r->{hdd}),
+        os      => _cs_str($r->{os}, 40),
+        version => _cs_str($r->{version}, 40),
+    };
+}
+
+# One API record -> compact catalog entry (undef = skip)
+sub _cs_normalise_script {
+    my ($r) = @_;
+    return undef if ref($r) ne 'HASH';
+    return undef if _cs_bool($r->{is_deleted});
+    return undef if ref($r->{platforms}) eq 'ARRAY' && !grep { defined($_) && !ref($_) && $_ eq 'pve' } @{ $r->{platforms} };
+
+    my $slug = _cs_str($r->{slug}, 100);
+    return undef if $slug !~ /^[a-z0-9][a-z0-9._-]{0,99}$/;
+    my $name = _cs_str($r->{name}, 100);
+    $name = $slug if $name eq '';
+
+    my $exp  = ref($r->{expand}) eq 'HASH' ? $r->{expand} : {};
+    my $type = ref($exp->{type}) eq 'HASH' ? _cs_str($exp->{type}->{type}, 20) : '';
+    $type = 'other' if !$CS_TYPE_DIR{$type};
+
+    my @cats = grep { length($_) } map { ref($_) eq 'HASH' ? _cs_str($_->{name}, 60) : '' }
+        (ref($exp->{categories}) eq 'ARRAY' ? @{ $exp->{categories} } : ());
+
+    my @notes;
+    foreach my $n (ref($r->{notes}) eq 'ARRAY' ? @{ $r->{notes} } : ()) {
+        next if ref($n) ne 'HASH';
+        my $t = _cs_str($n->{text}, 600);
+        next if $t eq '';
+        my $nt = _cs_str($n->{type}, 20);
+        push @notes, { type => ($nt =~ /^(?:info|warning|danger)$/ ? $nt : 'info'), text => $t };
+    }
+
+    my $disabled = _cs_bool($r->{is_disabled});
+    my $dev = _cs_bool($r->{is_dev});
+    my @methods = grep { ref($_) eq 'HASH' } (ref($r->{install_methods}) eq 'ARRAY' ? @{ $r->{install_methods} } : ());
+    my ($def) = grep { ($_->{type} // '') eq 'default' } @methods;
+    my ($alp) = grep { ($_->{type} // '') eq 'alpine' } @methods;
+    my $main = $def // $methods[0] // {};
+
+    my @variants;
+    if (!$disabled && $type ne 'other') {
+        if ($def || !$alp) {
+            my $cmd = _cs_command($type, $slug, $def ? $def->{script} : undef, '', $dev);
+            push @variants, { id => 'default', label => 'Default', command => $cmd,
+                resources => _cs_resources($def // {}), config_path => _cs_str($def ? $def->{config_path} : '', 200) } if $cmd;
+        }
+        if ($alp) {
+            my $own = defined($alp->{script}) && length($alp->{script});
+            my $cmd = _cs_command($type, $slug, $own ? $alp->{script} : ($def ? $def->{script} : undef),
+                $own ? '' : 'var_os=alpine ', $dev);
+            push @variants, { id => 'alpine', label => 'Alpine', command => $cmd,
+                resources => _cs_resources($alp), config_path => _cs_str($alp->{config_path}, 200) } if $cmd;
+        }
+    }
+
+    my $updated = _cs_str($r->{script_updated}, 40);
+    $updated = $1 if $updated =~ /^(\d{4}-\d\d-\d\d)/;
+    my $rd = ref($r->{repository_data}) eq 'HASH' ? $r->{repository_data} : {};
+
+    return {
+        slug           => $slug,
+        name           => $name,
+        description    => _cs_str($r->{description}, 2000),
+        type           => $type,
+        categories     => \@cats,
+        logo           => _cs_url($r->{logo}),
+        website        => _cs_url($r->{website}),
+        documentation  => _cs_url($r->{documentation}),
+        page           => "$CS_SITE/$slug",
+        port           => _cs_num($r->{port}),
+        updateable     => _cs_bool($r->{updateable}),
+        privileged     => _cs_bool($r->{privileged}),
+        default_user   => _cs_str($r->{default_user}, 100),
+        default_passwd => _cs_str($r->{default_passwd}, 100),
+        execute_in     => ref($r->{execute_in}) eq 'ARRAY' ? [ map { _cs_str($_, 20) } @{ $r->{execute_in} } ] : [],
+        notes          => \@notes,
+        resources      => _cs_resources($main),
+        version        => _cs_str($rd->{version}, 40),
+        updated        => $updated,
+        variants       => \@variants,
+        disabled       => $disabled,
+        disable_message => $disabled ? _cs_str($r->{disable_message}, 600) : '',
+        dev            => $dev,
+    };
+}
+
+# User-Agent "hotte-pve-tools/<version>" (version from the installed metadata.json if available)
+sub _cs_user_agent {
+    my $v = eval { decode_json(file_get_contents('/usr/share/hotte-pve-tools/metadata.json'))->{version} };
+    return (defined($v) && !ref($v) && $v =~ /^([0-9][0-9A-Za-z.+~-]{0,20})$/) ? "hotte-pve-tools/$1" : 'hotte-pve-tools';
+}
+
+# GET <url> -> decoded JSON. One retry (429/503) with a short back-off. Dies with a readable message.
+sub _cs_http_json {
+    my ($url) = @_;
+    require LWP::UserAgent;
+    my $ua = LWP::UserAgent->new(
+        timeout  => 30,
+        agent    => _cs_user_agent(),
+        max_size => 32 * 1024 * 1024,
+        ssl_opts => { verify_hostname => 1 },
+    );
+    $ua->default_header('Accept' => 'application/json');
+    my $res;
+    for my $try (1 .. 3) {
+        $res = $ua->get($url);
+        last if $res->is_success;
+        # the public API is sometimes flaky (seen: sporadic 400/500 on valid requests): retry
+        my $code = $res->code;
+        last if $try == 3 || ($code != 400 && $code != 429 && $code < 500);
+        my $wait = $res->header('Retry-After') // '';
+        $wait = ($wait =~ /^(\d{1,2})$/) ? $1 : $try * 2;
+        sleep($wait > 10 ? 10 : ($wait || 1));
+    }
+    die "HTTP " . $res->code . " from " . ($url =~ m{^(https?://[^/]+)} ? $1 : 'server') . "\n" if !$res->is_success;
+    my $data = eval { decode_json($res->content) };
+    die "Invalid JSON from server\n" if !defined($data) || ref($data) ne 'HASH';
+    return $data;
+}
+
+# Fetch everything from the API and build the catalog (dies on error).
+sub _cs_fetch_catalog {
+    my @scripts;
+    my $page = 1;
+    my ($total_pages, $skipped) = (1, 0);
+    while ($page <= $total_pages && $page <= 10) {
+        my $url = "$CS_API/script_scripts/records?perPage=500&page=$page&sort=name&expand=categories,type&fields=$CS_FIELDS";
+        my $d = _cs_http_json($url);
+        die "Unexpected response (no items)\n" if ref($d->{items}) ne 'ARRAY';
+        foreach my $r (@{ $d->{items} }) {
+            my $s = _cs_normalise_script($r);
+            if ($s) { push @scripts, $s; } else { $skipped++; }
+        }
+        $total_pages = _cs_num($d->{totalPages}) || 1;
+        $page++;
+    }
+    die "Catalog is empty\n" if !@scripts;
+
+    my %count;
+    foreach my $s (@scripts) { $count{$_}++ for @{ $s->{categories} }; }
+    my @cats;
+    my $cd = eval { _cs_http_json("$CS_API/script_categories/records?perPage=100&fields=id,name,icon,sort_order") };
+    my %seen;
+    foreach my $c (ref($cd) eq 'HASH' && ref($cd->{items}) eq 'ARRAY' ? @{ $cd->{items} } : ()) {
+        next if ref($c) ne 'HASH';
+        my $n = _cs_str($c->{name}, 60);
+        next if $n eq '' || $seen{$n}++ || !$count{$n};
+        push @cats, { name => $n, icon => _cs_str($c->{icon}, 30), sort_order => _cs_num($c->{sort_order}), count => $count{$n} };
+    }
+    # categories only referenced by scripts (categories request failed or incomplete)
+    push @cats, map { { name => $_, icon => '', sort_order => 999, count => $count{$_} } } grep { !$seen{$_} } sort keys %count;
+    @cats = sort { $a->{sort_order} <=> $b->{sort_order} || lc($a->{name}) cmp lc($b->{name}) } @cats;
+
+    @scripts = sort { lc($a->{name}) cmp lc($b->{name}) } @scripts;
+    return {
+        fetched    => time(),
+        source     => 'https://db.community-scripts.org',
+        project    => 'https://community-scripts.org',
+        license    => 'MIT',
+        total      => scalar(@scripts),
+        skipped    => $skipped,
+        scripts    => \@scripts,
+        categories => \@cats,
+    };
+}
+
+sub _cs_read_cache {
+    return undef if !-f $CS_CACHE;
+    my $c = eval { decode_json(file_get_contents($CS_CACHE, 32 * 1024 * 1024)) };
+    return (ref($c) eq 'HASH' && ref($c->{scripts}) eq 'ARRAY' && $c->{fetched}) ? $c : undef;
+}
+
+sub _cs_write_cache {
+    my ($catalog) = @_;
+    mkdir($CS_CACHE_DIR, 0755) if !-d $CS_CACHE_DIR;
+    my $tmp = "$CS_CACHE.tmp.$$";
+    open(my $fh, '>', $tmp) or die "Cannot write cache: $!\n";
+    print $fh encode_json($catalog);
+    close($fh) or die "Cannot write cache: $!\n";
+    rename($tmp, $CS_CACHE) or do { unlink($tmp); die "Cannot write cache: $!\n"; };
+}
+
+__PACKAGE__->register_method({
+    name      => 'community_scripts',
+    path      => 'community-scripts',
+    method    => 'GET',
+    proxyto   => 'node',
+    protected => 1, # outbound HTTPS + cache file in /var/cache needs root
+    description => 'Catalog of community-scripts/ProxmoxVE (metadata from db.community-scripts.org, cached 24 h). ' .
+        'Read-only: returns install commands, never runs them.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Audit']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node  => get_standard_option('pve-node'),
+            force => { type => 'boolean', optional => 1, description => 'Refresh the cache now (ignored if it is younger than 60 s).' },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my $cache = _cs_read_cache();
+        my $age = $cache ? time() - $cache->{fetched} : undef;
+        my $fresh = $cache && $age >= 0 && $age < $CS_TTL;
+
+        if ($fresh && !($param->{force} && $age >= $CS_MIN_FORCE)) {
+            return { %$cache, cached => 1, stale => 0 };
+        }
+
+        my $catalog = eval { _cs_fetch_catalog() };
+        if (my $err = $@) {
+            $err =~ s/\s+$//;
+            $err = substr($err, 0, 300);
+            warn "homelab-tools: community-scripts: fetch failed: $err
+";
+            return { %$cache, cached => 1, stale => 1, error => $err } if $cache;
+            die "Could not load the Community Scripts catalog: $err\n";
+        }
+        eval { _cs_write_cache($catalog) };
+        warn "homelab-tools: community-scripts: $@" if $@;
+        return { %$catalog, cached => 0, stale => 0 };
+    },
+});
 
 # ################################################################
 # HELPER FUNCTIONS

@@ -69,6 +69,12 @@
             "enabled": true
         },
         {
+            "id": "community-scripts",
+            "name": "Community Scripts",
+            "description": "Catalog of the community-scripts/ProxmoxVE project; copy the install command and open the node shell (never runs scripts itself)",
+            "enabled": true
+        },
+        {
             "id": "network-wizard",
             "name": "Network Wizard",
             "description": "Private NAT network for hosted servers (bridge, masquerading, hairpin, IPv6)",
