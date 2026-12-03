@@ -11,6 +11,15 @@ Stand: **v0.9.0** — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (g
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
 **Ausnahme: Benutzerhandbuch `docs/HANDBUCH.md` (Deutsch)** – bei jeder Änderung an Bedienung, GUI oder Installation mitpflegen.
 
+**Doku-Pflicht (Wunsch des Nutzers, 2026-12-03):** Jede Änderung pflegt im selben Commit `CHANGELOG.md`
+(Abschnitt `[Unreleased]` bzw. die neue Version), diese `CLAUDE.md` (Architektur, Regeln, offene Punkte) und
+je nach Thema `docs/HANDBUCH.md`, `docs/API.md`, `docs/TESTING.md`, `README.md`.
+
+**Testhost:** PVE 9.3.1 mit dem Plugin als .deb; Zugangsdaten nur lokal beim Betreuer (nicht im Repo).
+Nur ungefährliche Tests (kein echtes Aussperren); Rollback nur mit harmlosen Änderungen prüfen.
+GUI-Pfad testen über die HTTPS-API mit temporärem Token (`pveum user token add root@pam <name> --privsep 0`,
+danach wieder löschen) – **nicht nur `pvesh`**, siehe Taint-Regel.
+
 ## Architektur
 
 - **Backend:** ein Perl-Modul `PVE/API2/HomelabTools.pm` (`PVE::RESTHandler`), eingehängt als Subclass unter
@@ -95,6 +104,12 @@ Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) i
   (`PUT /nodes/{node}/config`, `acme=account=..,domains=a;b`, Standalone/http-01 – nicht `acmedomainN`, das ist
   nur für DNS-Plugins) und bestellt (`POST .../certificates/acme/certificate`). ACME-Konto legt der Nutzer selbst
   an (ToS-Bestätigung).
+
+**Taint-Modus (gefunden 2026-12-03 auf dem Testhost):** `pvedaemon` und `pveproxy` laufen mit `perl -T`.
+Werte aus Dateien (JSON-Configs, `/proc`, Befehlsausgaben) und deren Hash-*Werte* sind tainted; als Argument an
+`run_command`/`exec` → `Insecure dependency in exec`. `pvesh` läuft ohne `-T` und sieht den Fehler nicht.
+Daher: jeden solchen Wert vor `run_command` per Regex untainten (`($x) = $x =~ /^(\d+)$/`), Fehler nie still
+schlucken (mindestens loggen / im Ergebnis melden). Hash-Schlüssel sind nie tainted.
 
 Weitere Regeln (seit 0.8.0):
 - **protected vs. pveproxy:** nicht-protected Calls laufen in pveproxy als `www-data`. Alles, was root braucht

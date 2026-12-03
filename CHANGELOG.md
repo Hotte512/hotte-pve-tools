@@ -7,6 +7,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased] - 0.10.0
+
+### Fixed
+- **Reverse Proxy showed the NPMplus LXC as "Stopped"** although it was running. `pvedaemon` runs Perl in taint
+  mode; the CT ID read from the config file was passed to `pct` unchecked and the call failed silently.
+
 ## [0.9.0] - 2026-12-02
 
 Not yet tested on a real host (see `docs/TESTING.md`, items 27-38).
