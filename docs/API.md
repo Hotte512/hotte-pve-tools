@@ -518,6 +518,30 @@ pools: [{ name, health, size, alloc, free, frag, cap, scan, errors }], smartctl 
 `{ certificates: [{ source, name, domains, issuer, subject, notafter, days_left, file }], note }` — PVE certificates
 of all nodes, the cluster CA and NPMplus certificates (only on the node that runs the NPMplus CT, otherwise `note`).
 
+## Community Scripts
+
+### `GET community-scripts` — `Sys.Audit` on `/nodes/{node}`, protected, proxied
+
+Parameter: `force` (boolean, optional) refreshes the cache; ignored while the cache is younger than 60 s.
+
+Catalog of community-scripts/ProxmoxVE. Metadata comes from the public PocketBase API `https://db.community-scripts.org`
+(not versioned, so the parser is tolerant) and is cached for 24 h in `/var/cache/hotte-pve-tools/community-scripts.json`.
+If the refresh fails, the stale cache is returned with `stale: 1` and `error`; without a cache the call fails.
+Requests use the User-Agent `hotte-pve-tools/<version>` and are retried (3 tries) on 400/429/5xx.
+
+`{ scripts: [{ slug, name, description, type (lxc|vm|addon|pve|turnkey|other), categories[], logo, website, documentation,
+page, port, updateable, privileged, default_user, default_passwd, execute_in[], notes: [{type (info|warning|danger), text}],
+resources: {cpu, ram (MB), hdd (GB), os, version}, version, updated, variants: [{id (default|alpine), label, command,
+resources, config_path}], disabled, disable_message, dev }], categories: [{name, icon, sort_order, count}], total,
+skipped, fetched, source, project, license, cached, stale, error }`.
+
+Scripts with `platforms` lacking `pve` and deleted scripts are dropped; disabled ones are kept (flag `disabled`, no
+variants). `command` is built server-side from the validated slug/script path (`[a-z0-9._/-]`, no `..`) as
+`bash -c "$(curl -fsSL https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/<dir>/<file>.sh)"`
+(`dir`: lxc→`ct`, vm→`vm`, pve→`tools/pve`, addon→`tools/addon`, turnkey→`turnkey`; scripts flagged `dev` come from the
+`ProxmoxVED` repository; the Alpine variant is prefixed with `var_os=alpine ` unless it has its own script).
+The API never executes a command.
+
 ---
 
 ## Single Node Mode

@@ -52,7 +52,7 @@ console (F12) and select the node.
 
 | # | Check | Expected |
 |---|-------|----------|
-| 1 | Node menu | Entries *Backup Tasks*, *Certificates*, *Disk Health*, *Host Backup*, *IP Overview*, *Port Forwarding*, *Reverse Proxy*, *Simple Firewall*, *Single Node*, *Network Storage* at the end; all native entries still work |
+| 1 | Node menu | Entries *Backup Tasks*, *Certificates*, *Community Scripts*, *Disk Health*, *Host Backup*, *IP Overview*, *Port Forwarding*, *Reverse Proxy*, *Simple Firewall*, *Single Node*, *Network Storage* at the end; all native entries still work |
 | 2 | Browser console | No errors mentioning `homelab` |
 | 3 | Select *Backup Tasks*, reload page (F5) | Same tab is selected again |
 | 4 | *Network Storage* | Lists NFS/CIFS storages (empty grid if none) |
@@ -93,6 +93,13 @@ console (F12) and select the node.
 | 36 | `.deb`: `apt install ./hotte-pve-tools_0.9.0_all.deb` | Same result as `install.sh install`; `dpkg -s hotte-pve-tools` installed |
 | 37 | `.deb`: simulate a pve-manager update: `apt install --reinstall pve-manager` | Output contains "Re-applying Hotte Lab Tools patches"; menu still there after Ctrl+Shift+R |
 | 38 | `.deb`: `apt remove hotte-pve-tools` | Patches removed (`grep -c homelab` = 0 in both files), PVE UI stock |
+| 39 | *Community Scripts* (node needs outbound HTTPS) | Warning banner on top; catalog with ~870 scripts and 28 categories loads (first load can take up to a minute); status shows the fetch time; `/var/cache/hotte-pve-tools/community-scripts.json` exists |
+| 40 | Search "adguard", type *LXC*, category *Adblock & DNS*; select *AdGuard Home* | Detail panel with notes, port 3000, resources; variants *Default* and *Alpine*; command changes with the variant (Alpine: `var_os=alpine bash -c ...`) |
+| 41 | *Copy command*, paste into a text field | Exact command text; the *Review script* link opens the script on GitHub |
+| 42 | *Open Shell* | Node shell opens in a new window, nothing typed or started; as a user without `Sys.Console` the button is grey |
+| 43 | Select a VM script (*haos-vm*) and an add-on/PVE tool (*post-pve-install*) | Commands use `vm/haos-vm.sh` and `tools/pve/post-pve-install.sh`; disabled scripts (e.g. *CasaOS*) only show with *Show disabled scripts* and have no command |
+| 44 | Block outbound HTTPS (or `force` right after expiry) with a cache present | Catalog still shown, status line warns "could not refresh, showing cached data" |
+| 45 | Logos | Appear lazily while scrolling (loaded by the browser from cdn.jsdelivr.net); a broken logo is hidden, no console errors from the plugin |
 
 Optional backup stress test: start a backup, then *Force Kill* → only that
 backup's processes die, `qm config <vmid>` shows no `lock: backup` afterwards.

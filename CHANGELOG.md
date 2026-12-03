@@ -9,6 +9,16 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased] - 0.10.0
 
+### Added
+- **Community Scripts** tab: searchable catalog of the community-scripts/ProxmoxVE project (~870 scripts for LXC, VMs,
+  add-ons and PVE tools) with filters (search, type, category), details (description, notes, default login, port,
+  resources, links) and the install command as shown on the project website, with variants (default/Alpine).
+  **Nothing is run by the plugin:** *Copy command* and *Open Shell* (node shell, needs `Sys.Console`) - you review
+  the script and paste the command yourself. Prominent warning: third-party scripts run as root on the host.
+  Backend `GET community-scripts` (protected, `Sys.Audit`): metadata from the public API `db.community-scripts.org`,
+  cached 24 h in `/var/cache/hotte-pve-tools/community-scripts.json`, stale cache on errors, tolerant parser.
+  Not affiliated with the community-scripts project (MIT licensed catalog data).
+
 ### Fixed
 - **Reverse Proxy showed the NPMplus LXC as "Stopped"** although it was running. `pvedaemon` runs Perl in taint
   mode; the CT ID read from the config file was passed to `pct` unchecked and the call failed silently.

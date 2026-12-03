@@ -23,6 +23,7 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 | [IP Overview](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | All guest/host IPs, duplicate detection |
 | [Disk Health](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | SMART + ZFS pool summary |
 | [Certificates](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | Expiry of PVE and NPMplus certificates |
+| [Community Scripts](#-community-scripts) | 0.10.0 | 🆕 New | Catalog of community-scripts.org: copy the install command, open the node shell (nothing is run for you) |
 
 All tools are grouped under one node menu entry **Hotte Lab Tools**.
 Tabs are only shown to users with the matching privilege (`Sys.Audit` on the node, `Datastore.Audit` for storage).
@@ -330,6 +331,22 @@ For guests on a private bridge (e.g. `vmbr1` with `10.10.10.1/24`) behind one pu
 
 ---
 
+## 📚 Community Scripts
+
+Adds a **"Community Scripts"** tab: a searchable catalog of the [community-scripts/ProxmoxVE](https://community-scripts.org)
+project (LXC, VM, add-on and PVE-tool scripts). Filter by text, type and category, see description, notes, default
+login, port and resources, pick the variant (default/Alpine) and **copy the install command**. *Open Shell* opens the
+node shell (needs `Sys.Console`) so you can paste and run it.
+
+- **The plugin never runs a script.** Third-party scripts run as root on the host: read them first (the tab links the
+  script), take a backup. Not affiliated with the community-scripts project.
+- Catalog data comes from the public API `db.community-scripts.org` (MIT), cached for 24 hours on the node
+  (`/var/cache/hotte-pve-tools/`); the node needs outbound HTTPS. Your browser loads the small logos directly from
+  `cdn.jsdelivr.net` (hotlinked, lazy).
+- `GET community-scripts[?force=1]`
+
+---
+
 ## 🔌 Single Node Mode
 
 Adds a **"Single Node"** tab to the node view.
@@ -422,7 +439,8 @@ hotte-pve-tools/
     ├── NetworkWizard.js        # ExtJS panel: Network Wizard (private NAT network)
     ├── IpOverview.js           # ExtJS panel: IP Overview
     ├── DiskHealth.js           # ExtJS panel: Disk Health
-    └── Certificates.js         # ExtJS panel: Certificates
+    ├── Certificates.js         # ExtJS panel: Certificates
+    └── CommunityScripts.js     # ExtJS panel: Community Scripts catalog
 ```
 
 ### How It Works

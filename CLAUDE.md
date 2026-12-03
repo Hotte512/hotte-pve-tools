@@ -66,6 +66,7 @@ packaging/debian/, build-deb.sh, .github/workflows/build.yml   .deb-Paket
 www/IpOverview.js             Tab "IP Overview"
 www/DiskHealth.js             Tab "Disk Health"
 www/Certificates.js           Tab "Certificates"
+www/CommunityScripts.js     Tab "Community Scripts" (Katalog, Befehl kopieren, Node-Shell öffnen)
 docs/API.md                   REST-Referenz
 docs/TESTING.md               Testanleitung für PVE-Testhost
 docs/HANDBUCH.md              Benutzerhandbuch (Deutsch, Installation + Bedienung)
@@ -87,6 +88,7 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Host Backup | `GET host-backup-status/-snapshots/-fingerprint/-key`, `POST host-backup-config/-test/-run/-restore` (run/restore = Worker-Task) | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
 | Port Forwarding | `GET nat-status`, `POST/DELETE nat-forward`, `POST/DELETE nat-masquerade`, `POST nat-options` | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
 | IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET disk-health`, `GET certificates` | Sys.Audit |
+| Community Scripts | `GET community-scripts[?force=1]` (protected, proxyto node, Cache 24 h) | Sys.Audit auf `/nodes/{node}` (Shell-Knopf im GUI: Sys.Console) |
 | Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück) | Sys.Audit / Sys.Modify (+VM.Allocate) |
 
 Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in eigenem LXC, Caddy komplett entfernt.
@@ -123,6 +125,26 @@ HTTPS mit Temp-Token auf und vergleicht mit `pvesh` (fängt Taint-Fehler); Schre
 `perl -T`-Snippet gegen die Helfer testen (`-I<dir>` mit dem geänderten Modul, `$ENV{PATH}` setzen).
 Weitere Fallen: `lxc-info -H` behält die Labels (`State:`, `IP:`); `PVE::Storage::storage_path` gibt es nicht
 (Mountpoint = `$scfg->{path} // "/mnt/pve/$sid"`).
+
+Community Scripts (seit 0.10.0, nur Katalog – **führt nie etwas aus**):
+- Nutzerentscheidung: Katalog + Befehl kopieren + Node-Shell öffnen, **keine unbeaufsichtigte Ausführung** (kein
+  Worker, kein `qm`/`pct`/`bash`-Aufruf mit Skript-Inhalt). PVE-termproxy kann keinen eigenen Befehl starten
+  (`cmd` nur login|upgrade|ceph_install) → GUI öffnet nur `PVE.Utils.openDefaultConsoleWindow(true, 'shell', undefined, node)`.
+- Datenquelle: öffentliche PocketBase-API `https://db.community-scripts.org` (`script_scripts`, `script_categories`,
+  nicht versioniert → tolerant parsen, jedes Feld längenbegrenzt/zeichengeprüft, Unbekanntes verwerfen). Das GitHub-Repo
+  hat keine JSON-Metadaten mehr. Fehlerhafte Antworten (sporadisch 400/500) → 3 Versuche. Abruf per LWP im Prozess
+  (kein exec, kein Taint-Problem); `fields=` hält die Antwort klein (~1,3 MB für ~890 Skripte, 2 Seiten à 500).
+- Cache `/var/cache/hotte-pve-tools/community-scripts.json` (24 h, atomar per rename, knotenlokal → deshalb `protected`).
+  `force=1` wird bei Cache < 60 s ignoriert (Rate-Limit). Bei Abruffehler: alter Cache mit `stale`+`error`.
+  `PVE::Tools::file_get_contents` hat Standard-Limit 32 KB → für den Cache explizit 32 MB übergeben.
+- Befehl wird serverseitig gebaut (`_cs_command`): `bash -c "$(curl -fsSL <raw-base>/<dir>/<datei>.sh)"`; dir je Typ
+  lxc→ct, vm→vm, pve→tools/pve, addon→tools/addon, turnkey→turnkey; Datei = `install_methods[].script` (kann schon
+  `ct/…`/`vm/…`/`tools/…` enthalten) sonst `<slug>.sh`; Alpine ohne eigenes Skript → Präfix `var_os=alpine `.
+  Slug/Pfad nur `[a-z0-9._/-]`, kein `..`. `is_dev`-Skripte liegen im Repo `ProxmoxVED` (geprüft 2026-12-03: ~860 von
+  865 URLs 200; 4 dev-Skripte + `alpine-openbao` sind upstream inkonsistent/404). Deleted und `platforms` ohne `pve`
+  werden verworfen, `is_disabled` bleibt (Flag, keine Befehle).
+- Lizenz MIT (Katalogdaten/Skripte), Hinweis „nicht verbunden mit community-scripts“ und Root-Warnung im Tab Pflicht.
+  Logos nur per Hotlink (jsdelivr/selfh.st) aus dem Browser, lazy, nicht gebündelt.
 
 Weitere Regeln (seit 0.8.0):
 - **protected vs. pveproxy:** nicht-protected Calls laufen in pveproxy als `www-data`. Alles, was root braucht
@@ -197,6 +219,10 @@ Tabs nach Rechten, Reverse Proxy im Cluster (`proxyto_callback`), fehlendes `pro
 
 **Erledigt in 0.9.0:** .deb mit Re-Patch-Trigger, Menü-Gruppe, Hetzner/Network Wizard, Hairpin-NAT,
 IPv6-Forwarding, Host-Backup-Benachrichtigung, Proxmox-VE-Route mit ACME-Weiterleitung.
+
+**Offen aus 0.10.0 (Community Scripts) – im Browser prüfen**
+- GUI nur per `node --check` geprüft: Segmented-Button der Varianten, `Ext.toast`, Open Shell (xterm.js-Fenster),
+  Clipboard-API, Logo-Lazy-Loading, Kategorie-Auswahl/Filter. Erstladen dauert bis ~1 Min (API langsam/flaky).
 
 **Offen aus 0.9.0 – auf dem Testhost verifizieren**
 - dpkg-Trigger (`apt install --reinstall pve-manager`), `prerm` beim Entfernen, Installer ohne TTY.
