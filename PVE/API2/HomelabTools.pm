@@ -3317,40 +3317,200 @@ sub _qemu_running {
     return ($pid && $pid =~ /^(\d+)$/ && -d "/proc/$1") ? 1 : 0;
 }
 
-# MAC (lowercase) => [ip/prefix, ...] from the QEMU guest agent
+# Strip the prefix length from "a.b.c.d/24"
+sub _ip_noprefix {
+    my ($ip) = @_;
+    $ip //= '';
+    $ip =~ s{/.*$}{};
+    return $ip;
+}
+
+sub _is_ipv4 {
+    return ($_[0] // '') =~ /^\d{1,3}(?:\.\d{1,3}){3}(?:\/\d+)?$/ ? 1 : 0;
+}
+
+# Addresses that are never useful as a guest address
+sub _ip_ignored {
+    return ($_[0] // '') =~ /^(?:127\.|169\.254\.|::1(?:\/|$)|fe80:)/i ? 1 : 0;
+}
+
+# First line of an error, trimmed and length-limited (for the GUI)
+sub _short_error {
+    my ($err) = @_;
+    $err = "$err";
+    $err =~ s/^\s+//;
+    ($err) = split(/\n/, $err, 2);
+    $err //= '';
+    $err =~ s/\s+$//;
+    $err = substr($err, 0, 200) if length($err) > 200;
+    return $err;
+}
+
+# Is the QEMU guest agent enabled in the VM config (agent: 1 / enabled=1)?
+sub _qemu_agent_enabled {
+    my ($cfg) = @_;
+    my $v = $cfg->{agent} // '';
+    my $agent = _parse_kv_list($v);
+    return ($v =~ /^1\b/ || ($agent->{enabled} // '') eq '1') ? 1 : 0;
+}
+
+# (MAC (lowercase) => [ip/prefix, ...], error) from the QEMU guest agent
 sub _qemu_agent_ips {
-    my ($vmid) = @_;
-    my $json = '';
+    my ($vmid, $timeout) = @_;
+    my ($json, $errtxt) = ('', '');
     eval {
         run_command(['qm', 'guest', 'cmd', $vmid, 'network-get-interfaces'],
-            outfunc => sub { $json .= $_[0]; }, errfunc => sub {}, timeout => 8);
+            outfunc => sub { $json .= $_[0]; }, errfunc => sub { $errtxt .= $_[0] . "\n"; },
+            timeout => $timeout // 8);
     };
-    my $list = eval { decode_json($json) } // [];
+    if (my $err = $@) {
+        my $msg = _short_error($errtxt ne '' ? $errtxt : $err);
+        $msg = 'timeout waiting for the guest agent' if $err =~ /got timeout/i;
+        return ({}, $msg);
+    }
+    my $list = eval { decode_json($json) };
+    return ({}, 'unexpected guest agent answer') if ref($list) ne 'ARRAY';
     my %res;
-    foreach my $if (ref($list) eq 'ARRAY' ? @$list : ()) {
+    foreach my $if (@$list) {
+        next if ref($if) ne 'HASH';
         my $mac = lc($if->{'hardware-address'} // '');
         next if !$mac || $mac eq '00:00:00:00:00:00';
         foreach my $a (@{ $if->{'ip-addresses'} // [] }) {
             my $ip = $a->{'ip-address'} // next;
-            next if $ip =~ /^(?:127\.|::1$|fe80:)/i;
+            next if _ip_ignored($ip);
             push @{ $res{$mac} }, "$ip/" . ($a->{prefix} // '');
         }
     }
-    return \%res;
+    return (\%res, '');
 }
 
-# (running, [ips]) for a CT via lxc-info
+# Running state of a CT via lxc-info
 sub _lxc_info {
     my ($vmid) = @_;
-    my ($running, @ips) = (0);
+    my $running = 0;
     eval {
-        run_command(['lxc-info', '-n', $vmid, '-s', '-i', '-H'], outfunc => sub {
-            my $l = $_[0];
-            if ($l =~ /^(?:State:\s*)?RUNNING\s*$/) { $running = 1; }
-            elsif ($l =~ /^(?:IP:\s*)?([0-9a-fA-F.:]+)\s*$/ && $1 !~ /^(?:127\.|::1$|fe80:)/i) { push @ips, $1; }
+        run_command(['lxc-info', '-n', $vmid, '-s', '-H'], outfunc => sub {
+            $running = 1 if $_[0] =~ /^(?:State:\s*)?RUNNING\s*$/;
         }, errfunc => sub {}, noerr => 1, timeout => 5);
     };
-    return ($running, \@ips);
+    return $running;
+}
+
+# (MAC (lowercase) => [ip/prefix, ...], error) of a running CT. lxc-info does not map
+# addresses to interfaces and `pct exec ... ip` fails in minimal CTs (busybox), so the
+# network namespace of the CT init process is entered from the host side.
+sub _lxc_live_ips {
+    my ($vmid) = @_;
+    my $pid;
+    eval {
+        run_command(['lxc-info', '-n', $vmid, '-p', '-H'], outfunc => sub {
+            $pid = $1 if $_[0] =~ /^(?:PID:\s*)?(\d+)\s*$/;
+        }, errfunc => sub {}, noerr => 1, timeout => 5);
+    };
+    return ({}, 'cannot determine the init PID of the CT') if !$pid;
+    my ($json, $errtxt) = ('', '');
+    eval {
+        run_command(['nsenter', "--net=/proc/$pid/ns/net", 'ip', '-j', 'addr'],
+            outfunc => sub { $json .= $_[0]; }, errfunc => sub { $errtxt .= $_[0] . "\n"; }, timeout => 8);
+    };
+    if (my $err = $@) {
+        return ({}, _short_error($errtxt ne '' ? $errtxt : $err));
+    }
+    my $list = eval { decode_json($json) };
+    return ({}, 'unexpected ip output') if ref($list) ne 'ARRAY';
+    my %res;
+    foreach my $if (@$list) {
+        next if ref($if) ne 'HASH';
+        my $mac = lc($if->{address} // '');
+        next if !$mac || $mac eq '00:00:00:00:00:00';
+        foreach my $a (@{ $if->{addr_info} // [] }) {
+            my $ip = $a->{local} // next;
+            next if _ip_ignored($ip);
+            push @{ $res{$mac} }, "$ip/" . ($a->{prefixlen} // '');
+        }
+    }
+    return (\%res, '');
+}
+
+# One row per guest network interface (or one empty row for guests without NICs) of
+# this node. Shared by ip-overview and guest-ips.
+#   live_status: agent | agent-off | agent-error | lxc | stopped
+#   effective_ip: the static configured IPv4, or the live IPv4 if the config says
+#                 dhcp/auto/manual/empty; effective_source: config | live | ''
+sub _ip_guest_rows {
+    my ($node, %opt) = @_;
+    my $vmlist = PVE::Cluster::get_vmlist() // {};
+    my @rows;
+
+    foreach my $vmid (sort { $a <=> $b } keys %{ $vmlist->{ids} // {} }) {
+        my $vm = $vmlist->{ids}->{$vmid};
+        next if ($vm->{node} // '') ne $node;
+        my $type = $vm->{type} // '';
+        next if $type ne 'qemu' && $type ne 'lxc';
+        my $cfg = _guest_config_lines($type, $vmid);
+        my $name = $type eq 'qemu' ? ($cfg->{name} // '') : ($cfg->{hostname} // '');
+
+        my ($running, $live, $live_status, $live_error) = (0, {}, 'stopped', '');
+        if ($type eq 'qemu') {
+            $running = _qemu_running($vmid);
+            if (!$running) {
+                $live_status = 'stopped';
+            } elsif (!_qemu_agent_enabled($cfg)) {
+                $live_status = 'agent-off';
+            } else {
+                ($live, $live_error) = _qemu_agent_ips($vmid, $opt{agent_timeout});
+                $live_status = $live_error ne '' ? 'agent-error' : 'agent';
+            }
+        } else {
+            $running = _lxc_info($vmid);
+            if ($running) {
+                ($live, $live_error) = _lxc_live_ips($vmid);
+                $live_status = 'lxc';
+            }
+        }
+
+        my $found = 0;
+        foreach my $key (sort { ($a =~ /(\d+)/)[0] <=> ($b =~ /(\d+)/)[0] } grep { /^net\d+$/ } keys %$cfg) {
+            my $net = _parse_kv_list($cfg->{$key});
+            my ($mac, $cfg_ip) = ('', '');
+            if ($type eq 'qemu') {
+                foreach my $m (qw(virtio e1000 e1000e rtl8139 vmxnet3)) {
+                    $mac = $net->{$m}, last if $net->{$m};
+                }
+                (my $n = $key) =~ s/^net//;
+                my $ipc = _parse_kv_list($cfg->{"ipconfig$n"} // '');
+                $cfg_ip = join(' ', grep { $_ } ($ipc->{ip}, $ipc->{ip6}));
+            } else {
+                $mac = $net->{hwaddr} // '';
+                $cfg_ip = join(' ', grep { $_ } ($net->{ip}, $net->{ip6}));
+            }
+            my $live_ips = $live->{lc($mac)} // [];
+
+            my ($eff, $eff_src) = ('', '');
+            my ($static4) = grep { _is_ipv4($_) } split(/\s+/, $cfg_ip);
+            if ($static4) {
+                ($eff, $eff_src) = ($static4, 'config');
+            } else {
+                my ($live4) = grep { _is_ipv4($_) } @$live_ips;
+                ($eff, $eff_src) = ($live4, 'live') if $live4;
+            }
+
+            push @rows, {
+                vmid => int($vmid), name => $name, type => $type, running => $running ? 1 : 0,
+                net => $key, bridge => $net->{bridge} // '', vlan => $net->{tag} // '',
+                mac => uc($mac), config_ip => $cfg_ip, live_ips => $live_ips,
+                firewall => $net->{firewall} ? 1 : 0,
+                live_status => $live_status, live_error => $live_error,
+                effective_ip => $eff, effective_source => $eff_src,
+            };
+            $found = 1;
+        }
+        push @rows, { vmid => int($vmid), name => $name, type => $type, running => $running ? 1 : 0,
+            net => '', bridge => '', vlan => '', mac => '', config_ip => '', live_ips => [], firewall => 0,
+            live_status => $live_status, live_error => $live_error, effective_ip => '', effective_source => '' }
+            if !$found;
+    }
+    return \@rows;
 }
 
 __PACKAGE__->register_method({
@@ -3358,8 +3518,8 @@ __PACKAGE__->register_method({
     path      => 'ip-overview',
     method    => 'GET',
     proxyto   => 'node',
-    protected => 1, # guest agent / lxc-info need root
-    description => 'IP addresses of all guests of this node (configured and live) and of the host, with duplicate detection.',
+    protected => 1, # guest agent / lxc-info / nsenter need root
+    description => 'IP addresses of all guests of this node (configured, live and effective) and of the host, with duplicate detection.',
     permissions => {
         check => ['perm', '/nodes/{node}', ['Sys.Audit']],
     },
@@ -3372,75 +3532,76 @@ __PACKAGE__->register_method({
     returns => { type => 'object' },
     code => sub {
         my ($param) = @_;
-        my $node = $param->{node};
-        my $vmlist = PVE::Cluster::get_vmlist() // {};
-        my @rows;
-
-        foreach my $vmid (sort { $a <=> $b } keys %{ $vmlist->{ids} // {} }) {
-            my $vm = $vmlist->{ids}->{$vmid};
-            next if ($vm->{node} // '') ne $node;
-            my $type = $vm->{type} // '';
-            next if $type ne 'qemu' && $type ne 'lxc';
-            my $cfg = _guest_config_lines($type, $vmid);
-            my $name = $type eq 'qemu' ? ($cfg->{name} // '') : ($cfg->{hostname} // '');
-
-            my ($running, $live, $ct_ips) = (0, {}, []);
-            if ($type eq 'qemu') {
-                $running = _qemu_running($vmid);
-                my $agent = _parse_kv_list($cfg->{agent} // '');
-                my $agent_on = ($cfg->{agent} // '') =~ /^1\b/ || ($agent->{enabled} // '') eq '1';
-                $live = _qemu_agent_ips($vmid) if $running && $agent_on;
-            } else {
-                ($running, $ct_ips) = _lxc_info($vmid);
-            }
-
-            my $found = 0;
-            foreach my $key (sort grep { /^net\d+$/ } keys %$cfg) {
-                my $net = _parse_kv_list($cfg->{$key});
-                my ($mac, $cfg_ip) = ('', '');
-                if ($type eq 'qemu') {
-                    foreach my $m (qw(virtio e1000 e1000e rtl8139 vmxnet3)) {
-                        $mac = $net->{$m}, last if $net->{$m};
-                    }
-                    (my $n = $key) =~ s/^net//;
-                    my $ipc = _parse_kv_list($cfg->{"ipconfig$n"} // '');
-                    $cfg_ip = join(' ', grep { $_ } ($ipc->{ip}, $ipc->{ip6}));
-                } else {
-                    $mac = $net->{hwaddr} // '';
-                    $cfg_ip = join(' ', grep { $_ } ($net->{ip}, $net->{ip6}));
-                }
-                my $live_ips = $type eq 'qemu' ? ($live->{lc($mac)} // []) : ($found ? [] : $ct_ips);
-                push @rows, {
-                    vmid => int($vmid), name => $name, type => $type, running => $running ? 1 : 0,
-                    net => $key, bridge => $net->{bridge} // '', vlan => $net->{tag} // '',
-                    mac => uc($mac), config_ip => $cfg_ip, live_ips => $live_ips,
-                    firewall => $net->{firewall} ? 1 : 0,
-                };
-                $found = 1;
-            }
-            push @rows, { vmid => int($vmid), name => $name, type => $type, running => $running ? 1 : 0,
-                net => '', bridge => '', vlan => '', mac => '', config_ip => '', live_ips => [], firewall => 0 }
-                if !$found;
-        }
-
+        my $rows = _ip_guest_rows($param->{node});
         my $host = _host_ipv4_ifaces();
 
         # duplicate detection (address without prefix)
         my %seen;
         my $addrs_of = sub {
             my ($r) = @_;
-            my @a = map { (split('/', $_))[0] } grep { $_ && !/^(?:dhcp|auto|manual)$/i } (split(/\s+/, $r->{config_ip} // ''), @{ $r->{live_ips} });
+            my @a = map { _ip_noprefix($_) } grep { $_ && !/^(?:dhcp|auto|manual)$/i } (split(/\s+/, $r->{config_ip} // ''), @{ $r->{live_ips} });
             my %u = map { $_ => 1 } @a;
             return keys %u;
         };
-        foreach my $r (@rows) { push @{ $seen{$_} }, "$r->{vmid}" foreach $addrs_of->($r); }
-        foreach my $h (@$host) { push @{ $seen{(split('/', $_))[0]} }, "host:$h->{name}" foreach @{ $h->{ips} }; }
-        foreach my $r (@rows) {
+        foreach my $r (@$rows) { push @{ $seen{$_} }, "$r->{vmid}" foreach $addrs_of->($r); }
+        foreach my $h (@$host) { push @{ $seen{_ip_noprefix($_)} }, "host:$h->{name}" foreach @{ $h->{ips} }; }
+        foreach my $r (@$rows) {
             my @dups = grep { my %o = map { $_ => 1 } @{ $seen{$_} }; scalar(keys %o) > 1 } $addrs_of->($r);
             $r->{duplicate} = join(' ', @dups);
         }
 
-        return { guests => \@rows, host => $host };
+        return { guests => $rows, host => $host };
+    },
+});
+
+# ============================================================
+# GET /api2/json/nodes/{node}/homelab-tools/guest-ips
+# Light variant for pickers (e.g. the port forward dialog)
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'guest_ips',
+    path      => 'guest-ips',
+    method    => 'GET',
+    proxyto   => 'node',
+    protected => 1, # guest agent / lxc-info / nsenter need root
+    description => 'Guests of this node with their usable IPv4 addresses (configured or live), optionally filtered by bridge.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Audit']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            bridge => {
+                type => 'string', optional => 1, maxLength => 15, pattern => '[A-Za-z][A-Za-z0-9_.\-]{0,14}',
+                description => 'Only list addresses of interfaces attached to this bridge.',
+            },
+        },
+    },
+    returns => { type => 'array' },
+    code => sub {
+        my ($param) = @_;
+        my $bridge = $param->{bridge} // '';
+        my $rows = _ip_guest_rows($param->{node}, agent_timeout => 4);
+        my (@order, %guests);
+        foreach my $r (@$rows) {
+            my $g = $guests{$r->{vmid}};
+            if (!$g) {
+                $g = $guests{$r->{vmid}} = { vmid => int($r->{vmid}), name => $r->{name}, type => $r->{type},
+                    running => $r->{running}, live_status => $r->{live_status}, live_error => $r->{live_error}, ips => [] };
+                push @order, $r->{vmid};
+            }
+            next if $bridge ne '' && $r->{bridge} ne $bridge;
+            my %have;
+            my @cand = ((map { [$_, 'config'] } grep { _is_ipv4($_) } split(/\s+/, $r->{config_ip})),
+                        (map { [$_, 'live'] } grep { _is_ipv4($_) } @{ $r->{live_ips} }));
+            foreach my $c (@cand) {
+                my $ip = _ip_noprefix($c->[0]);
+                next if $have{$ip}++;
+                push @{ $g->{ips} }, { ip => $ip, source => $c->[1], bridge => $r->{bridge}, net => $r->{net} };
+            }
+        }
+        return [ map { $guests{$_} } @order ];
     },
 });
 

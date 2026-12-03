@@ -501,7 +501,20 @@ The wizard refuses to start while `GET /nodes/{node}/network` reports pending ch
 
 `{ guests: [{ vmid, name, type, running, net, bridge, vlan, mac, config_ip, live_ips[], duplicate, firewall }],
 host: [{ name, ips[], default_route }] }`. Live IPs come from the QEMU guest agent (only if `agent` is enabled) and
-`lxc-info`. `duplicate` lists addresses that are used by more than one guest/host interface.
+`nsenter` (network namespace of the CT init process, mapped to the NIC by MAC). `duplicate` lists addresses that are
+used by more than one guest/host interface.
+
+Per row also: `live_status` (`agent` | `agent-off` = agent not enabled in the VM config | `agent-error` | `lxc` |
+`stopped`), `live_error` (reason, empty if none; also set for `lxc` if the CT lookup failed), `effective_ip` (the
+static configured IPv4, or the live IPv4 if the config says dhcp/auto/manual/empty) and `effective_source`
+(`config` | `live` | empty).
+
+### `GET guest-ips` — `Sys.Audit` on `/nodes/{node}`, protected, proxied
+
+Optional parameter `bridge` (only interfaces on this bridge). Returns
+`[{ vmid, name, type, running, live_status, live_error, ips: [{ ip, source: config|live, bridge, net }] }]`; `ip` is
+IPv4 without prefix. Used by the guest picker of the *Add port forward* dialog. The guest agent is only asked if
+`agent` is enabled (timeout 4 s per VM).
 
 ## Disk Health
 

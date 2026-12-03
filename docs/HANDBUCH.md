@@ -285,6 +285,8 @@ Für Gäste in einem privaten Netz hinter einer öffentlichen IP, z. B. ein Root
 - Oben: Status (Regeln aktiv, IP-Forwarding) und die IP-Adressen des Hosts.
 - **Port forwards → Add**: eingehende Schnittstelle (öffentlich, vorausgewählt die mit der Standardroute), Protokoll
   (TCP, UDP, beides), öffentlicher Port oder Bereich (`60000-60010`), Ziel-IP des Gastes und optional Ziel-Port.
+  Die Ziel-IP wählst du über *Guest* (VM/CT dieses Knotens) und *Guest address* aus – bevorzugt Adressen im privaten
+  Netz, nicht an der Uplink-Bridge – oder trägst sie von Hand ein.
   **Presets**: Web (80 + 443), SSH auf 2222 → 22, WireGuard (51820/udp), Plex (32400), Minecraft (25565) – dann nur
   noch Schnittstelle und Ziel-IP angeben.
 - **Masquerading → Add**: privates Netz (`10.10.10.0/24`) und ausgehende Schnittstelle (`vmbr0`). Damit kommen die
@@ -325,6 +327,12 @@ Danach: Gäste mit `vmbr1`, IP z. B. `10.10.10.10/24` und Gateway `10.10.10.1` a
 Alle Netzwerkkarten aller Gäste dieses Knotens: Bridge, VLAN, MAC, eingestellte IP (bei CTs `ip=`, bei VMs
 Cloud-Init) und die tatsächlich genutzte IP (bei VMs nur mit installiertem und aktiviertem QEMU Guest Agent). Oben
 die IPs des Hosts. **Doppelt vergebene Adressen** werden rot markiert.
+
+Steht bei *Configured* `dhcp` (oder nichts), zeigt die Spalte `dhcp → 10.0.0.42/24`, also die Adresse, die der Gast
+wirklich benutzt. In der Spalte *Live* steht bei fehlenden Werten der Grund: *QEMU Guest Agent is disabled* (in den
+VM-Optionen *QEMU Guest Agent* aktivieren und den Agent im Gast installieren), *guest agent not reachable* (mit
+Fehlertext) oder *stopped*. Der Agent wird nur gefragt, wenn er in der VM-Konfiguration aktiviert ist. CT-Adressen
+werden je Netzwerkkarte über die MAC zugeordnet.
 
 ### 2.10 Disk Health
 

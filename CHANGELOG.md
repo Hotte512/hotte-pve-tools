@@ -9,6 +9,18 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased] - 0.10.0
 
+### Added
+- **IP Overview:** shows the address that is actually in use. The *Configured* column reads `dhcp -> 10.0.0.42/24`
+  when the config says dhcp/auto/empty; new fields `live_status` (`agent`, `agent-off`, `agent-error`, `lxc`,
+  `stopped`), `live_error` and `effective_ip` per row. The *Live* column explains why nothing is shown (agent
+  disabled in the VM options, agent not reachable with the reason, CT address lookup failed).
+- **IP Overview:** CT addresses are now assigned to the right interface by MAC (read from the CT network namespace
+  with `nsenter ... ip -j addr`; before, all addresses landed on the first NIC). Errors are reported per row instead
+  of being swallowed.
+- **Port Forwarding:** the *Add port forward* dialog has a guest picker (ID, name, type) and an address picker
+  (prefers addresses on private bridges, not the uplink); the choice fills *Guest IP*, which stays editable.
+- New endpoint `GET guest-ips` (guests with their IPv4 addresses, optional `bridge` filter).
+
 ### Fixed
 - **Reverse Proxy showed the NPMplus LXC as "Stopped"** although it was running. `pvedaemon` runs Perl in taint
   mode; the CT ID read from the config file was passed to `pct` unchecked and the call failed silently.
