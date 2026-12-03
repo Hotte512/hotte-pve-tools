@@ -23,10 +23,13 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 | [IP Overview](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | All guest/host IPs, duplicate detection |
 | [Disk Health](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | SMART + ZFS pool summary |
 | [Certificates](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | Expiry of PVE and NPMplus certificates |
+| Plugin update | 0.10.0 | 🆕 New | Update check against GitHub Releases + 1-click update of the .deb on the Overview page |
 
 All tools are grouped under one node menu entry **Hotte Lab Tools**.
 Tabs are only shown to users with the matching privilege (`Sys.Audit` on the node, `Datastore.Audit` for storage).
 In a cluster install the plugin on **every** node: node-local endpoints are forwarded to the selected node.
+
+**Updates:** the *Hotte Lab Tools* overview page shows the installed version and checks the GitHub Releases (at most once a day; grey "check not possible" while the repository is private). *Update* (root only, .deb installation only) downloads and installs the release package on the selected node - repeat per cluster node, then reload the browser (Ctrl+Shift+R).
 
 ---
 
@@ -114,7 +117,7 @@ Adds a **"Backup Tasks"** tab to the node view.
 - **Stop Task** — graceful SIGTERM with 10-second wait
 - **Force Kill** — SIGKILL the process tree (parent + children like tar, zstd), then:
   - Cancels the QEMU backup job and removes a stale `lock: backup` (`qm/pct unlock`)
-  - Cleans up vzdump temporary files (`.tmp`, `.dat`, `.log.tmp`) from `/var/tmp/`
+  - Removes leftover vzdump temp files (`vzdump-*-<vmid>-*.tmp` directories, partial `.dat` archives) from the target storage's dump directory, `--tmpdir` and `/var/tmp` - also for multi-guest jobs; never final archives or logs
 - **Clean Locks** — remove a stale `lock: backup` without killing any process
 - **Color-coded runtime**: normal (<10m), orange (>10m), red (>1h)
 - **Auto-refresh** every 10 seconds

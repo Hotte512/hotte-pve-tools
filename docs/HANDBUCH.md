@@ -103,9 +103,27 @@ ebenso ein angelegter NPMplus-Container.
 ## 2. Bedienung
 
 Alle Funktionen stehen im Menü eines Knotens (*Datacenter → Knoten*) unter dem Eintrag **Hotte Lab Tools** am Ende
-der Liste. Der Eintrag selbst zeigt eine Übersicht mit Version, die einzelnen Werkzeuge stehen darunter.
+der Liste. Der Eintrag selbst zeigt eine Übersicht mit Version und Update-Status, die einzelnen Werkzeuge stehen darunter.
 Einträge erscheinen nur für Benutzer mit passenden Rechten (*Sys.Audit* auf dem Knoten, für *Network Storage*
 *Datastore.Audit*). Ändern braucht *Sys.Modify*. `root@pam` sieht alles.
+
+### 2.0 Version prüfen und aktualisieren (Übersicht)
+
+Oben auf der Seite **Hotte Lab Tools** steht die installierte Version und der Update-Status. Das Plugin fragt dafür
+höchstens einmal pro Tag die GitHub-Releases (`Hotte512/hotte-pve-tools`) ab; **Check now** erzwingt eine
+sofortige Prüfung.
+
+- **Grün „Up to date“** – aktuelle Version.
+- **Orange „Update x.y.z available“** – neue Version, daneben ein Link zu den Release Notes.
+- **Grau „Check not possible (repository not reachable)“** – GitHub war nicht erreichbar oder das Repository ist
+  (noch) privat. Das ist kein Fehler, es erscheint kein Dialog.
+- **Update** – lädt die neue `.deb` herunter, prüft Paketname, Version und Architektur und installiert sie
+  (`apt-get install`). Nur für `root@pam` und nur, wenn das Plugin als **Paket** installiert wurde (bei Installation mit
+  `install.sh` bitte die neue Version herunterladen und `bash install.sh install` ausführen). Der Fortschritt
+  erscheint als Task-Fenster; `pvedaemon` und `pveproxy` werden dabei kurz neu gestartet.
+  **Danach die Oberfläche mit Strg+Shift+R neu laden.**
+- **Cluster:** ein Update gilt nur für den ausgewählten Knoten (steht auch so in der Oberfläche). Auf jedem
+  Knoten einzeln aktualisieren.
 
 ### 2.1 Network Storage
 
@@ -121,6 +139,10 @@ Zeigt laufende Backup-Jobs und Gäste, die noch eine Backup-Sperre haben.
 
 - **Stop Task** – beendet den gewählten Backup-Task sauber.
 - **Force Kill** – beendet hängende Backup-Prozesse des gewählten Gastes hart und räumt danach auf.
+  Dabei werden auch übrig gebliebene Temp-Dateien des Backups gelöscht (`vzdump-…-<vmid>-<Zeitstempel>.tmp`-Ordner und
+  unvollständige `.dat`-Archive im Backup-Verzeichnis des Ziel-Speichers bzw. im `tmpdir`, auch bei Jobs mit mehreren
+  Gästen). Fertige Archive und Logs bleiben unberührt; die gelöschten Pfade werden unter der Statuszeile angezeigt.
+  Läuft bei einem „alle Gäste“-Job gleichzeitig ein anderes Backup, wird nichts gelöscht.
 - **Clean Locks** – entfernt nur übrig gebliebene Backup-Sperren (`lock: backup`), ohne Prozesse zu beenden.
 
 Alle Aktionen fragen vorher nach. Es werden nur Prozesse des gewählten Tasks bzw. Gastes beendet.

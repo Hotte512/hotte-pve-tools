@@ -293,17 +293,25 @@ Ext.define('PVE.homelab.BackupForceStopPanel', {
                 params: params,
                 success: function(response) {
                     var data = response.result.data;
+                    // leftover temp files/dirs removed by "kill"
+                    var filesHtml = '';
+                    if (data.cleaned_files && data.cleaned_files.length) {
+                        filesHtml = '<br><small>' + gettext('Removed temp files') + ':<br>' +
+                            data.cleaned_files.map(function(f) {
+                                return '<i class="fa fa-trash-o"></i> ' + Ext.htmlEncode(f);
+                            }).join('<br>') + '</small>';
+                    }
                     if (data.success) {
                         statusText.setHtml(
                             '<span style="color: #27ae60;">' +
                             '<i class="fa fa-check"></i> ' +
-                            Ext.htmlEncode(data.message) + '</span>'
+                            Ext.htmlEncode(data.message) + '</span>' + filesHtml
                         );
                     } else {
                         statusText.setHtml(
                             '<span style="color: #e67e22;">' +
                             '<i class="fa fa-exclamation-triangle"></i> ' +
-                            Ext.htmlEncode(data.message) + '</span>'
+                            Ext.htmlEncode(data.message) + '</span>' + filesHtml
                         );
                     }
                     // Refresh grid after short delay
