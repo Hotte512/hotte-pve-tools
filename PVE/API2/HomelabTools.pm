@@ -13,6 +13,7 @@ use PVE::Cluster;
 use PVE::ProcFSTools;
 use PVE::Certificate;
 use POSIX qw(strftime);
+use Socket qw(inet_pton AF_INET AF_INET6);
 use JSON;
 
 use base qw(PVE::RESTHandler);
@@ -73,6 +74,11 @@ __PACKAGE__->register_method({
             { subdir => 'ip-overview' },
             { subdir => 'disk-health' },
             { subdir => 'certificates' },
+            { subdir => 'safe-pending' },
+            { subdir => 'safe-begin' },
+            { subdir => 'safe-arm' },
+            { subdir => 'safe-confirm' },
+            { subdir => 'safe-revert' },
         ];
     },
 });
@@ -1723,6 +1729,13 @@ __PACKAGE__->register_method({
                 type => 'string', optional => 1, maxLength => 64,
                 description => 'Only allow from this source (IP, CIDR or +ipset). Required for lockdown/cluster.',
             },
+            preview => { type => 'boolean', optional => 1, default => 0,
+                description => 'Only return the lines that would be written (and for lockdown the client IP check).' },
+            force => { type => 'boolean', optional => 1, default => 0,
+                description => 'Lockdown: apply even if the requesting client IP is not inside source.' },
+            rollback => { type => 'integer', minimum => 0, maximum => 600, optional => 1, default => 0,
+                description => 'Lockdown: revert automatically after this many seconds (30-600) unless confirmed '
+                    . 'with safe-confirm. 0 = no rollback.' },
         },
     },
     returns => { type => 'object' },
@@ -1744,37 +1757,81 @@ __PACKAGE__->register_method({
 
         if ($preset eq 'lockdown') {
             die "Lockdown needs an IPv4/IPv6 network, not an ipset.\n" if $source =~ /^\+/;
-            my $msg = _fw_lock('cluster', $node, sub {
-                my $content = -f $file ? file_get_contents($file) : '';
-                my @msg;
+            # The requesting client must be inside the new management network. Requests
+            # without client IP (pvesh on the host) and from localhost cannot lock out.
+            my $client = _ip_normalize(eval { PVE::RPCEnvironment::get()->get_client_ip() });
+            my $local = !defined($client) || $client eq '' || $client =~ /^(?:127\.|::1$)/;
+            my $client_ok = ($local || _ip_in_cidr($client, $source)) ? 1 : 0;
+
+            # returns (new content, [changed lines], previous policy_in)
+            my $build = sub {
+                my ($content) = @_;
                 my ($cur) = $content =~ /^\s*local_network\s+(\S+)/mi;
                 if (defined($cur) && $content !~ /^\s*local_network\s+\S+\s*#.*homelab-preset:lockdown/mi) {
                     die "Alias 'local_network' is already defined ($cur) outside of this plugin. "
                         . "Change it under Datacenter -> Firewall -> Alias.\n";
                 }
                 $content =~ s/^\s*local_network\s+\S+[^\n]*\n//mi;
-                $content = _fw_section_add($content, '[ALIASES]',
-                    ["local_network $source # management network (" . _fw_tag('lockdown') . ")"]);
-                push @msg, "management access (8006, 22, 3128, VNC, migration) only from $source";
-
+                my $alias = "local_network $source # management network (" . _fw_tag('lockdown') . ")";
+                $content = _fw_section_add($content, '[ALIASES]', [$alias]);
+                my @changes = ("[ALIASES] $alias");
                 my $policy = uc(_fw_get_option($content, 'policy_in') // 'DROP');
                 if ($policy ne 'DROP') {
-                    my $state = _fw_read_state();
-                    $state->{lockdown_prev_policy_in} = $policy;
-                    _fw_write_state($state);
                     $content = _fw_set_option($content, 'policy_in', 'DROP');
-                    push @msg, "input policy $policy -> DROP";
+                    push @changes, "[OPTIONS] policy_in: DROP (was $policy)";
                 }
-                mkdir('/etc/pve/firewall', 0755) if !-d '/etc/pve/firewall';
-                PVE::Tools::file_set_contents($file, $content);
-                return join(', ', @msg);
-            });
+                return ($content, \@changes, $policy);
+            };
+
+            if ($param->{preview}) {
+                my (undef, $changes) = $build->(-f $file ? file_get_contents($file) : '');
+                return {
+                    success => 1, preview => 1, file => $file, changes => $changes, rules_added => 0,
+                    client_ip => $client // '', client_in_source => $client_ok,
+                    message => $client_ok ? 'Client IP check passed.'
+                        : "Your client IP $client is not inside $source - you would lock yourself out.",
+                };
+            }
+            die "Your client IP $client is not inside $source - this would lock you out. "
+                . "Use 'force' to apply anyway.\n" if !$client_ok && !$param->{force};
+
+            # snapshot on the node that handles this request (the one the client talks to)
+            my $rb = $param->{rollback}
+                ? _safe_begin('firewall', PVE::INotify::nodename(), "firewall lockdown ($source)", $param->{rollback})
+                : undef;
+            my $msg = eval {
+                _fw_lock('cluster', $node, sub {
+                    my $content = -f $file ? file_get_contents($file) : '';
+                    my ($new, undef, $policy) = $build->($content);
+                    my @msg = ("management access (8006, 22, 3128, VNC, migration) only from $source");
+                    if ($policy ne 'DROP') {
+                        my $state = _fw_read_state();
+                        $state->{lockdown_prev_policy_in} = $policy;
+                        _fw_write_state($state);
+                        push @msg, "input policy $policy -> DROP";
+                    }
+                    mkdir('/etc/pve/firewall', 0755) if !-d '/etc/pve/firewall';
+                    PVE::Tools::file_set_contents($file, $new);
+                    return join(', ', @msg);
+                });
+            };
+            if (my $err = $@) {
+                _safe_discard($rb->{id}) if $rb;
+                die $err;
+            }
             my $dc = -f $file ? (_fw_get_option(file_get_contents($file), 'enable') // '0') : '0';
             $msg .= $dc eq '1' ? '.' : '. Note: the datacenter firewall is disabled, nothing is enforced yet.';
-            return { success => 1, message => "Lockdown applied: $msg", rules_added => 0 };
+            return { success => 1, message => "Lockdown applied: $msg", rules_added => 0, rollback => $rb };
         }
 
         my @lines = map { _fw_rule_line($_, $source, $preset) } @{ $p->{rules} };
+
+        if ($param->{preview}) {
+            my $content = -f $file ? file_get_contents($file) : '';
+            my @new = grep { my $re = quotemeta($_); $content !~ /^\s*$re\s*$/m } @lines;
+            return { success => 1, preview => 1, file => $file, changes => [map { "[RULES] $_" } @new],
+                rules_added => 0, message => scalar(@new) . ' rule(s) would be added.' };
+        }
 
         my $new_rules = _fw_lock($scope, $node, sub {
             my $content = -f $file ? file_get_contents($file) : '';
@@ -2684,6 +2741,12 @@ my $NAT_PRESETS = {
 };
 
 my $nat_iface_re = qr/^[A-Za-z][A-Za-z0-9_.\-]{0,14}$/;
+
+# TCP ports of the host itself (management), never forwarded away on the uplink without 'force'
+my $NAT_CRITICAL_PORTS = [
+    [22, 22, 'SSH'], [8006, 8006, 'PVE web GUI'], [3128, 3128, 'SPICE proxy'],
+    [5900, 5999, 'VNC console'], [60000, 60050, 'migration'],
+];
 my $nat_port_re = qr/^(\d{1,5})(?:[-:](\d{1,5}))?$/;
 my $nat_comment_re = qr/^[A-Za-z0-9 _.,:()\/+\-]{0,64}$/;
 
@@ -2979,6 +3042,13 @@ __PACKAGE__->register_method({
             to_port => { type => 'integer', minimum => 1, maximum => 65535, optional => 1,
                 description => 'Target port (default: same as public port).' },
             comment => { type => 'string', optional => 1, maxLength => 64 },
+            preview => { type => 'boolean', optional => 1, default => 0,
+                description => 'Only return the nftables rules that would be added, change nothing.' },
+            force => { type => 'boolean', optional => 1, default => 0,
+                description => 'Allow forwarding management ports (22, 8006, 3128, 5900-5999, 60000-60050) on the uplink.' },
+            rollback => { type => 'integer', minimum => 0, maximum => 600, optional => 1, default => 0,
+                description => 'Revert automatically after this many seconds (30-600) unless confirmed with safe-confirm. '
+                    . '0 = no rollback.' },
         },
     },
     returns => { type => 'object' },
@@ -3002,9 +3072,25 @@ __PACKAGE__->register_method({
             @rules = ({ proto => $param->{proto} // 'tcp', dport => $dport, to_port => $param->{to_port} // '' });
         }
 
-        my $added = _nat_update($param->{node}, sub {
+        # The uplink (interface with the default route) carries the management access:
+        # forwarding one of its ports to a guest would cut the GUI/SSH of this host.
+        my $uplink = grep { $_->{default_route} && $_->{name} eq $param->{iface} } @{ _host_ipv4_ifaces() };
+        my @critical;
+        if ($uplink) {
+            foreach my $r (@rules) {
+                next if $r->{proto} eq 'udp';
+                my ($lo, $hi) = split('-', $r->{dport});
+                $hi //= $lo;
+                foreach my $c (@$NAT_CRITICAL_PORTS) {
+                    push @critical, "$c->[2] ($c->[0]" . ($c->[1] != $c->[0] ? "-$c->[1]" : '') . "/tcp)"
+                        if $lo <= $c->[1] && $hi >= $c->[0];
+                }
+            }
+        }
+
+        my $add = sub {
             my $cfg = shift;
-            my $n = 0;
+            my @ids;
             foreach my $r (@rules) {
                 my $clash = grep {
                     $_->{iface} eq $param->{iface} && $_->{dport} eq $r->{dport}
@@ -3016,11 +3102,42 @@ __PACKAGE__->register_method({
                     dport => $r->{dport}, to_ip => $param->{to_ip}, to_port => $r->{to_port} ? int($r->{to_port}) : '',
                     comment => $comment, enabled => 1,
                 };
-                $n++;
+                push @ids, $cfg->{forwards}->[-1]->{id};
             }
-            return $n;
-        });
-        return { success => 1, message => "$added port forward(s) added and applied." };
+            return \@ids;
+        };
+
+        if ($param->{preview}) {
+            my $cfg = _nat_get_config($param->{node});
+            my %new = map { $_ => 1 } @{ $add->($cfg) };
+            my $pub = {};
+            if ($cfg->{options}->{hairpin}) {
+                foreach my $i (@{ _host_ipv4_ifaces() }) {
+                    $pub->{ $i->{name} } = [map { (split('/', $_))[0] } @{ $i->{ips} }];
+                }
+            }
+            my @lines = grep { /comment "(?:fwd|hairpin) (\d+)\b/ && $new{$1} } split(/\n/, _nat_ruleset($cfg, $pub));
+            s/^\s+// foreach @lines;
+            return {
+                success => 1, preview => 1, rules => \@lines, uplink => $uplink ? 1 : 0, critical => \@critical,
+                message => @critical
+                    ? 'Management ports of the host on the uplink: ' . join(', ', @critical) . '.'
+                    : scalar(keys %new) . ' port forward(s) would be added.',
+            };
+        }
+        die "Refusing to forward management ports of this host on the uplink $param->{iface}: "
+            . join(', ', @critical) . ". You would lose access to the host. Use 'force' to do it anyway.\n"
+            if @critical && !$param->{force};
+
+        my $rb = $param->{rollback}
+            ? _safe_begin('nat', $param->{node}, "port forward on $param->{iface}", $param->{rollback})
+            : undef;
+        my $added = eval { _nat_update($param->{node}, sub { return scalar(@{ $add->(shift) }); }) };
+        if (my $err = $@) {
+            _safe_discard($rb->{id}) if $rb;
+            die $err;
+        }
+        return { success => 1, message => "$added port forward(s) added and applied.", rollback => $rb };
     },
 });
 
@@ -3169,6 +3286,506 @@ __PACKAGE__->register_method({
             $cfg->{options}->{ipv6_uplink} = $param->{ipv6_uplink} if defined($param->{ipv6_uplink});
         });
         return { success => 1, message => 'NAT options saved and applied.' };
+    },
+});
+
+# ################################################################
+# MODULE: Safe Apply (automatic rollback)
+# ################################################################
+#
+# Changes that can cut the connection to the host (Network Wizard, firewall
+# lockdown, port forwards on the uplink) are applied with a safety net:
+#   1. the affected files are copied to /var/lib/pve-homelab-tools/rollback/<id>/
+#      together with a generated revert.sh (constant paths only),
+#   2. a transient systemd timer (systemd-run, outside pvedaemon/pveproxy) runs
+#      revert.sh after the timeout,
+#   3. the GUI shows a countdown; "Keep" (safe-confirm) stops the timer and
+#      deletes the snapshot, "Revert now" (safe-revert) runs revert.sh at once.
+# If the browser loses the connection, nobody confirms and the host reverts by itself.
+# Only one pending rollback per node. Files in /etc/pve (cluster.fw, NAT config) are
+# restored on the node that holds the snapshot; pmxcfs distributes them.
+# Transient timers do not survive a reboot: a snapshot whose timer is gone is
+# listed as pending without timer and must be kept or reverted by hand.
+
+my $SAFE_DIR = "$HB_STATE_DIR/rollback";
+my $SAFE_LOCK = "$HB_STATE_DIR/rollback.lck";
+my $SAFE_UNIT = 'pve-homelab-rollback';
+my $SAFE_DEFAULT_TIMEOUT = 60;
+my $safe_id_re = qr/^(\d{10}-[0-9a-f]{8})$/;
+my $safe_unit_re = qr/^(pve-homelab-rollback-\d{10}-[0-9a-f]{8}-\d{10})$/;
+
+sub _safe_untaint_node {
+    my ($node) = @_;
+    my ($n) = ($node // '') =~ /^([A-Za-z0-9][A-Za-z0-9.\-]{0,62})$/ or die "Invalid node name.\n";
+    return $n;
+}
+
+sub _safe_untaint_id {
+    my ($id) = @_;
+    my ($i) = ($id // '') =~ $safe_id_re or die "Invalid rollback id.\n";
+    return $i;
+}
+
+sub _safe_dir { return "$SAFE_DIR/$_[0]"; }
+
+# serializes begin/arm/confirm on this node
+sub _safe_lock {
+    my ($code) = @_;
+    mkdir($HB_STATE_DIR, 0755) if !-d $HB_STATE_DIR;
+    my $res = PVE::Tools::lock_file($SAFE_LOCK, 10, $code);
+    die $@ if $@;
+    return $res;
+}
+
+# files saved per kind; the NAT unit file is handled separately
+sub _safe_files {
+    my ($kind, $node) = @_;
+    my @nat = (_nat_config_file($node), $NAT_NFT_FILE, $NAT_SYSCTL, $NAT_SYSCTL6);
+    return [$FW_CLUSTER_FILE, $FW_STATE_FILE] if $kind eq 'firewall';
+    return \@nat if $kind eq 'nat';
+    return ['/etc/network/interfaces', @nat] if $kind eq 'network';
+    die "Unknown rollback kind '$kind'.\n";
+}
+
+sub _safe_read_meta {
+    my ($id) = @_;
+    my $f = _safe_dir($id) . '/meta.json';
+    return undef if !-f $f;
+    my $m = eval { decode_json(file_get_contents($f)) };
+    return ref($m) eq 'HASH' ? $m : undef;
+}
+
+sub _safe_write_meta {
+    my ($id, $meta) = @_;
+    PVE::Tools::file_set_contents(_safe_dir($id) . '/meta.json', JSON->new->canonical->encode($meta), 0600);
+}
+
+sub _safe_timer_active {
+    my ($unit) = @_;
+    return 0 if !defined($unit) || $unit !~ $safe_unit_re;
+    my $u = $1;
+    my $ok = eval {
+        run_command(['systemctl', 'is-active', '--quiet', "$u.timer"], outfunc => sub {}, errfunc => sub {}, timeout => 10);
+        1;
+    };
+    return $ok ? 1 : 0;
+}
+
+sub _safe_stop_timer {
+    my ($unit) = @_;
+    return if !defined($unit) || $unit !~ $safe_unit_re;
+    my $u = $1;
+    eval { run_command(['systemctl', 'stop', "$u.timer"], outfunc => sub {}, errfunc => sub {}, timeout => 30); };
+    warn "homelab-tools: could not stop $u.timer: $@" if $@;
+}
+
+# Remove a snapshot directory (two levels, names untainted one by one)
+sub _safe_remove_dir {
+    my ($id) = @_;
+    my $d = _safe_dir(_safe_untaint_id($id));
+    return if !-d $d;
+    foreach my $sub ("$d/files", $d) {
+        next if !-d $sub;
+        opendir(my $dh, $sub) or next;
+        my @names = grep { $_ ne '.' && $_ ne '..' } readdir($dh);
+        closedir($dh);
+        foreach my $n (@names) {
+            my ($clean) = $n =~ /^([A-Za-z0-9._\-]+)$/ or next;
+            next if -d "$sub/$clean";
+            unlink("$sub/$clean");
+        }
+    }
+    rmdir("$d/files");
+    rmdir($d) or warn "homelab-tools: could not remove $d: $!\n";
+}
+
+# all snapshots of this node: [{ meta, state, ... }]; drops finished ones after an hour
+sub _safe_list {
+    my $res = [];
+    return $res if !-d $SAFE_DIR;
+    opendir(my $dh, $SAFE_DIR) or return $res;
+    my @ids = map { /$safe_id_re/ ? $1 : () } readdir($dh);
+    closedir($dh);
+    my $now = time();
+    foreach my $id (sort @ids) {
+        my $d = _safe_dir($id);
+        my $meta = _safe_read_meta($id);
+        my $armed = -f "$d/armed";
+        my $reverted = -f "$d/reverted" ? ((stat("$d/reverted"))[9] // $now) : 0;
+        if (!$armed) {
+            my $age = $now - ($reverted || (stat($d))[9] || $now);
+            if ($age > 3600) { _safe_remove_dir($id); next; }
+        }
+        next if !$meta;
+        my $state = $armed ? 'pending' : ($reverted ? 'reverted' : 'unknown');
+        my $timer = $armed ? _safe_timer_active($meta->{unit}) : 0;
+        push @$res, {
+            id          => $id,
+            kind        => $meta->{kind},
+            node        => $meta->{node},
+            description => $meta->{description} // '',
+            user        => $meta->{user} // '',
+            created     => $meta->{created},
+            expires     => $meta->{expires},
+            timeout     => $meta->{timeout},
+            remaining   => $armed ? ($meta->{expires} - $now > 0 ? $meta->{expires} - $now : 0) : 0,
+            state       => $state,
+            timer_active => $timer,
+            reverted_at => $reverted || undef,
+        };
+    }
+    return $res;
+}
+
+sub _safe_timeout {
+    my ($t) = @_;
+    $t //= $SAFE_DEFAULT_TIMEOUT;
+    my ($v) = "$t" =~ /^(\d{1,4})$/ or die "Invalid rollback timeout.\n";
+    die "Rollback timeout must be between 30 and 600 seconds.\n" if $v < 30 || $v > 600;
+    return int($v);
+}
+
+# (Re)start the rollback timer of a snapshot: new transient unit per arm
+sub _safe_arm {
+    my ($id, $timeout) = @_;
+    $id = _safe_untaint_id($id);
+    $timeout = _safe_timeout($timeout);
+    my $d = _safe_dir($id);
+    my $meta = _safe_read_meta($id) or die "Rollback $id not found.\n";
+    die "Rollback $id is no longer pending.\n" if !-f "$d/armed";
+    _safe_stop_timer($meta->{unit}) if $meta->{unit};
+    my $expires = time() + $timeout;
+    my $unit = "$SAFE_UNIT-$id-$expires";
+    run_command(['systemd-run', "--unit=$unit", '--quiet', "--description=Hotte Lab Tools: automatic rollback $id",
+        "--on-active=${timeout}s", '--timer-property=AccuracySec=1s', '/bin/sh', "$d/revert.sh"],
+        outfunc => sub {}, timeout => 30);
+    $meta->{unit} = $unit;
+    $meta->{expires} = $expires;
+    $meta->{timeout} = $timeout;
+    _safe_write_meta($id, $meta);
+    return { id => $id, node => $meta->{node}, expires => $expires, timeout => $timeout, remaining => $timeout };
+}
+
+sub _safe_sh_quote {
+    my ($s) = @_;
+    die "unsafe path '$s'\n" if $s !~ m{^[A-Za-z0-9._/\-]+$};
+    return "'$s'";
+}
+
+# Generated revert script: only constant paths, the id and the node name (both untainted)
+sub _safe_revert_script {
+    my ($id, $kind, $entries, $ctx) = @_;
+    my $q = \&_safe_sh_quote;
+    my $d = $q->(_safe_dir($id));
+    my @s = (
+        '#!/bin/sh',
+        "# Hotte Lab Tools for Proxmox VE - automatic rollback $id ($kind), generated",
+        "D=$d",
+        '[ -d "$D/files" ] || exit 0',
+        'exec 9>>"$D/lock"',
+        'flock 9',
+        '[ -f "$D/armed" ] || exit 0',
+        'rm -f "$D/armed"',
+        "echo \"rollback $id ($kind): restoring files\"",
+        'put() { cat "$D/files/$1" > "$2.homelab-rollback" && mv -f "$2.homelab-rollback" "$2" || echo "rollback: could not restore $2" >&2; }',
+    );
+    foreach my $e (@$entries) {
+        push @s, $e->{saved} ? "put $e->{index} " . $q->($e->{path}) : 'rm -f ' . $q->($e->{path});
+    }
+    if ($kind eq 'network') {
+        push @s, 'rm -f /etc/network/interfaces.new',
+            'ifreload -a || echo "rollback: ifreload -a failed" >&2';
+    }
+    if ($kind eq 'network' || $kind eq 'nat') {
+        my $unit = "/etc/systemd/system/$NAT_UNIT.service";
+        if (!$ctx->{nat_unit_existed}) {
+            push @s, "if [ -f '$unit' ]; then systemctl disable --now '$NAT_UNIT.service' >/dev/null 2>&1; "
+                . "rm -f '$unit'; systemctl daemon-reload; fi";
+        }
+        push @s, "if [ -f '$NAT_NFT_FILE' ]; then $NFT -f '$NAT_NFT_FILE' || echo \"rollback: nft failed\" >&2; "
+            . "else $NFT delete table ip $NAT_TABLE >/dev/null 2>&1; fi";
+        push @s, "sysctl -q -w net.ipv4.ip_forward=$ctx->{ip_forward}" if defined($ctx->{ip_forward});
+        push @s, "sysctl -q -w net.ipv6.conf.all.forwarding=$ctx->{ip6_forward}" if defined($ctx->{ip6_forward});
+    }
+    # firewall: pve-firewall reads the restored cluster.fw within 10 seconds
+    push @s, 'date +%s > "$D/reverted"',
+        "logger -t pve-homelab-tools \"rollback $id ($kind) applied\" || true",
+        "echo \"rollback $id ($kind): done\"", '';
+    return join("\n", @s);
+}
+
+# Snapshot the files of a kind and arm the rollback timer. Returns { id, node, expires, timeout, remaining }.
+sub _safe_begin {
+    my ($kind, $node, $description, $timeout) = @_;
+    $node = _safe_untaint_node($node);
+    $timeout = _safe_timeout($timeout);
+    my $rpcenv = PVE::RPCEnvironment::get();
+    my $user = eval { $rpcenv->get_user() } // '';
+    return _safe_lock(sub {
+        if (my ($p) = grep { $_->{state} eq 'pending' } @{ _safe_list() }) {
+            die "Another change ($p->{description}) is still waiting for confirmation (rollback $p->{id}). "
+                . "Keep or revert it first.\n";
+        }
+        my $id = sprintf('%010d-%08x', time(), int(rand(0xffffffff)));
+        ($id) = $id =~ $safe_id_re;
+        my $d = _safe_dir($id);
+        mkdir($SAFE_DIR, 0700) if !-d $SAFE_DIR;
+        mkdir($d, 0700) or die "mkdir $d: $!\n";
+        mkdir("$d/files", 0700) or die "mkdir $d/files: $!\n";
+        my @entries;
+        my $i = 0;
+        eval {
+            foreach my $path (@{ _safe_files($kind, $node) }) {
+                my $e = { path => $path, index => $i++, saved => 0 };
+                if (-f $path) {
+                    PVE::Tools::file_set_contents("$d/files/$e->{index}", file_get_contents($path, 16 * 1024 * 1024), 0600);
+                    $e->{saved} = 1;
+                }
+                push @entries, $e;
+            }
+            my $ctx = { nat_unit_existed => -f "/etc/systemd/system/$NAT_UNIT.service" ? 1 : 0 };
+            foreach my $s (['ip_forward', '/proc/sys/net/ipv4/ip_forward'],
+                           ['ip6_forward', '/proc/sys/net/ipv6/conf/all/forwarding']) {
+                my ($v) = (PVE::Tools::file_read_firstline($s->[1]) // '') =~ /^([01])$/;
+                $ctx->{ $s->[0] } = $v;
+            }
+            PVE::Tools::file_set_contents("$d/revert.sh", _safe_revert_script($id, $kind, \@entries, $ctx), 0700);
+            _safe_write_meta($id, {
+                id => $id, kind => $kind, node => $node, description => $description // '', user => $user,
+                created => time(), files => [map { { path => $_->{path}, saved => $_->{saved} } } @entries],
+            });
+            PVE::Tools::file_set_contents("$d/armed", time() . "\n", 0600);
+        };
+        if (my $err = $@) {
+            _safe_remove_dir($id);
+            die "Could not create the rollback snapshot: $err";
+        }
+        my $r = eval { _safe_arm($id, $timeout) };
+        if (my $err = $@) {
+            _safe_remove_dir($id);
+            die "Could not start the rollback timer: $err";
+        }
+        return $r;
+    });
+}
+
+# Apply failed right after _safe_begin: nothing to keep, drop the snapshot
+sub _safe_discard {
+    my ($id) = @_;
+    eval {
+        $id = _safe_untaint_id($id);
+        my $meta = _safe_read_meta($id);
+        unlink(_safe_dir($id) . '/armed');
+        _safe_stop_timer($meta->{unit}) if $meta;
+        _safe_remove_dir($id);
+    };
+    warn "homelab-tools: discarding rollback failed: $@" if $@;
+}
+
+# firewall rollbacks touch cluster.fw -> need Sys.Modify on /
+sub _safe_check_kind_perm {
+    my ($meta) = @_;
+    return if ($meta->{kind} // '') ne 'firewall';
+    my $rpcenv = PVE::RPCEnvironment::get();
+    $rpcenv->check($rpcenv->get_user(), '/', ['Sys.Modify']);
+}
+
+# --- IP helpers (client IP check of the firewall lockdown) ---
+
+sub _ip_normalize {
+    my ($ip) = @_;
+    return undef if !defined($ip);
+    $ip =~ s/^\[(.*)\]$/$1/;
+    $ip =~ s/^::ffff:(\d+\.\d+\.\d+\.\d+)$/$1/i;
+    return $ip;
+}
+
+# 1 if $ip lies inside $cidr (IPv4 or IPv6; a plain address counts as /32 or /128)
+sub _ip_in_cidr {
+    my ($ip, $cidr) = @_;
+    my ($net, $len) = split('/', $cidr // '', 2);
+    return 0 if !defined($ip) || !defined($net);
+    my $fam = $ip =~ /:/ ? AF_INET6 : AF_INET;
+    return 0 if ($net =~ /:/ ? AF_INET6 : AF_INET) != $fam;
+    my $bits = $fam == AF_INET ? 32 : 128;
+    $len //= $bits;
+    return 0 if $len !~ /^\d+$/ || $len > $bits;
+    my $pa = inet_pton($fam, $ip);
+    my $pb = inet_pton($fam, $net);
+    return 0 if !defined($pa) || !defined($pb);
+    return substr(unpack('B*', $pa), 0, $len) eq substr(unpack('B*', $pb), 0, $len) ? 1 : 0;
+}
+
+# ============================================================
+# GET /api2/json/nodes/{node}/homelab-tools/safe-pending
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'safe_pending',
+    path      => 'safe-pending',
+    method    => 'GET',
+    proxyto   => 'node',
+    protected => 1,
+    description => 'Changes of this node that wait for confirmation (automatic rollback) and recently reverted ones.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Audit']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+        },
+    },
+    returns => { type => 'array', items => { type => 'object' } },
+    code => sub {
+        return _safe_list();
+    },
+});
+
+# ============================================================
+# POST /api2/json/nodes/{node}/homelab-tools/safe-begin
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'safe_begin',
+    path      => 'safe-begin',
+    method    => 'POST',
+    proxyto   => 'node',
+    protected => 1,
+    description => 'Snapshot the network (/etc/network/interfaces + NAT) or NAT configuration of this node and '
+        . 'arm an automatic rollback. Used by the Network Wizard before it applies the network configuration.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            kind => { type => 'string', enum => ['network', 'nat'], description => 'What to snapshot.' },
+            description => { type => 'string', optional => 1, maxLength => 128 },
+            timeout => { type => 'integer', minimum => 30, maximum => 600, optional => 1, default => $SAFE_DEFAULT_TIMEOUT,
+                description => 'Seconds until the automatic rollback.' },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my $desc = $param->{description} // ($param->{kind} eq 'network' ? 'network configuration' : 'NAT configuration');
+        $desc =~ s/[^A-Za-z0-9 _.,:()\/+\->]//g;
+        return _safe_begin($param->{kind}, $param->{node}, $desc, $param->{timeout});
+    },
+});
+
+# ============================================================
+# POST /api2/json/nodes/{node}/homelab-tools/safe-arm
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'safe_arm',
+    path      => 'safe-arm',
+    method    => 'POST',
+    proxyto   => 'node',
+    protected => 1,
+    description => 'Restart the countdown of a pending rollback (after all apply steps are done).',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            id => { type => 'string', pattern => '\d{10}-[0-9a-f]{8}' },
+            timeout => { type => 'integer', minimum => 30, maximum => 600, optional => 1, default => $SAFE_DEFAULT_TIMEOUT },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my $id = _safe_untaint_id($param->{id});
+        my $meta = _safe_read_meta($id) or die "Rollback $id not found.\n";
+        _safe_check_kind_perm($meta);
+        return _safe_lock(sub { return _safe_arm($id, $param->{timeout}); });
+    },
+});
+
+# ============================================================
+# POST /api2/json/nodes/{node}/homelab-tools/safe-confirm
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'safe_confirm',
+    path      => 'safe-confirm',
+    method    => 'POST',
+    proxyto   => 'node',
+    protected => 1,
+    description => 'Keep a change: stop the rollback timer and delete the snapshot.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            id => { type => 'string', pattern => '\d{10}-[0-9a-f]{8}' },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my $id = _safe_untaint_id($param->{id});
+        my $d = _safe_dir($id);
+        my $meta = _safe_read_meta($id) or die "Rollback $id not found (already confirmed or expired).\n";
+        _safe_check_kind_perm($meta);
+        _safe_lock(sub {
+            # same lock as revert.sh: either the revert already ran, or it never will
+            PVE::Tools::lock_file("$d/lock", 30, sub {
+                die "Too late: the change was already reverted.\n" if -f "$d/reverted" || !-f "$d/armed";
+                unlink("$d/armed") or die "unlink $d/armed: $!\n";
+            });
+            die $@ if $@;
+            _safe_stop_timer($meta->{unit});
+            _safe_remove_dir($id);
+        });
+        return { success => 1, message => "Change kept ($meta->{description})." };
+    },
+});
+
+# ============================================================
+# POST /api2/json/nodes/{node}/homelab-tools/safe-revert
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'safe_revert',
+    path      => 'safe-revert',
+    method    => 'POST',
+    proxyto   => 'node',
+    protected => 1,
+    description => 'Revert a pending change now (restores the snapshot and reloads network / NAT / firewall).',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            id => { type => 'string', pattern => '\d{10}-[0-9a-f]{8}' },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my $id = _safe_untaint_id($param->{id});
+        my $d = _safe_dir($id);
+        my $meta = _safe_read_meta($id) or die "Rollback $id not found.\n";
+        _safe_check_kind_perm($meta);
+        die "The change was already reverted.\n" if -f "$d/reverted";
+        die "Rollback $id is no longer pending.\n" if !-f "$d/armed";
+        _safe_stop_timer($meta->{unit});
+        # run outside pvedaemon (ifreload/nft must not die with this request)
+        my $out = '';
+        eval {
+            run_command(['systemd-run', "--unit=$SAFE_UNIT-$id-now", '--quiet', '--wait', '--collect',
+                "--description=Hotte Lab Tools: rollback $id", '/bin/sh', "$d/revert.sh"],
+                outfunc => sub { $out .= "$_[0]\n"; }, errfunc => sub { $out .= "$_[0]\n"; }, timeout => 180);
+        };
+        my $err = $@;
+        die "Rollback failed: $err$out" if $err || !-f "$d/reverted";
+        return { success => 1, message => "Change reverted ($meta->{description})." };
     },
 });
 

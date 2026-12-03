@@ -52,7 +52,7 @@ danach wieder löschen) – **nicht nur `pvesh`**, siehe Taint-Regel.
 metadata.json                 Modul-Registry + Version
 install.sh                    install | uninstall | status (Marker-Blöcke, Ladeprüfung, Rollback)
 PVE/API2/HomelabTools.pm      alle API-Endpunkte (~3300 Zeilen)
-www/00-HomelabCommon.js       gemeinsame Helfer (addNodeTab inkl. Rechteprüfung, formWindow, request, showTask, card) – muss zuerst laden
+www/00-HomelabCommon.js       gemeinsame Helfer (addNodeTab inkl. Rechteprüfung, formWindow, request, showTask, card, previewWindow, safeConfirm/safeCheckPending) – muss zuerst laden
 www/StorageReconnect.js       Tab "Network Storage"
 www/BackupForceStop.js        Tab "Backup Tasks"
 www/SingleNodeMode.js         Tab "Single Node" (Status + HA-Dienste an/aus)
@@ -86,6 +86,7 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Simple Firewall | `GET firewall-overview`, `POST/DELETE firewall-preset` (scope cluster\|host, source) | Sys.Audit / Sys.Modify |
 | Host Backup | `GET host-backup-status/-snapshots/-fingerprint/-key`, `POST host-backup-config/-test/-run/-restore` (run/restore = Worker-Task) | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
 | Port Forwarding | `GET nat-status`, `POST/DELETE nat-forward`, `POST/DELETE nat-masquerade`, `POST nat-options` | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
+| Safe Apply (Rollback) | `GET safe-pending`, `POST safe-begin/-arm/-confirm/-revert` | Sys.Audit / Sys.Modify auf `/nodes/{node}` (+ `/` bei kind `firewall`) |
 | IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET disk-health`, `GET certificates` | Sys.Audit |
 | Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück) | Sys.Audit / Sys.Modify (+VM.Allocate) |
 
@@ -132,6 +133,31 @@ Weitere Regeln (seit 0.8.0):
   Templates in `/usr/share/pve-manager/templates/default/` (Installer kopiert sie).
 - **NAT:** eigene Tabelle `ip pve_homelab_nat`, Datei `/etc/pve-homelab-tools/nat.nft`, `pve-homelab-nat.service`;
   Änderung wird erst mit `nft -c` geprüft, Config nur bei Erfolg gespeichert. Bleibt nach Uninstall aktiv.
+- **Safe Apply (seit 0.10.0, Block `# MODULE: Safe Apply` in HomelabTools.pm):** Schutz vor Aussperren für
+  Network Wizard, Firewall-Lockdown und Port-Forwards auf dem Uplink (Schnittstelle mit Default-Route) – **nicht** für
+  harmlose Presets, Masquerade, Optionen. Ablauf: Vorschau → zweite Bestätigung → `_safe_begin(kind, node, ...)`
+  kopiert die Dateien nach `/var/lib/pve-homelab-tools/rollback/<id>/files/`, schreibt `meta.json` + generiertes
+  `revert.sh` (nur konstante Pfade, id/node untainted, `_safe_sh_quote`) und startet einen transienten Timer
+  `systemd-run --unit=pve-homelab-rollback-<id>-<expires> --on-active=60s /bin/sh revert.sh` **außerhalb** von
+  pvedaemon/pveproxy. GUI-Dialog `PVE.homelab.safeConfirm` (00-HomelabCommon.js, Countdown) → `safe-confirm`
+  (Timer stoppen, Snapshot löschen) oder `safe-revert` (`systemd-run --wait`). Regeln:
+  - Nur **ein** wartender Rollback pro Knoten (`_safe_lock`), sonst Fehler – sonst würde ein Revert einen
+    veralteten Stand zurückspielen.
+  - `revert.sh` und `safe-confirm` nutzen dieselbe `flock`-Datei `<id>/lock`; Marker `armed` entscheidet, wer
+    gewinnt (Confirm löscht ihn, Revert löscht ihn vor dem Restore). Ohne `files/` beendet sich `revert.sh`.
+  - Schreibende Endpunkte bekommen `rollback` (Sekunden, 0 = aus, Default 0 für API-Kompatibilität) und `preview`;
+    die GUI sendet immer `rollback=60`. Fehler nach `_safe_begin` → `_safe_discard` (Snapshot weg, Timer aus).
+  - Wizard: `safe-begin kind=network timeout=180` als Sicherheitsnetz vor `PUT /network`, nach allen Schritten
+    `safe-arm timeout=60` (neue Unit je Arm) → Dialog. Fehler eines Schritts → sofort `safe-revert`.
+  - Lockdown läuft **ohne proxyto** auf dem Knoten, der die Anfrage bekommt; Snapshot liegt dort
+    (`rollback.node` = `PVE::INotify::nodename()`), cluster.fw wird dort zurückgeschrieben (pmxcfs verteilt).
+    Client-IP: `PVE::RPCEnvironment::get()->get_client_ip()` – pveproxy setzt Header `PVEClientIP`, pvedaemon
+    (trusted_env) übernimmt ihn. Mit `proxyto` sähe der Zielknoten nur die IP des ersten Knotens → nie für
+    Lockdown `proxyto` setzen. Lockdown-Dialog prüft `safe-pending` auf `Proxmox.NodeName`.
+  - Uplink-Forwards: TCP-Ports 22, 8006, 3128, 5900-5999, 60000-60050 (`$NAT_CRITICAL_PORTS`, Bereiche per Überlappung)
+    nur mit `force`.
+  - Transiente Timer überleben keinen Reboot: Snapshot bleibt `pending` mit `timer_active=0`, GUI zeigt ihn ohne
+    Countdown. Uninstall stoppt Timer und löscht `/var/lib/pve-homelab-tools/rollback` (Änderung bleibt).
 - **Lokaler Test ohne PVE:** echte `pve-common`-Quellen (`git clone github.com/proxmox/pve-common`) + Stubs für
   `PVE::Cluster`/`PVE::RPCEnvironment`/`PVE::Storage`, dann `PVE::RESTHandler::validate_method_schemas()` und die
   Methoden direkt aufrufen (`PVE::API2::HomelabTools->firewall_preset({...})`). JS: `node --check www/*.js`.
@@ -191,6 +217,17 @@ IPv6-Forwarding, Host-Backup-Benachrichtigung, Proxmox-VE-Route mit ACME-Weiterl
 - Menü-Gruppe: Auswahl-Wiederherstellung nach F5, Darstellung der Gruppe im Baum.
 - Network Wizard: `POST /nodes/{node}/network` ohne `bridge_ports`, Reload-Task, `result.changes`-Erkennung.
 - PVE::Notify-Template-Suche (`/usr/share/pve-manager/templates/default/`) und Matcher-Feld `type`.
+
+**Offen aus 0.10.0 (Safe Apply) – auf dem Testhost verifizieren** (`docs/TESTING.md` 39-52)
+- Kompletter Ablauf über die HTTPS-API (Taint!): `systemd-run` aus pvedaemon, `revert.sh` in pmxcfs (`cat` + `mv`
+  in `/etc/pve/firewall/`), `flock` zwischen Timer und `safe-confirm`, `systemd-run --wait` bei `safe-revert`.
+- `get_client_ip()` liefert in pvedaemon wirklich die Browser-IP (auch IPv4-in-IPv6 `::ffff:`); hinter NPMplus die
+  Proxy-IP.
+- Wizard-Revert: entfernt `ifreload -a` die neue Bridge wieder vollständig? Dauer von `PUT /network` < 180 s.
+- `GET /network` liefert `changes` als Diff-Text (Vorschau), `DELETE /network` verwirft nur den Wizard-Entwurf.
+- GUI: Countdown-Dialog, erneutes Öffnen nach F5, Dialog bei Verbindungsverlust.
+- Bekannte Grenzen: Reboot während des Countdowns → kein Revert; Revert von cluster.fw braucht Quorum
+  (pmxcfs schreibbar); Lockdown wirkt erst mit eingeschalteter Datacenter-Firewall.
 
 **Wichtig (noch nicht umgesetzt)**
 - Backup-Kill: Temp-Dateien liegen meist im Dump-Verzeichnis des Ziel-Storage, nicht in `/var/tmp`.
