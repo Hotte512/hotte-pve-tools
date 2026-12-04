@@ -9,6 +9,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- The repository is public now (history rewritten to the GitHub noreply address, test host details removed,
+  release v0.10.0 rebuilt). The plugin update check reaches GitHub Releases; docs no longer mention the private repo.
+
 ### Added
 - README and user manual: alpha notice, note on AI-assisted development and a disclaimer of warranty and
   liability (AGPL-3.0 sections 15/16; liability for intent, gross negligence and mandatory law unaffected).

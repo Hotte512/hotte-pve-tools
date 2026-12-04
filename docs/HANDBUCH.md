@@ -150,8 +150,8 @@ sofortige Prüfung.
 
 - **Grün „Up to date“** – aktuelle Version.
 - **Orange „Update x.y.z available“** – neue Version, daneben ein Link zu den Release Notes.
-- **Grau „Check not possible (repository not reachable)“** – GitHub war nicht erreichbar oder das Repository ist
-  (noch) privat. Das ist kein Fehler, es erscheint kein Dialog.
+- **Grau „Check not possible (repository not reachable)“** – GitHub war nicht erreichbar (z. B. kein Internet
+  oder Proxy fehlt). Das ist kein Fehler, es erscheint kein Dialog.
 - **Update** – lädt die neue `.deb` herunter, prüft Paketname, Version und Architektur und installiert sie
   (`apt-get install`). Nur für `root@pam` und nur, wenn das Plugin als **Paket** installiert wurde (bei Installation mit
   `install.sh` bitte die neue Version herunterladen und `bash install.sh install` ausführen). Der Fortschritt
