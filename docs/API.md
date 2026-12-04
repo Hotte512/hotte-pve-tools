@@ -790,11 +790,14 @@ holds e.g. `repository not reachable (HTTP 404)`.
 ### `POST plugin-update` — `root@pam` only (installs a package as root), returns a UPID
 
 Worker task `homelabupdate`: re-checks the release, downloads the `.deb` asset (URL must match
-`https://github.com/Hotte512/hotte-pve-tools/releases/download/...`) to a temp directory, verifies with
+`https://github.com/Hotte512/hotte-pve-tools/releases/download/...`) and the release's `SHA256SUMS` asset to a temp
+directory, compares the SHA-256 of the `.deb` with its entry (refused when the release has no `SHA256SUMS`, no entry
+or a different checksum), verifies with
 `dpkg-deb -f` that `Package` = `hotte-pve-tools`, `Version` = release version and `Architecture` = `all`, then runs
 `apt-get install -y` with `DEBIAN_FRONTEND=noninteractive` and `NONINTERACTIVE=1`. The package's `postinst` runs the
 installer and restarts `pvedaemon`/`pveproxy`. Refused (error before the task starts) when the plugin was installed
-with `install.sh`. Applies to the addressed node only. No signature check beyond HTTPS to github.com.
+with `install.sh`. Applies to the addressed node only. The checksum detects broken or swapped downloads; it comes from the same
+GitHub release, so it is no signature.
 
 ---
 

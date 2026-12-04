@@ -15,6 +15,7 @@ use PVE::Certificate;
 use POSIX qw(strftime);
 use File::Path ();
 use File::Temp ();
+use Digest::SHA ();
 use Scalar::Util qw(tainted);
 use Socket qw(inet_pton AF_INET AF_INET6);
 use JSON;
@@ -4140,7 +4141,11 @@ sub _safe_begin {
             die "Another change ($p->{description}) is still waiting for confirmation (rollback $p->{id}). "
                 . "Keep or revert it first.\n";
         }
-        my $id = sprintf('%010d-%08x', time(), int(rand(0xffffffff)));
+        # not rand(): pvedaemon workers are forked from one parent and inherit its seed
+        my $rnd = '';
+        if (open(my $fh, '<', '/dev/urandom')) { read($fh, $rnd, 4); close($fh); }
+        $rnd = pack('N', ($$ ^ time()) & 0xffffffff) if length($rnd) != 4;
+        my $id = sprintf('%010d-%s', time(), unpack('H8', $rnd));
         ($id) = $id =~ $safe_id_re;
         my $d = _safe_dir($id);
         mkdir($SAFE_DIR, 0700) if !-d $SAFE_DIR;
@@ -4992,6 +4997,7 @@ __PACKAGE__->register_method({
             release_url      => { type => 'string', optional => 1 },
             published_at     => { type => 'string', optional => 1 },
             deb_url          => { type => 'string', optional => 1 },
+            sums_url         => { type => 'string', optional => 1, description => 'SHA256SUMS of the release' },
             checked_at       => { type => 'integer', optional => 1, description => 'Epoch of the last check' },
             error            => { type => 'string', optional => 1, description => 'Why the check was not possible' },
             install_method   => { type => 'string', description => 'deb or manual (install.sh)' },
@@ -5048,6 +5054,11 @@ __PACKAGE__->register_method({
                     'download URL of the release');
                 my $latest = _untaint_re($info->{latest}, $UPDATE_VER_RE, 'release version');
                 my ($file) = $url =~ m{/([^/]+)\z};
+                # without checksums nothing is installed (releases since 0.10.1 carry SHA256SUMS)
+                die "The release has no SHA256SUMS file, the download cannot be verified. Install the .deb by hand.\n"
+                    if !$info->{sums_url};
+                my $sums_url = _untaint_re($info->{sums_url},
+                    qr{https://github\.com/\Q$UPDATE_REPO\E/releases/download/[A-Za-z0-9._+~-]+/SHA256SUMS}, 'checksum URL');
 
                 print "installed: $info->{installed}, latest: $latest\n";
                 my $dir = File::Temp::tempdir('/var/tmp/hotte-pve-tools-update-XXXXXX', CLEANUP => 1);
@@ -5057,6 +5068,13 @@ __PACKAGE__->register_method({
                 print "downloading $url\n";
                 _http_get($url, $path);
                 chmod(0644, $path);
+
+                # checksum from the release's SHA256SUMS (detects broken or swapped downloads;
+                # it comes from the same GitHub release, so it is no signature)
+                print "downloading $sums_url\n";
+                _http_get($sums_url, "$dir/SHA256SUMS");
+                my $have = _verify_sha256sums("$dir/SHA256SUMS", $file, $path);
+                print "checksum OK: sha256 $have\n";
 
                 # sanity checks before anything is installed
                 my %field;
@@ -5112,6 +5130,19 @@ __PACKAGE__->register_method({
 });
 
 # ---- Plugin update helpers ----
+
+# Compare the SHA-256 of $path with the entry for $file in a sha256sum-style list. Dies unless they match.
+sub _verify_sha256sums {
+    my ($sums_file, $file, $path) = @_;
+    my $want;
+    foreach my $line (split(/\n/, file_get_contents($sums_file, 64 * 1024))) {
+        $want = lc($1) if $line =~ /^([0-9A-Fa-f]{64})\s+\*?\Q$file\E\s*$/;
+    }
+    die "SHA256SUMS of the release has no entry for $file.\n" if !$want;
+    my $have = Digest::SHA->new(256)->addfile($path, 'b')->hexdigest;
+    die "Checksum mismatch for $file (expected $want, got $have) - nothing installed.\n" if $have ne $want;
+    return $have;
+}
 
 # "1.2.3" / "1.2.3-rc1" -> sortable parts; a pre-release suffix sorts below the plain release
 sub _version_cmp {
@@ -5198,6 +5229,10 @@ sub _fetch_latest_release {
         next if ($a->{name} // '') ne "${UPDATE_PACKAGE}_${ver}_all.deb";
         $res->{deb_url} = $a->{browser_download_url} if ($a->{browser_download_url} // '') =~ m{^https://github\.com/};
     }
+    foreach my $a (@{ $rel->{assets} // [] }) {
+        next if ($a->{name} // '') ne 'SHA256SUMS';
+        $res->{sums_url} = $a->{browser_download_url} if ($a->{browser_download_url} // '') =~ m{^https://github\.com/};
+    }
     return $res;
 }
 
@@ -5228,7 +5263,7 @@ sub _plugin_update_info {
         install_method   => $method,
         checked_at       => int($cache->{checked_at} // 0),
     };
-    $res->{$_} = "$cache->{$_}" foreach grep { defined($cache->{$_}) } qw(latest release_url published_at deb_url error);
+    $res->{$_} = "$cache->{$_}" foreach grep { defined($cache->{$_}) } qw(latest release_url published_at deb_url sums_url error);
     $res->{update_available} = 1
         if $res->{latest} && !$res->{error} && _version_cmp($res->{latest}, $installed) > 0;
     return $res;

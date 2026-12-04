@@ -6,6 +6,12 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 
 VERSION="$(sed -n 's/^PLUGIN_VERSION="\(.*\)"/\1/p' install.sh)"
 [[ -n "$VERSION" ]] || { echo "PLUGIN_VERSION not found in install.sh" >&2; exit 1; }
+# pre-release (PRERELEASE=rc1): package version 0.11.0~rc1 sorts below 0.11.0 in dpkg,
+# file name 0.11.0-rc1 matches the tag v0.11.0-rc1 (the plugin looks for <package>_<tag version>_all.deb)
+PRERELEASE="${PRERELEASE:-}"
+[[ -z "$PRERELEASE" || "$PRERELEASE" =~ ^(alpha|beta|rc)[0-9]+$ ]] || { echo "bad PRERELEASE: $PRERELEASE" >&2; exit 1; }
+DEB_VERSION="$VERSION${PRERELEASE:+~$PRERELEASE}"
+FILE_VERSION="$VERSION${PRERELEASE:+-$PRERELEASE}"
 PKG="hotte-pve-tools"
 BUILD="$(mktemp -d)"
 trap 'rm -rf "$BUILD"' EXIT
@@ -26,11 +32,11 @@ install -m 0644 README.md CHANGELOG.md docs/HANDBUCH.md docs/API.md "$DOC/"
 install -m 0644 LICENSE "$DOC/copyright"
 
 # control files
-sed "s/@VERSION@/$VERSION/" packaging/debian/control.in > "$ROOT/DEBIAN/control"
+sed "s/@VERSION@/$DEB_VERSION/" packaging/debian/control.in > "$ROOT/DEBIAN/control"
 echo "Installed-Size: $(du -sk "$ROOT" | cut -f1)" >> "$ROOT/DEBIAN/control"
 install -m 0644 packaging/debian/triggers "$ROOT/DEBIAN/triggers"
 install -m 0755 packaging/debian/postinst packaging/debian/prerm "$ROOT/DEBIAN/"
 
 mkdir -p dist
-dpkg-deb --root-owner-group -Zxz --build "$ROOT" "dist/${PKG}_${VERSION}_all.deb" >/dev/null
-echo "dist/${PKG}_${VERSION}_all.deb"
+dpkg-deb --root-owner-group -Zxz --build "$ROOT" "dist/${PKG}_${FILE_VERSION}_all.deb" >/dev/null
+echo "dist/${PKG}_${FILE_VERSION}_all.deb"
