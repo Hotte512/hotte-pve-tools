@@ -68,6 +68,15 @@ Ext.define('PVE.homelab.Overview', {
                     },
                     {
                         xtype: 'button',
+                        itemId: 'notesBtn',
+                        text: gettext("What's new"),
+                        iconCls: 'fa fa-file-text-o',
+                        margin: '0 0 0 10',
+                        disabled: true,
+                        handler: function() { me.showNotes(); },
+                    },
+                    {
+                        xtype: 'button',
                         itemId: 'checkBtn',
                         text: gettext('Check now'),
                         iconCls: 'fa fa-refresh',
@@ -111,10 +120,6 @@ Ext.define('PVE.homelab.Overview', {
             badge = '<span style="color: #e67e22; font-weight: bold;"><i class="fa fa-arrow-circle-up"></i> ' +
                 Ext.String.format(gettext('Update {0} available'), Ext.htmlEncode(data.latest)) +
                 (data.prerelease ? ' (' + gettext('pre-release') + ')' : '') + '</span>';
-            if (/^https:\/\/github\.com\//.test(data.release_url || '')) {
-                badge += ' &middot; <a href="' + Ext.htmlEncode(data.release_url) +
-                    '" target="_blank" rel="noopener noreferrer">' + gettext('Release notes') + '</a>';
-            }
             if (data.install_method !== 'deb') {
                 extra = gettext('Installed with install.sh: automatic update is only available for the .deb package. Download the new version and run install.sh again.');
             } else if (Proxmox.UserName !== 'root@pam') {
@@ -142,10 +147,56 @@ Ext.define('PVE.homelab.Overview', {
 
         me.down('#updateStatus').setHtml(html);
         me.down('#updateBtn').setDisabled(!canUpdate);
+        me.updateData = data;
+        var notesBtn = me.down('#notesBtn');
+        notesBtn.setDisabled(!(data && (data.notes || data.release_url)));
+        notesBtn.setText(data && data.update_available ? gettext("What's new in") + ' ' + Ext.htmlEncode(data.latest) : gettext("What's new"));
         if (data && data.channel) {
             me.down('#channel').setValue(data.channel);
         }
         me.latestVersion = data?.latest;
+    },
+
+    // Release notes of the latest release: "What's new" (WHATS-NEW.md, plain language) and
+    // "Technical changes" (CHANGELOG.md), split at the heading written by packaging/release-notes.sh.
+    showNotes: function() {
+        var data = this.updateData || {};
+        var notes = String(data.notes || '');
+        var parts = notes.split(/^## Technical changes[ \t]*$/m);
+        var user = parts[0].replace(/^## What's new[ \t]*$/m, '');
+        var tech = parts.length > 1 ? parts.slice(1).join('') : '';
+        var footer = /^https:\/\/github\.com\//.test(data.release_url || '')
+            ? '<a href="' + Ext.htmlEncode(data.release_url) + '" target="_blank" rel="noopener noreferrer">' +
+                gettext('Open the release on GitHub') + '</a>'
+            : '';
+        var tab = function(title, text) {
+            return {
+                title: title,
+                scrollable: true,
+                bodyPadding: 12,
+                html: text.trim()
+                    ? PVE.homelab.miniMarkdown(text)
+                    : '<p style="color: #888;">' + gettext('No release notes available.') + '</p>',
+            };
+        };
+        var title = Ext.String.format(gettext('Hotte Lab Tools {0}'), data.latest || '') +
+            (data.prerelease ? ' (' + gettext('pre-release') + ')' : '');
+        var win = Ext.create('Ext.window.Window', {
+            title: title,
+            modal: true,
+            width: 760,
+            height: 560,
+            layout: 'fit',
+            items: [{
+                xtype: 'tabpanel',
+                items: tech
+                    ? [tab(gettext("What's new"), user), tab(gettext('Technical changes'), tech)]
+                    : [tab(gettext("What's new"), notes)],
+            }],
+            bbar: footer ? [{ xtype: 'component', html: footer, padding: '0 8' }] : undefined,
+            buttons: [{ text: gettext('Close'), handler: function() { win.close(); } }],
+        });
+        win.show();
     },
 
     setChannel: function(channel) {
@@ -384,6 +435,62 @@ PVE.homelab.hint = function(text, level) {
     var c = colors[level || 'info'];
     return '<div style="margin-top: 10px; background: ' + c[0] + '; border-left: 4px solid ' + c[1] + '; padding: 8px 12px;">' +
         '<i class="fa ' + c[2] + '"></i> ' + Ext.htmlEncode(text) + '</div>';
+};
+
+// Minimal markdown -> HTML for release notes. Everything is HTML-escaped first; only headings, lists,
+// rules, **bold**, *italic*, `code` and https links are turned into markup.
+PVE.homelab.miniMarkdown = function(text) {
+    var inline = function(s) {
+        return Ext.htmlEncode(s)
+            .replace(/`([^`]+)`/g, '<code>$1</code>')
+            .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+            .replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
+            .replace(/\[([^\]]+)\]\((https:\/\/[^\s)"]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+    };
+    var out = [];
+    var list = false;
+    var para = [];
+    var flushPara = function() {
+        if (para.length) {
+            out.push('<p style="margin: 0 0 8px 0;">' + para.map(inline).join(' ') + '</p>');
+            para = [];
+        }
+    };
+    var closeList = function() {
+        if (list) {
+            out.push('</li></ul>');
+            list = false;
+        }
+    };
+    String(text || '').replace(/\r/g, '').split('\n').forEach(function(line) {
+        var m;
+        if ((m = /^(#{1,4})\s+(.*)$/.exec(line))) {
+            flushPara();
+            closeList();
+            var lvl = Math.min(m[1].length + 2, 5);
+            out.push('<h' + lvl + ' style="margin: 12px 0 6px 0;">' + inline(m[2]) + '</h' + lvl + '>');
+        } else if (/^-{3,}\s*$/.test(line)) {
+            flushPara();
+            closeList();
+            out.push('<hr>');
+        } else if ((m = /^\s{0,2}[-*]\s+(.*)$/.exec(line))) {
+            flushPara();
+            out.push(list ? '</li><li>' : '<ul style="margin: 0 0 8px 0; padding-left: 20px;"><li>');
+            list = true;
+            out.push(inline(m[1]));
+        } else if (list && /^\s{2,}\S/.test(line)) {
+            out.push(' ' + inline(line.trim()));
+        } else if (!line.trim()) {
+            flushPara();
+            closeList();
+        } else {
+            closeList();
+            para.push(line.trim());
+        }
+    });
+    flushPara();
+    closeList();
+    return '<div style="line-height: 1.5;">' + out.join('') + '</div>';
 };
 
 PVE.homelab.resultHtml = function(ok, msg) {

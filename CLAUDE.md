@@ -12,7 +12,8 @@ Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und 
 **Ausnahme: Benutzerhandbuch `docs/HANDBUCH.md` (Deutsch)** – bei jeder Änderung an Bedienung, GUI oder Installation mitpflegen.
 
 **Doku-Pflicht (Wunsch des Nutzers, 2026-12-03):** Jede Änderung pflegt im selben Commit `CHANGELOG.md`
-(Abschnitt `[Unreleased]` bzw. die neue Version), diese `CLAUDE.md` (Architektur, Regeln, offene Punkte) und
+(Abschnitt `[Unreleased]` bzw. die neue Version), **`WHATS-NEW.md`** (seit 2026-12-04: gleiche Abschnitte, kurz und in
+einfacher Nutzersprache, Englisch, nur was Nutzer merken), diese `CLAUDE.md` (Architektur, Regeln, offene Punkte) und
 je nach Thema `docs/HANDBUCH.md`, `docs/API.md`, `docs/TESTING.md`, `README.md`.
 
 **Testhost:** PVE 9.3.1 mit dem Plugin als .deb; Zugangsdaten nur lokal beim Betreuer (nicht im Repo).
@@ -48,6 +49,11 @@ danach wieder löschen) – **nicht nur `pvesh`**, siehe Taint-Regel.
   Dateiname `hotte-pve-tools_<ver>-rcN_all.deb` passend zum Tag) und erstellt das Release mit `--prerelease`.
   `/releases/latest` (Update-Check im Plugin) ignoriert Vorabversionen → Nutzer bekommen sie nicht angeboten.
   Auf dem Testhost prüfen, dann `v<ver>` taggen.
+- **Release-Text (seit 2026-12-04):** Workflow baut ihn mit `packaging/release-notes.sh <tag ohne v>` (Abschnitt
+  `[<ver>]`, sonst `[<ver ohne -rcN>]`, sonst `[Unreleased]` aus WHATS-NEW.md und CHANGELOG.md). Überschriften
+  `## What's new` / `## Technical changes` nicht ändern – die GUI teilt daran (`showNotes`, `PVE.homelab.miniMarkdown`:
+  erst escapen, dann nur Listen/Überschriften/**fett**/`code`/https-Links). Plugin liefert ihn als `notes` (max. 30000
+  Zeichen, im Update-Cache). Alte Releases nachträglich: `gh release edit vX --notes-file <(bash packaging/release-notes.sh X)`.
 - **Update-Kanal (Stufe 2, seit 0.11.0):** `/etc/pve/homelab-tools/update-channel.json` `{channel: stable|beta}`
   (clusterweit, fehlt = stable), `POST plugin-update-channel` nur root@pam (API-Tokens sind nicht root@pam). Beta liest
   `/releases?per_page=30` und nimmt die höchste Version (ohne Drafts), `_version_cmp`: alpha < beta < rc, Nummer numerisch,
@@ -84,6 +90,8 @@ docs/HANDBUCH.md              Benutzerhandbuch (Deutsch, Installation + Bedienun
 tests/smoke-test.sh           automatischer Smoke-Test (auf dem PVE-Host als root)
 tests/safe-apply-test.sh      Safe-Apply-Test über HTTPS (harmlose Änderungen, ~6 Min, als root auf dem Host)
 README.md, CHANGELOG.md
+WHATS-NEW.md                  Nutzer-Changelog (einfache Sprache), gleiche Abschnitte wie CHANGELOG
+packaging/release-notes.sh    Release-Text = WHATS-NEW + CHANGELOG der Version (Workflow, Plugin zeigt ihn an)
 ```
 
 Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul ein Block

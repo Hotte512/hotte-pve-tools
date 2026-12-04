@@ -18,6 +18,11 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Update channel** on the overview page: *Stable* (default) or *Beta (pre-releases)*. Beta offers pre-releases
   (`v1.2.0-rc1`) as 1-click updates for testing; cluster-wide, root@pam only (`POST plugin-update-channel`).
   `GET plugin-update` returns `channel` and `prerelease`.
+- **Release notes in the plugin and on GitHub:** new plain-language changelog `WHATS-NEW.md` next to this file.
+  `packaging/release-notes.sh <version>` builds the release text from both (sections *What's new* and *Technical
+  changes*); the workflow uses it for every release (before: only "See CHANGELOG.md"; releases v0.10.0, v0.10.1-rc1
+  and v0.10.1 were updated). `GET plugin-update` returns it as `notes`; the overview page has a *What's new* button
+  with both parts in tabs (markdown rendered after HTML-escaping, only https links). The .deb contains `WHATS-NEW.md`.
 
 ### Changed
 - Community Scripts: *Copy command* and *Open Shell* show the command selected in a window with how to paste it in
