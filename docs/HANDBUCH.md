@@ -157,7 +157,9 @@ GitHub als *Pre-release* markiert) erscheinen hier nicht und lassen sich nur von
   Paketname, Version und Architektur und installiert sie
   (`apt-get install`). Nur für `root@pam` und nur, wenn das Plugin als **Paket** installiert wurde (bei Installation mit
   `install.sh` bitte die neue Version herunterladen und `bash install.sh install` ausführen). Der Fortschritt
-  erscheint als Task-Fenster; `pvedaemon` und `pveproxy` werden dabei kurz neu gestartet.
+  erscheint als Task-Fenster; `pvedaemon` und `pveproxy` werden dabei kurz neu gestartet. Der Neustart beendet
+  meist auch den Task: er endet dann rot mit „TASK ERROR … received interrupt“. Das ist erwartet – die Installation
+  läuft im Hintergrund fertig. Danach Browser neu laden (Strg+Shift+R) und auf der Übersicht die Version prüfen.
   **Danach die Oberfläche mit Strg+Shift+R neu laden.**
 - **Cluster:** ein Update gilt nur für den ausgewählten Knoten (steht auch so in der Oberfläche). Auf jedem
   Knoten einzeln aktualisieren.
