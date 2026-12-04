@@ -30,6 +30,15 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   60 s rollback, a strong warning (no source restriction, host firewall does not apply) and a required confirmation of
   password + 2FA. An existing forward to the admin port is only shown. `proxy-forward` still never forwards 81.
 
+- **Port forwards: allowed sources.** Every forward can be limited to source IPv4 addresses/networks (`sources` in
+  `POST nat-forward`, new `PUT nat-forward` to change it; nftables `ip saddr { ... }` on the incoming rule, hairpin
+  stays unrestricted; IPv6 and `/0` refused, host bits cleared). Port Forwarding shows a *From* column and an *Allowed
+  sources* button. `proxy-forward` takes `sources` for port 443 (80 stays open for Let's Encrypt); the admin UI forward
+  has the field too.
+- **My addresses** (`GET`/`POST my-addresses`, `/etc/pve/homelab-tools/my-addresses.json`, cluster-wide): fixed
+  addresses of the admin, stored once. Address fields (forward sources, access protection) get *Insert my addresses*,
+  *Insert current IP* (client IP as seen by the host) and *Save as my addresses* (`PVE.homelab.addressField`).
+
 ### Security
 - An access list is only accepted together with a certificate and *Force SSL* (`proxy-route`, `proxy-pve-route`,
   `proxy-route-access`): basic auth over plain HTTP would send the password in clear text.
@@ -46,6 +55,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   non-root users in every case.
 
 ### Changed
+- `/0` in an address list is refused with a neutral message ("matches every address").
 - root@pam-only endpoints refuse other users and API tokens with **HTTP 403** instead of 500 (`PVE::Exception`);
   `plugin-update` and `plugin-update-channel` use `_require_root_pam` too. `tests/smoke-test.sh` checks the 403.
 - CI: new `tests/perl-check.sh` (stubs in `tests/stubs/`): ASCII-only, `perl -T -c` and PVE's method schema check

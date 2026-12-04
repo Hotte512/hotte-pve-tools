@@ -382,6 +382,7 @@ the NPMplus CT. Needs `Sys.Modify` on `/`.
 | `preview` | boolean | no | 0 | dry run: returns the nftables `rules` that would be added and the `replaced` forwards, changes nothing |
 | `rollback` | integer | no | 0 | revert automatically after 30-600 s unless confirmed with `safe-confirm` (same safety net as `nat-forward` on the uplink; the GUI uses 60) |
 | `ignore_external` | boolean | no | 0 | forward although a DNAT rule outside the plugin catches tcp 80/443 on that interface (that rule is not changed); without it this is an error. The preview returns them as `external[]` |
+| `sources` | string | no | | allowed source IPv4 addresses/networks for the **443** forward (see `nat-forward`); port 80 stays open for Let's Encrypt and the redirect. Only used for forwards that are created |
 
 Returns `{ success, message, iface, to_ip, added, replaced[] }`. Calling it again when everything is in place adds
 nothing (`added` = 0).
@@ -564,6 +565,7 @@ at priority `dstnat`: only one takes effect, which one is not predictable.
 | `dport` | string | without preset | port or range `60000-60010` |
 | `to_port` | integer | no | default: same port (not with a range) |
 | `comment` | string | no | |
+| `sources` | string | no | allowed source IPv4 addresses or networks, comma/space separated, max. 32 (no IPv6, no `/0`; host bits are cleared). Empty: from everywhere. Stored as `sources[]` in the forward (`nat-status`), rule `iifname <if> ip saddr { ... } ...`. The hairpin rule (internal networks via the public IP) is not restricted. Other senders are not forwarded and reach the host itself on that port |
 | `preview` | boolean | no | dry run: `{ preview: 1, rules[], uplink, critical[], external[], message }` – the nftables lines that would be added (incl. hairpin), nothing is saved |
 | `force` | boolean | no | allow management ports on the uplink (see below) |
 | `ignore_external` | boolean | no | add the forward although a DNAT rule outside the plugin catches the same port (interface, protocol and port overlap, `+`/`*` interface wildcards honored); without it this is an error. The preview returns the overlapping rules as `external[]` |
@@ -573,9 +575,21 @@ On the **uplink** (the interface with the IPv4 default route) a forward whose TC
 5900-5999 or 60000-60050 is refused unless `force=1` (UDP-only forwards are not checked). The GUI previews every
 uplink forward and applies it with `rollback=60`.
 
+### `PUT nat-forward` — `Sys.Modify`, parameters `id`, `sources`
+
+Changes the allowed sources of an existing forward (empty = from everywhere) and applies the rules.
+
 ### `DELETE nat-forward` — parameter `id`
 
 ### `POST nat-masquerade` — parameters `source` (CIDR), `oif`, `comment`
+
+### `GET` / `POST my-addresses`
+
+The admin's fixed public addresses, stored once cluster-wide (`/etc/pve/homelab-tools/my-addresses.json`) and offered in
+the GUI ("Insert my addresses") for the sources of forwards and the access protection. `GET` (`Sys.Audit` on `/`):
+`{ addresses[], client_ip }` (`client_ip` = address this request comes from, as the host sees it). `POST` (`Sys.Modify`
+on `/`): `addresses` (IPv4/IPv6, optional `/prefix`, max. 32, no `/0`; empty clears them).
+
 
 ### `DELETE nat-masquerade` — parameter `id`
 

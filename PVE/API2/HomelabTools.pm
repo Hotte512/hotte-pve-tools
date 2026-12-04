@@ -133,6 +133,7 @@ __PACKAGE__->register_method({
             { subdir => 'nat-forward' },
             { subdir => 'nat-masquerade' },
             { subdir => 'nat-options' },
+            { subdir => 'my-addresses' },
             { subdir => 'ip-overview' },
             { subdir => 'disk-health' },
             { subdir => 'certificates' },
@@ -930,7 +931,7 @@ sub _proxy_parse_allow {
         die "Invalid address '$item'.\n" if !inet_pton($v6 ? AF_INET6 : AF_INET, $ip);
         if (defined($len)) {
             die "Invalid prefix in '$item'.\n" if $len > ($v6 ? 128 : 32);
-            die "'$item' would let every address in without password.\n" if $len == 0;
+            die "'$item' matches every address and is not allowed here.\n" if $len == 0;
         }
         my $norm = defined($len) ? "$ip/$len" : $ip;
         push @out, $norm if !$seen{lc($norm)}++;
@@ -1251,14 +1252,16 @@ sub _proxy_forward_plan {
 # forwards of 80/443 on $iface that point elsewhere make it die with a list unless
 # $replace is set (they are then removed).
 sub _proxy_forward_apply {
-    my ($node, $iface, $to_ip, $replace, $ctid) = @_;
-    return _nat_update($node, sub { return _proxy_forward_modify(shift, $iface, $to_ip, $replace, $ctid); });
+    my ($node, $iface, $to_ip, $replace, $ctid, $sources) = @_;
+    return _nat_update($node, sub { return _proxy_forward_modify(shift, $iface, $to_ip, $replace, $ctid, $sources); });
 }
 
 # The change itself on an in-memory NAT config (also used for the preview, nothing is written).
+# $sources (optional) restricts 443 only: port 80 stays open for Let's Encrypt (HTTP challenge) and the
+# redirect to HTTPS.
 # Returns { added, ids (of the new forwards), replaced }.
 sub _proxy_forward_modify {
-    my ($cfg, $iface, $to_ip, $replace, $ctid) = @_;
+    my ($cfg, $iface, $to_ip, $replace, $ctid, $sources) = @_;
     {
         my $plan = _proxy_forward_plan($cfg, $iface, $to_ip);
         my @c = @{ $plan->{conflicts} };
@@ -1275,6 +1278,7 @@ sub _proxy_forward_modify {
             push @{ $cfg->{forwards} }, {
                 id => _nat_next_id($cfg->{forwards}), iface => $iface, proto => 'tcp', dport => $port,
                 to_ip => $to_ip, to_port => '', comment => 'NPMplus' . ($ctid ? " (CT $ctid)" : ''), enabled => 1,
+                ($port eq '443' && $sources && @$sources ? (sources => $sources) : ()),
             };
             push @ids, $cfg->{forwards}->[-1]->{id};
         }
@@ -2312,6 +2316,9 @@ __PACKAGE__->register_method({
                 description => 'Only return the nftables rules that would be added (and the forwards that would be replaced), change nothing.' },
             ignore_external => { type => 'boolean', optional => 1, default => 0,
                 description => 'Forward although a DNAT rule outside the plugin catches tcp 80/443 on that interface (it stays; only one rule takes effect).' },
+            sources => { type => 'string', optional => 1, maxLength => 1024,
+                description => 'Allowed source IPv4 addresses/networks for port 443 (max. 32). Port 80 stays open for '
+                    . "Let's Encrypt. Empty: from everywhere." },
             rollback => { type => 'integer', minimum => 0, maximum => 600, optional => 1, default => 0,
                 description => 'Revert automatically after this many seconds (30-600) unless confirmed with safe-confirm (same mechanism as nat-forward on the uplink). 0 = no rollback.' },
         },
@@ -2328,12 +2335,13 @@ __PACKAGE__->register_method({
         my $iface = _proxy_default_iface()
             or die "This node has no default route interface (needed as the public side of the forward).\n";
 
+        my $sources = _nat_parse_sources($param->{sources} // '');
         my $node = PVE::INotify::nodename();
         my $external = _nat_external_overlaps($iface, [{ proto => 'tcp', dport => '80' }, { proto => 'tcp', dport => '443' }]);
 
         if ($param->{preview}) {
             my $cfg = _nat_get_config($node);
-            my $r = _proxy_forward_modify($cfg, $iface, $to_ip, $param->{replace}, $ctid);
+            my $r = _proxy_forward_modify($cfg, $iface, $to_ip, $param->{replace}, $ctid, $sources);
             my %new = map { $_ => 1 } @{ $r->{ids} };
             my $pub = {};
             if ($cfg->{options}->{hairpin}) {
@@ -2356,7 +2364,7 @@ __PACKAGE__->register_method({
         my $rb = $param->{rollback}
             ? _safe_begin('nat', $node, "NPMplus port forward 80/443 on $iface", $param->{rollback})
             : undef;
-        my $r = eval { _proxy_forward_apply($node, $iface, $to_ip, $param->{replace}, $ctid) };
+        my $r = eval { _proxy_forward_apply($node, $iface, $to_ip, $param->{replace}, $ctid, $sources) };
         if (my $err = $@) {
             _safe_discard($rb->{id}) if $rb;
             die $err;
@@ -3709,6 +3717,38 @@ sub _nat_check_ipv4 {
     return $ip;
 }
 
+# Allowed source addresses of a forward (IPv4 hosts or networks, the NAT table is IPv4 only).
+# Empty = from everywhere. Networks are normalised to their network address (nft refuses host bits).
+sub _nat_parse_sources {
+    my ($text) = @_;
+    my (@out, %seen);
+    foreach my $item (@{ _proxy_parse_allow($text) }) {
+        die "Source '$item' is IPv6; port forwards are IPv4 only.\n" if $item =~ /:/;
+        my ($ip, $len) = split('/', $item, 2);
+        if (defined($len) && $len < 32) {
+            my $mask = $len ? (0xffffffff << (32 - $len)) & 0xffffffff : 0;
+            $ip = join('.', unpack('C4', pack('N', unpack('N', inet_pton(AF_INET, $ip)) & $mask)));
+            $item = "$ip/$len";
+        } else {
+            $item = $ip;
+        }
+        push @out, $item if !$seen{$item}++;
+    }
+    return \@out;
+}
+
+# nft match for the sources of a forward; the values come from the JSON config and end up in
+# the ruleset file, so they are checked again here.
+sub _nat_saddr_match {
+    my ($f) = @_;
+    my $src = ref($f->{sources}) eq 'ARRAY' ? $f->{sources} : [];
+    return '' if !@$src;
+    foreach my $item (@$src) {
+        die "Invalid source '$item' in port forward $f->{id}.\n" if "$item" !~ m!^\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?$!;
+    }
+    return ' ip saddr { ' . join(', ', @$src) . ' }';
+}
+
 # ---- Port forwards outside the plugin (read-only) ----
 # DNAT rules of iptables (legacy and nft backend, IPv4) and of native nftables tables other than
 # ours, e.g. 'post-up iptables -t nat ...' lines in /etc/network/interfaces. Two DNAT rules for the
@@ -3888,7 +3928,7 @@ sub _nat_ruleset {
         next if defined($f->{enabled}) && !$f->{enabled};
         my $l4 = $f->{proto} eq 'both' ? 'meta l4proto { tcp, udp }' : "meta l4proto $f->{proto}";
         my $to = $f->{to_ip} . ($f->{to_port} ? ":$f->{to_port}" : '');
-        push @pre, "        iifname " . $q->($f->{iface}) . " $l4 th dport $f->{dport} dnat to $to"
+        push @pre, "        iifname " . $q->($f->{iface}) . _nat_saddr_match($f) . " $l4 th dport $f->{dport} dnat to $to"
             . " comment " . $q->(join(' ', grep { length } ('fwd', $f->{id}, $f->{comment})));
     }
     my @post;
@@ -4120,6 +4160,9 @@ __PACKAGE__->register_method({
             to_port => { type => 'integer', minimum => 1, maximum => 65535, optional => 1,
                 description => 'Target port (default: same as public port).' },
             comment => { type => 'string', optional => 1, maxLength => 64 },
+            sources => { type => 'string', optional => 1, maxLength => 1024,
+                description => 'Allowed source IPv4 addresses/networks, comma or space separated (max. 32). '
+                    . 'Empty: from everywhere. Hairpin access from internal networks is not restricted.' },
             preview => { type => 'boolean', optional => 1, default => 0,
                 description => 'Only return the nftables rules that would be added, change nothing.' },
             force => { type => 'boolean', optional => 1, default => 0,
@@ -4139,6 +4182,7 @@ __PACKAGE__->register_method({
         _nat_check_ipv4($param->{to_ip}, 0);
         my $comment = $param->{comment} // '';
         die "Comment may only contain letters, digits and ' _.,:()/+-'.\n" if $comment !~ $nat_comment_re;
+        my $sources = _nat_parse_sources($param->{sources} // '');
 
         my @rules;
         if (my $pid = $param->{preset}) {
@@ -4183,7 +4227,7 @@ __PACKAGE__->register_method({
                 push @{ $cfg->{forwards} }, {
                     id => _nat_next_id($cfg->{forwards}), iface => $param->{iface}, proto => $r->{proto},
                     dport => $r->{dport}, to_ip => $param->{to_ip}, to_port => $r->{to_port} ? int($r->{to_port}) : '',
-                    comment => $comment, enabled => 1,
+                    comment => $comment, enabled => 1, (@$sources ? (sources => $sources) : ()),
                 };
                 push @ids, $cfg->{forwards}->[-1]->{id};
             }
@@ -4226,6 +4270,47 @@ __PACKAGE__->register_method({
             die $err;
         }
         return { success => 1, message => "$added port forward(s) added and applied.", rollback => $rb };
+    },
+});
+
+# ============================================================
+# PUT /api2/json/nodes/{node}/homelab-tools/nat-forward
+# Change the allowed source addresses of an existing forward.
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'nat_forward_update',
+    path      => 'nat-forward',
+    method    => 'PUT',
+    proxyto   => 'node',
+    protected => 1,
+    description => 'Change the allowed source addresses of a port forward and apply the rules.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            id => { type => 'integer', minimum => 1 },
+            sources => { type => 'string', maxLength => 1024, optional => 1, default => '',
+                description => 'Allowed source IPv4 addresses/networks (max. 32). Empty: from everywhere.' },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my $sources = _nat_parse_sources($param->{sources} // '');
+        _nat_update($param->{node}, sub {
+            my $cfg = shift;
+            my ($f) = grep { $_->{id} == $param->{id} } @{ $cfg->{forwards} };
+            die "Port forward $param->{id} not found.\n" if !$f;
+            if (@$sources) { $f->{sources} = $sources; } else { delete $f->{sources}; }
+        });
+        return {
+            success => 1,
+            message => @$sources ? "Port forward $param->{id}: only from " . join(', ', @$sources) . '.'
+                : "Port forward $param->{id}: from everywhere.",
+        };
     },
 });
 
@@ -6252,6 +6337,78 @@ __PACKAGE__->register_method({
         eval { _cs_write_cache($catalog) };
         warn "homelab-tools: community-scripts: $@" if $@;
         return { %$catalog, cached => 0, stale => 0 };
+    },
+});
+
+# ################################################################
+# MODULE: My Addresses
+# Fixed public addresses of the admin, stored once (cluster-wide) and offered in the source
+# restriction of port forwards and in the access protection, so they need not be typed again.
+# ################################################################
+
+my $MY_ADDR_FILE = "$PROXY_CONFIG_DIR/my-addresses.json";
+
+sub _my_addresses {
+    return [] if !-f $MY_ADDR_FILE;
+    my $cfg = eval { decode_json(file_get_contents($MY_ADDR_FILE)) };
+    my $list = ref($cfg) eq 'HASH' && ref($cfg->{addresses}) eq 'ARRAY' ? $cfg->{addresses} : [];
+    # re-check what comes from the file; invalid entries are dropped
+    return eval { _proxy_parse_allow(join(' ', grep { defined && !ref } @$list)) } // [];
+}
+
+__PACKAGE__->register_method({
+    name      => 'my_addresses',
+    path      => 'my-addresses',
+    method    => 'GET',
+    protected => 1,
+    description => 'Stored fixed public addresses of the admin and the address this request comes from.',
+    permissions => {
+        check => ['perm', '/', ['Sys.Audit']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my $client = _ip_normalize(eval { PVE::RPCEnvironment::get()->get_client_ip() }) // '';
+        return { addresses => _my_addresses(), client_ip => "$client" };
+    },
+});
+
+__PACKAGE__->register_method({
+    name      => 'my_addresses_set',
+    path      => 'my-addresses',
+    method    => 'POST',
+    protected => 1,
+    description => 'Store the fixed public addresses of the admin (IPv4/IPv6, optional /prefix, max. 32). Empty clears them.',
+    permissions => {
+        check => ['perm', '/', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            addresses => { type => 'string', maxLength => 4096, optional => 1, default => '',
+                description => 'Addresses or networks, comma or space separated.' },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my $list = _proxy_parse_allow($param->{addresses} // '');
+        PVE::Cluster::cfs_lock_domain($PROXY_LOCK_DOMAIN, 10, sub {
+            mkdir($PROXY_CONFIG_DIR, 0755) if !-d $PROXY_CONFIG_DIR;
+            PVE::Tools::file_set_contents($MY_ADDR_FILE,
+                JSON->new->canonical->pretty->encode({ addresses => $list }));
+        });
+        die $@ if $@;
+        return {
+            success => 1, addresses => $list,
+            message => @$list ? 'Saved: ' . join(', ', @$list) . '.' : 'Stored addresses removed.',
+        };
     },
 });
 

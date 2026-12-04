@@ -158,7 +158,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
             var me = this;
             var ifs = me.ifaceItems();
             var presets = ((me.status || {}).presets || []).map(function(p) { return [p.id, p.name]; });
-            PVE.homelab.formWindow(gettext('Add port forward'), 520, [
+            PVE.homelab.formWindow(gettext('Add port forward'), 620, [
                 {
                     xtype: 'proxmoxKVComboBox', name: 'preset', fieldLabel: gettext('Preset'), value: '__none__',
                     comboItems: [['__none__', gettext('none (enter ports)')]].concat(presets),
@@ -199,7 +199,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                 { xtype: 'textfield', name: 'to_ip', fieldLabel: gettext('Guest IP'), allowBlank: false, emptyText: '10.10.10.2', vtype: 'IPAddress' },
                 { xtype: 'proxmoxintegerfield', name: 'to_port', fieldLabel: gettext('Guest port'), minValue: 1, maxValue: 65535, emptyText: gettext('same as public port') },
                 { xtype: 'textfield', name: 'comment', fieldLabel: gettext('Comment'), maxLength: 64, regex: /^[A-Za-z0-9 _.,:()/+-]*$/ },
-            ], gettext('Add'), function(values, win) {
+            ].concat(me.sourcesField('')), gettext('Add'), function(values, win) {
                 if (values.preset === '__none__') {
                     delete values.preset;
                 } else {
@@ -315,6 +315,41 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                     });
                 },
             });
+        },
+
+        // allowed source addresses of an existing forward (PUT nat-forward)
+        onEditSources: function() {
+            var me = this;
+            var rec = me.getView().down('#fwdGrid').getSelection()[0];
+            if (!rec) { return; }
+            PVE.homelab.formWindow(Ext.String.format(gettext('Allowed sources for {0}/{1} -> {2}'),
+                Ext.htmlEncode(rec.data.dport), rec.data.proto, Ext.htmlEncode(rec.data.to_ip)), 620,
+                me.sourcesField((rec.data.sources || []).join('\n')),
+            gettext('Save'), function(values, win) {
+                PVE.homelab.request({
+                    url: me.api('nat-forward'),
+                    method: 'PUT',
+                    params: { id: rec.data.id, sources: values.sources || '' },
+                    win: win,
+                    success: function(data) {
+                        me.setStatus(PVE.homelab.resultHtml(true, data.message));
+                        me.load();
+                    },
+                });
+            });
+        },
+
+        sourcesField: function(value) {
+            return [
+                PVE.homelab.addressField({
+                    name: 'sources', fieldLabel: gettext('Only from'), ipv4Only: true, value: value,
+                    emptyText: gettext('empty = from everywhere') + '\n203.0.113.10\n198.51.100.0/24',
+                }),
+                {
+                    xtype: 'component', margin: '0 0 10 155', style: 'color: #666; font-size: 0.9em;',
+                    html: gettext('IPv4 addresses or networks, one per line. Other senders are not forwarded (they reach the host itself on that port). Guests using the public IP (hairpin NAT) are not restricted. With a dynamic IP from your provider the rule stops working at the next change.'),
+                },
+            ];
         },
 
         onDeleteForward: function() {
@@ -457,13 +492,17 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
             minHeight: 150,
             emptyText: gettext('No port forwards.'),
             viewConfig: { deferEmptyText: false },
-            store: { fields: ['id', 'iface', 'proto', 'dport', 'to_ip', 'to_port', 'comment', 'enabled'], data: [] },
+            store: { fields: ['id', 'iface', 'proto', 'dport', 'to_ip', 'to_port', 'comment', 'enabled', 'sources'], data: [] },
             tbar: [
                 { text: gettext('Add'), iconCls: 'fa fa-plus', handler: 'onAddForward' },
+                { text: gettext('Allowed sources'), iconCls: 'fa fa-filter', itemId: 'fwdSrc', disabled: true, handler: 'onEditSources' },
                 { text: gettext('Delete'), iconCls: 'fa fa-trash-o', itemId: 'fwdDel', disabled: true, handler: 'onDeleteForward' },
             ],
             listeners: {
-                selectionchange: function(sm, sel) { this.down('#fwdDel').setDisabled(!sel.length); },
+                selectionchange: function(sm, sel) {
+                    this.down('#fwdDel').setDisabled(!sel.length);
+                    this.down('#fwdSrc').setDisabled(!sel.length);
+                },
             },
             columns: [
                 { text: gettext('Interface'), dataIndex: 'iface', width: 110, renderer: Ext.htmlEncode },
@@ -472,6 +511,14 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                 {
                     text: gettext('Target'), dataIndex: 'to_ip', flex: 1,
                     renderer: function(v, m, r) { return Ext.htmlEncode(v + ':' + (r.data.to_port || r.data.dport)); },
+                },
+                {
+                    text: gettext('From'), dataIndex: 'sources', flex: 1,
+                    renderer: function(v) {
+                        return v && v.length
+                            ? '<i class="fa fa-filter"></i> ' + Ext.htmlEncode(v.join(', '))
+                            : '<span style="color: #999;">' + gettext('everywhere') + '</span>';
+                    },
                 },
                 { text: gettext('Comment'), dataIndex: 'comment', flex: 1, renderer: Ext.htmlEncode },
             ],

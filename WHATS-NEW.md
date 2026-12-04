@@ -23,6 +23,13 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
   forwards the admin page with a 60-second safety countdown. Only do this with a strong password and two-factor login
   in NPMplus - the page is then reachable for everybody. Safer: an SSH tunnel.
 
+- **Port forwards only from your addresses.** Every port forward can now be limited to certain sender addresses, e.g.
+  your fixed IP at home or at work. Everybody else is not forwarded. Change it later with *Allowed sources* in the
+  Port Forwarding tab. Also available for the NPMplus forwards (HTTPS only, port 80 stays open for certificates).
+
+- **Save your IP once.** Address fields now have buttons *Insert my addresses*, *Insert current IP* and *Save as my
+  addresses* - type your fixed IP once and reuse it everywhere.
+
 - **NPMplus container: no root password.** The container is created without a root password and without SSH. Open a
   shell on the host with `pct enter <ID>` (the user manual explains it).
 

@@ -423,9 +423,28 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
             }
             if (fw.state === 'active') {
                 Ext.Msg.alert(gettext('Info'), Ext.htmlEncode(Ext.String.format(
-                    gettext('tcp 80/443 on {0} already forward to {1}.'), fw.iface, fw.to_ip)));
+                    gettext('tcp 80/443 on {0} already forward to {1}. To allow HTTPS only from certain addresses, use Port Forwarding -> Allowed sources on the 443 forward.'), fw.iface, fw.to_ip)));
                 return;
             }
+            me.formWindow(gettext('Port forward 80/443'), 620, [
+                {
+                    xtype: 'component', margin: '0 0 10 0',
+                    html: Ext.htmlEncode(Ext.String.format(
+                        gettext('Forward tcp 80 and 443 on {0} to NPMplus ({1}). Optionally allow HTTPS (443) only from certain addresses, e.g. if the proxy hosts are only for you. Port 80 stays open for everybody: Let\'s Encrypt needs it for certificates, and it only redirects to HTTPS.'),
+                        fw.iface, fw.to_ip)),
+                },
+                PVE.homelab.addressField({
+                    name: 'sources', fieldLabel: gettext('443 only from'), ipv4Only: true,
+                    emptyText: gettext('empty = from everywhere') + '\n203.0.113.10',
+                }),
+            ], gettext('Preview'), function(values, w) {
+                w.close();
+                me.forwardPreview(s, fw, values.sources || '');
+            });
+        },
+
+        forwardPreview: function(s, fw, sources) {
+            var me = this;
             var conflict = fw.state === 'conflict';
             var replaced = (fw.conflicts || []).map(function(c) {
                 return c.proto + '/' + c.dport + ' → ' + c.to_ip + (c.to_port ? ':' + c.to_port : '');
@@ -435,7 +454,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
             Proxmox.Utils.API2Request({
                 url: me.api('proxy-forward'),
                 method: 'POST',
-                params: { preview: 1, replace: conflict ? 1 : 0 },
+                params: { preview: 1, replace: conflict ? 1 : 0, sources: sources },
                 failure: function(r) { Ext.Msg.alert(gettext('Error'), r.htmlStatus); },
                 success: function(r) {
                     var d = r.result.data || {};
@@ -457,7 +476,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                         warnLevel: replaced.length || external.length ? 'warn' : 'info',
                         forceLabel: external.length ? gettext('Forward anyway (the external rule stays)') : undefined,
                         onApply: function(pwin) {
-                            var params = { rollback: 60, replace: conflict ? 1 : 0 };
+                            var params = { rollback: 60, replace: conflict ? 1 : 0, sources: sources };
                             if (external.length) {
                                 params.ignore_external = 1;
                             }
@@ -522,12 +541,12 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
 
         forwardAdminDialog: function(s, fw, port, natApi) {
             var me = this;
-            me.formWindow(gettext('Forward the NPMplus admin UI'), 600, [
+            me.formWindow(gettext('Forward the NPMplus admin UI'), 640, [
                 {
                     xtype: 'component', margin: '0 0 10 0',
                     html: '<div style="background: #fdecea; border-left: 4px solid #c0392b; padding: 8px 12px;">' +
                         '<i class="fa fa-exclamation-triangle"></i> <b>' + gettext('The admin UI controls all proxy hosts and certificates.') + '</b> ' +
-                        gettext('A forward makes its login page reachable from everywhere this interface is reachable from (no address restriction, the host firewall does not apply to forwarded traffic). Only do this with a long unique password and two-factor authentication (NPMplus: Users -> 2FA). Remove the forward when you no longer need it (Port Forwarding tab).') +
+                        gettext('Without "Only from" the login page is reachable from everywhere this interface is reachable from (the host firewall does not apply to forwarded traffic). Restrict it to your fixed addresses if you can. Only do this with a long unique password and two-factor authentication (NPMplus: Users -> 2FA). Remove the forward when you no longer need it (Port Forwarding tab).') +
                         '<br><br>' + gettext('Safer alternatives: an SSH tunnel, or a proxy host for the admin UI (target https://127.0.0.1:81) with the access list "IP or password".') +
                         '</div>',
                 },
@@ -545,6 +564,10 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                         return ['80', '443'].indexOf(String(v)) < 0 || gettext('Ports 80/443 are used for the proxy hosts.');
                     },
                 },
+                PVE.homelab.addressField({
+                    name: 'sources', fieldLabel: gettext('Only from'), ipv4Only: true,
+                    emptyText: gettext('empty = from everywhere') + '\n203.0.113.10',
+                }),
                 {
                     xtype: 'checkbox', name: 'understood', boxLabel: gettext('I have set a strong password and 2FA in NPMplus'),
                 },
@@ -556,6 +579,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                 var params = {
                     iface: fw.iface, proto: 'tcp', dport: String(values.dport), to_ip: s.ip, to_port: port,
                     comment: 'NPMplus admin (CT ' + s.ctid + ')',
+                    sources: values.sources || '',
                 };
                 w.mask(gettext('Please wait...'));
                 Proxmox.Utils.API2Request({
@@ -1198,7 +1222,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                 },
             });
 
-            win = me.formWindow(gettext('Access protection for proxy hosts'), 620, [
+            win = me.formWindow(gettext('Access protection for proxy hosts'), 660, [
                 {
                     xtype: 'component', margin: '0 0 10 0',
                     html: gettext('Creates an NPMplus access list: visitors from the listed addresses pass directly, everybody else must log in (user + password, HTTP basic auth). It is preselected for new proxy hosts. ACME challenges stay reachable.'),
@@ -1228,10 +1252,10 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                     xtype: 'textfield', inputType: 'password', fieldLabel: gettext('Own password'), name: 'password',
                     minLength: 12, maxLength: 72, allowBlank: false, disabled: true, hidden: true,
                 },
-                {
-                    xtype: 'textarea', fieldLabel: gettext('Without password from'), name: 'allow', height: 80,
+                PVE.homelab.addressField({
+                    name: 'allow', fieldLabel: gettext('Without password from'), height: 80,
                     emptyText: '203.0.113.10\n198.51.100.0/24\n2001:db8:1::/48',
-                },
+                }),
                 {
                     xtype: 'component', margin: '0 0 10 155', style: 'color: #666; font-size: 0.9em;',
                     html: gettext('Fixed public IPv4/IPv6 addresses or networks (CIDR), one per line. Empty: password for everybody. With a dynamic IP from your provider this entry breaks at the next change - then you simply log in with the password.'),

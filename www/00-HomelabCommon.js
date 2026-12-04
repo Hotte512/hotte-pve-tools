@@ -606,6 +606,105 @@ PVE.homelab.formWindow = function(title, width, items, submitText, onSubmit, ext
     return win;
 };
 
+/*
+ * Address list field ("only from" / "without password from") with buttons for the stored
+ * "my addresses" (GET/POST my-addresses, cluster-wide) and the address the browser connects from.
+ * cfg: name, fieldLabel, emptyText, value, height, ipv4Only (port forwards: IPv4 only).
+ */
+PVE.homelab.addressField = function(cfg) {
+    var split = function(t) {
+        return (t || '').split(/[\s,;]+/).filter(function(x) { return x !== ''; });
+    };
+    var usable = function(a) { return !cfg.ipv4Only || a.indexOf(':') < 0; };
+    var api = '/nodes/' + encodeURIComponent(Proxmox.NodeName) + '/homelab-tools/my-addresses';
+    var state = { stored: [], client: '' };
+
+    var add = function(box, list) {
+        var f = box.down('textarea');
+        var cur = split(f.getValue());
+        list.filter(usable).forEach(function(a) {
+            if (cur.indexOf(a) < 0) cur.push(a);
+        });
+        f.setValue(cur.join('\n'));
+    };
+    var showInfo = function(box) {
+        var stored = state.stored.filter(usable);
+        var parts = [];
+        parts.push(stored.length
+            ? Ext.String.format(gettext('My addresses: {0}'), Ext.htmlEncode(stored.join(', ')))
+            : gettext('No addresses saved yet.'));
+        if (state.client) {
+            parts.push(Ext.String.format(gettext('This browser connects from {0} (behind a VPN or NAT router this can differ from your public IP).'),
+                Ext.htmlEncode(state.client)));
+        }
+        box.down('#addrInfo').setHtml(parts.join('<br>'));
+        box.down('#insertMine').setDisabled(!stored.length);
+        box.down('#insertClient').setDisabled(!state.client || !usable(state.client));
+    };
+
+    return {
+        xtype: 'container', layout: 'anchor', defaults: { anchor: '100%', labelWidth: 150 },
+        items: [
+            {
+                xtype: 'textarea', name: cfg.name, fieldLabel: cfg.fieldLabel, height: cfg.height || 70,
+                emptyText: cfg.emptyText || '', value: cfg.value || '',
+            },
+            {
+                xtype: 'container', layout: { type: 'hbox' }, margin: '0 0 4 155',
+                defaults: { xtype: 'button', margin: '0 5 0 0' },
+                items: [
+                    {
+                        text: gettext('Insert my addresses'), itemId: 'insertMine', iconCls: 'fa fa-user', disabled: true,
+                        handler: function(b) { add(b.up('container').up('container'), state.stored); },
+                    },
+                    {
+                        text: gettext('Insert current IP'), itemId: 'insertClient', iconCls: 'fa fa-desktop', disabled: true,
+                        handler: function(b) { add(b.up('container').up('container'), [state.client]); },
+                    },
+                    {
+                        text: gettext('Save as my addresses'), iconCls: 'fa fa-floppy-o',
+                        tooltip: gettext('Store the addresses of this field for all dialogs (cluster-wide).'),
+                        handler: function(b) {
+                            var box = b.up('container').up('container');
+                            var list = split(box.down('textarea').getValue());
+                            // IPv4-only fields do not drop stored IPv6 addresses
+                            if (cfg.ipv4Only) {
+                                list = list.concat(state.stored.filter(function(a) { return !usable(a); }));
+                            }
+                            Proxmox.Utils.API2Request({
+                                url: api,
+                                method: 'POST',
+                                params: { addresses: list.join(' ') },
+                                failure: function(r) { Ext.Msg.alert(gettext('Error'), r.htmlStatus); },
+                                success: function(r) {
+                                    state.stored = r.result.data.addresses || [];
+                                    if (!box.destroyed) showInfo(box);
+                                    Ext.toast(Ext.htmlEncode(r.result.data.message));
+                                },
+                            });
+                        },
+                    },
+                ],
+            },
+            { xtype: 'component', itemId: 'addrInfo', margin: '0 0 10 155', style: 'color: #666; font-size: 0.9em;', html: '' },
+        ],
+        listeners: {
+            afterrender: function(box) {
+                Proxmox.Utils.API2Request({
+                    url: api,
+                    method: 'GET',
+                    success: function(r) {
+                        var d = r.result.data || {};
+                        state.stored = d.addresses || [];
+                        state.client = d.client_ip || '';
+                        if (!box.destroyed) showInfo(box);
+                    },
+                });
+            },
+        },
+    };
+};
+
 // POST/DELETE helper with a masked window and an error dialog
 PVE.homelab.request = function(opts) {
     var win = opts.win;

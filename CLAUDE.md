@@ -124,12 +124,13 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Single Node Mode | `GET single-node-status`, `POST single-node-apply` (disable-ha\|enable-ha) | Sys.Audit / Sys.Modify |
 | Simple Firewall | `GET firewall-overview`, `POST/DELETE firewall-preset` (scope cluster\|host, source) | Sys.Audit / Sys.Modify |
 | Host Backup | `GET host-backup-status/-snapshots/-fingerprint/-key`, `POST host-backup-config/-test/-run/-restore` (run/restore = Worker-Task) | Sys.Audit / Sys.Modify auf `/nodes/{node}`; **config/fingerprint/key nur root@pam** |
-| Port Forwarding | `GET nat-status`, `POST/DELETE nat-forward`, `POST/DELETE nat-masquerade`, `POST nat-options` | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
+| Port Forwarding | `GET nat-status`, `POST/PUT/DELETE nat-forward` (PUT = `sources`), `POST/DELETE nat-masquerade`, `POST nat-options` | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
 | Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST proxy-access-protection`, `POST proxy-route-access`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück), `GET proxy-network`, `POST proxy-forward` | Sys.Audit / Sys.Modify; **create-lxc und proxy-config ctid/port nur root@pam** |
 | Backup Coverage | keine eigenen (native API mit Nutzerrechten) | VM.Audit (Tab), Rest wie PVE |
 | IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET guest-ips`, `GET disk-health`, `GET certificates` | Sys.Audit (IP-Listen filtern Gäste nach VM.Audit) |
 | Safe Apply (Rollback) | `GET safe-pending`, `POST safe-begin/-arm/-confirm/-revert` | Sys.Audit / Sys.Modify auf `/nodes/{node}` (+ `/` bei kind `firewall`) |
 | Plugin Update | `GET plugin-update` (Version + Cache, `force=1`, `channel`, `usage_ping`), `POST plugin-update` (Worker-Task `homelabupdate`, UPID), `POST plugin-update-channel` (`channel` stable\|beta, `usage_ping`, `auto_check`) | Sys.Audit / **nur root@pam** |
+| My Addresses | `GET my-addresses` (+ `client_ip`), `POST my-addresses` | Sys.Audit / Sys.Modify auf `/` (protected) |
 | Community Scripts | `GET community-scripts[?force=1]` (protected, proxyto node, Cache 24 h) | Sys.Audit auf `/nodes/{node}` (Shell-Knopf im GUI: Sys.Console) |
 
 Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in eigenem LXC, Caddy komplett entfernt.
@@ -265,6 +266,12 @@ Weitere Regeln (seit 0.8.0):
   (`_nat_external_conflicts`: Interface inkl. `+`/`*`, Protokoll, Portbereich) → `nat-forward`/`proxy-forward` brechen
   ohne `ignore_external` ab, Vorschau liefert `external[]`. Grund: zwei NAT-Ketten an prerouting/dstnat → nur eine greift,
   Reihenfolge undefiniert. Manuelle Regeln werden nie geändert. Testhost nutzt iptables **legacy**.
+- **Quell-Einschränkung (seit 2026-12-05, Nutzerwunsch):** Forward-Feld `sources` (IPv4, max. 32, `_nat_parse_sources`
+  über `_proxy_parse_allow`, Netzadresse normalisiert, kein IPv6/`/0`), Regel `iifname .. ip saddr { .. }` per
+  `_nat_saddr_match` (prüft Werte aus der JSON-Datei erneut, sie landen in der nft-Datei). Hairpin-Regel bleibt
+  uneingeschränkt (interne Netze). `proxy-forward sources` nur für 443 (80 für ACME offen). „Meine Adressen“:
+  `/etc/pve/homelab-tools/my-addresses.json`, GUI-Baustein `PVE.homelab.addressField` (Einfügen/aktuelle IP/Speichern;
+  IPv4-Felder behalten gespeicherte IPv6 beim Speichern). Ideen: auch Firewall-Lockdown-Quelle, IPv6-Weiterleitung.
 - **NAT:** eigene Tabelle `ip pve_homelab_nat`, Datei `/etc/pve-homelab-tools/nat.nft`, `pve-homelab-nat.service`;
   Änderung wird erst mit `nft -c` geprüft, Config nur bei Erfolg gespeichert. Bleibt nach Uninstall aktiv.
 - **Safe Apply (seit 0.10.0, Block `# MODULE: Safe Apply` in HomelabTools.pm):** Schutz vor Aussperren für

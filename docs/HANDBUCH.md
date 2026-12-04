@@ -308,6 +308,9 @@ Der Login wird nur für root lesbar auf dem Host gespeichert und nie an den Brow
 
 Die Schaltfläche *Port forward 80/443* leitet tcp 80 und 443 der öffentlichen Schnittstelle des Knotens
 (Default-Route) an den NPMplus-CT weiter (bei privatem Netz an dessen private IP) und schaltet Hairpin-NAT ein.
+Optional *443 only from*: HTTPS nur von bestimmten Adressen (z. B. wenn die Proxy-Hosts nur für dich sind). Port 80
+bleibt offen – Let's Encrypt braucht ihn, und er leitet nur auf HTTPS um. Bestehen die Weiterleitungen schon, die
+Einschränkung im Tab *Port Forwarding* → *Allowed sources* an der 443-Regel setzen.
 Wie bei jeder Weiterleitung auf der Uplink-Schnittstelle zeigt zuerst eine Vorschau die nftables-Regeln; nach dem
 Anwenden läuft ein 60-Sekunden-Countdown „Keep the port forward?“, sonst stellt der Host den alten Zustand selbst
 wieder her (automatisches Rollback). Zeigen auf dieser Schnittstelle schon Weiterleitungen für 80/443 auf
@@ -321,8 +324,8 @@ Regel vorher entfernen. Port 81 (NPMplus-Oberfläche) leitet dieser Knopf nicht 
 Macht die NPMplus-Oberfläche von außen erreichbar: eine normale Portweiterleitung auf der Default-Route-Schnittstelle
 an den CT, Port 81 (öffentlicher Port wählbar, z. B. 8181; nicht 80/443 und keine Verwaltungsports des Hosts). Ablauf wie
 oben: Vorschau, dann 60-Sekunden-Countdown mit automatischem Rollback. **Achtung:** Die Login-Seite ist dann für jeden
-erreichbar, der die Schnittstelle erreicht – eine Beschränkung auf bestimmte Absender-IPs gibt es nicht, und die
-Host-Firewall greift bei weitergeleitetem Verkehr nicht. Deshalb nur mit langem, eigenem Passwort und 2FA in NPMplus
+erreichbar, der die Schnittstelle erreicht, außer du trägst unter *Only from* deine festen Adressen ein (empfohlen; die
+Host-Firewall greift bei weitergeleitetem Verkehr nicht). Deshalb nur mit langem, eigenem Passwort und 2FA in NPMplus
 (*Users → 2FA*; der Dialog verlangt die Bestätigung). Sicherer: SSH-Tunnel oder ein Proxy-Host für die Oberfläche
 (Ziel `https://127.0.0.1:81`) mit Zugriffsschutz „IP oder Passwort“. Gibt es schon eine Weiterleitung auf den
 Admin-Port, zeigt der Knopf sie nur an. Entfernen im Tab *Port Forwarding*.
@@ -474,6 +477,15 @@ Für Gäste in einem privaten Netz hinter einer öffentlichen IP, z. B. ein Root
   noch Schnittstelle und Ziel-IP angeben.
 - **Masquerading → Add**: privates Netz (`10.10.10.0/24`) und ausgehende Schnittstelle (`vmbr0`). Damit kommen die
   Gäste ins Internet.
+- **Nur von bestimmten Absendern** (*Only from*, optional): IPv4-Adressen oder Netze, eine pro Zeile. Dann wird nur
+  Verkehr dieser Absender weitergeleitet; alle anderen landen am Host selbst (dort meist ein geschlossener Port). Leer =
+  von überall. Nachträglich ändern: Regel wählen → **Allowed sources**. Die Spalte *From* zeigt die Einschränkung.
+  Gäste, die den Dienst über die öffentliche IP erreichen (Hairpin), sind nicht eingeschränkt. Bei einer wechselnden
+  IP vom Provider greift die Regel nach dem nächsten Wechsel nicht mehr – dann die Adresse anpassen.
+- **Meine Adressen**: Unter dem Feld *Only from* (und *Without password from* beim Zugriffsschutz) gibt es drei Knöpfe:
+  *Insert my addresses* fügt deine gespeicherten Adressen ein, *Insert current IP* die Adresse, von der dein Browser
+  gerade kommt (hinter VPN oder Router kann das von deiner öffentlichen IP abweichen), *Save as my addresses* speichert
+  den Inhalt des Feldes für alle Dialoge (clusterweit). So musst du deine feste IP nur einmal eintippen.
 - **Delete** entfernt die gewählte Regel sofort.
 - **Weiterleitung auf dem Uplink** (Schnittstelle mit der Standardroute): Vorschau der nftables-Regeln, Rückfrage,
   danach 60 Sekunden Countdown *Keep changes* (siehe 2.1). Ports, über die du den Host selbst verwaltest

@@ -374,7 +374,8 @@ For guests on a private bridge (e.g. `vmbr1` with `10.10.10.1/24`) behind one pu
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `nat-status` | Rules, applied state, host interfaces, presets |
-| `POST` / `DELETE` | `nat-forward` | Add (fields or `preset`) / delete (`id`) |
+| `POST` / `PUT` / `DELETE` | `nat-forward` | Add (fields or `preset`, optional `sources`) / change allowed sources / delete (`id`) |
+| `GET` / `POST` | `my-addresses` | Stored fixed addresses of the admin (offered in source and access fields) |
 | `POST` / `DELETE` | `nat-masquerade` | Add / delete (`id`) |
 
 ---
