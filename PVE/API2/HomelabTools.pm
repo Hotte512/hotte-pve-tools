@@ -12,6 +12,7 @@ use PVE::INotify;
 use PVE::Cluster;
 use PVE::ProcFSTools;
 use PVE::Certificate;
+use PVE::Exception;
 use POSIX qw(strftime);
 use File::Path ();
 use File::Temp ();
@@ -890,7 +891,8 @@ SH
 sub _require_root_pam {
     my ($what) = @_;
     my $user = PVE::RPCEnvironment::get()->get_user() // '';
-    die "Only root\@pam may $what.\n" if $user ne 'root@pam';
+    # HTTP 403 like PVE's own permission checks (a plain die would be a 500)
+    die PVE::Exception->new("Only root\@pam may $what.\n", code => 403) if $user ne 'root@pam';
 }
 
 # ---- Proxy helpers ----
@@ -5298,7 +5300,7 @@ __PACKAGE__->register_method({
         my $rpcenv   = PVE::RPCEnvironment::get();
         my $authuser = $rpcenv->get_user();
         my $node     = $param->{node};
-        die "Only root\@pam may install plugin updates.\n" if $authuser ne 'root@pam';
+        _require_root_pam('install plugin updates');
 
         # fail early (with a normal API error) for the obvious cases
         my $pre = _plugin_update_info(0);
@@ -5445,7 +5447,7 @@ __PACKAGE__->register_method({
     code => sub {
         my ($param) = @_;
         # decides which packages the 1-click update installs as root -> same restriction as the update
-        die "Only root\@pam may change the update settings.\n" if PVE::RPCEnvironment::get()->get_user() ne 'root@pam';
+        _require_root_pam('change the update settings');
         my @keys = grep { defined($param->{$_}) } qw(channel usage_ping auto_check);
         die "Nothing to change (channel, usage_ping or auto_check).\n" if !@keys;
         mkdir($PROXY_CONFIG_DIR, 0755) if !-d $PROXY_CONFIG_DIR;

@@ -16,6 +16,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the previous user stayed. The state is now set in the controller's `init` (found in TESTING 83). The API refused
   non-root users in every case.
 
+### Changed
+- root@pam-only endpoints refuse other users and API tokens with **HTTP 403** instead of 500 (`PVE::Exception`);
+  `plugin-update` and `plugin-update-channel` use `_require_root_pam` too. `tests/smoke-test.sh` checks the 403.
+- CI: new `tests/perl-check.sh` (stubs in `tests/stubs/`): ASCII-only, `perl -T -c` and PVE's method schema check
+  against pinned pve-common sources, plus "writing methods are protected" and "every method has permissions".
+
 ## [0.11.2] - 2026-12-04
 
 Security fixes from a code audit. Most of them only matter if other PVE users or API tokens than `root@pam` have

@@ -7,7 +7,7 @@ All endpoints require authentication via PVE ticket or API token.
 **root@pam only (since 0.11.2):** actions that effectively give root on the host are refused for every other user and
 for all API tokens (tokens are never `root@pam`), even with the listed privilege: `host-backup-config`,
 `host-backup-fingerprint`, `host-backup-key`, `proxy-create-lxc`, `proxy-config` with `ctid`/`port`,
-`plugin-update`, `plugin-update-channel`. Error: `Only root@pam may ...`.
+`plugin-update`, `plugin-update-channel`. Error: HTTP 403 `Only root@pam may ...` (before 0.11.3: HTTP 500).
 
 **Node-local endpoints** (`storage-*`, `backup-*`, `single-node-*`, `firewall-overview`) are forwarded to `{node}`
 (`proxyto`) since 0.11.2; before, they acted on the node that served the GUI.

@@ -181,7 +181,8 @@ if [[ $HTTPS -eq 1 ]]; then
         rf="$(mktemp)"
         curl -sk -i -m 30 -o "$rf" -H "Authorization: PVEAPIToken=root@pam!${TOKEN_ID}=${TOKEN_SECRET}" \
             "https://127.0.0.1:8006/api2/json/nodes/${NODE}/homelab-tools/host-backup-key" >/dev/null
-        if grep -q 'Only root@pam' "$rf"; then ok "host-backup-key refuses an API token (root@pam only)"
+        if grep -q 'Only root@pam' "$rf" && head -1 "$rf" | grep -q ' 403'; then
+            ok "host-backup-key refuses an API token with 403 (root@pam only)"
         else bad "host-backup-key did not refuse the API token: $(head -c 200 "$rf")"; fi
         rm -f "$rf"
         [[ -f "/etc/pve/homelab-tools/host-backup/${NODE}.json" ]] && https_compare "/host-backup-snapshots"

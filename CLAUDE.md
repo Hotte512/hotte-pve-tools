@@ -281,6 +281,12 @@ Weitere Regeln (seit 0.8.0):
   (Testhost, Browser-Viewport 1600x1000; Seriennummern o. Ä. schwärzen).
 - **Lokaler Test ohne PVE:** echte `pve-common`-Quellen (`git clone github.com/proxmox/pve-common`) + Stubs für
   `PVE::Cluster`/`PVE::RPCEnvironment`/`PVE::Storage`, dann `PVE::RESTHandler::validate_method_schemas()` und die Methoden direkt aufrufen (`PVE::API2::HomelabTools->firewall_preset({...})`). JS: `node --check www/*.js`.
+  **Seit 2026-12-04 fest eingebaut:** `tests/perl-check.sh` (Stubs in `tests/stubs/PVE/`, pve-common gepinnt per
+  `PVE_COMMON_REF`) prüft ASCII, `perl -T -c`, Schemas, `protected` bei POST/PUT/DELETE und `permissions` – läuft in der CI
+  (`build.yml`, Perl-Pakete per apt) und vor jedem Deploy auf den Testhost (Host hat kein git: `PVE_COMMON_DIR` mit
+  kopiertem Checkout). Braucht ein Stub eine neue Funktion (Laufzeit-`require` zählt nicht), dort ergänzen.
+- **Fehler an die API:** Ablehnungen per `PVE::Exception->new($msg, code => 403)` (`_require_root_pam`), ein normales
+  `die` wird HTTP 500.
 
 Backup-Kill-Aufräumen (seit 0.10.0): vzdump legt `vzdump-<qemu|lxc>-<vmid>-<ts>.tmp` (Verzeichnis) und `.dat`
 (Teilarchiv; komprimiert `<ts>.vma.dat`/`.tar.dat`, vzdump ersetzt nur die letzte Endung) im Dump-Verzeichnis des Ziel-Storage an (`PVE::Storage::get_backup_dir`, nur Storages mit `path`; PBS nur
