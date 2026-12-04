@@ -799,7 +799,8 @@ release, markdown, max. 30000 characters, built by `packaging/release-notes.sh`:
 ```
 
 `install_method` is `deb` (dpkg package installed) or `manual` (`install.sh`). `usage_ping` (boolean): anonymous
-usage count is on (see `POST plugin-update-channel`). If GitHub is not reachable (HTTP 404/403,
+usage count is on, `auto_check` (boolean): daily background check is on (see `POST plugin-update-channel`).
+Parameter `background=1` (used by the timer): cache TTL 20 h instead of 24 h, no connection to GitHub when `auto_check` is off. If GitHub is not reachable (HTTP 404/403,
 rate limit, no network) the call still succeeds, `latest`/`update_available` stay unset and `error`
 holds e.g. `repository not reachable (HTTP 404)`.
 
@@ -808,8 +809,10 @@ holds e.g. `repository not reachable (HTTP 404)`.
 Parameter `channel`: `stable` or `beta`. Stored cluster-wide in `/etc/pve/homelab-tools/update-channel.json`
 (`{"channel": "beta"}`; missing file = stable). Switching back to stable never downgrades an installed pre-release.
 Parameter `usage_ping` (boolean, optional): anonymous usage count on/off, stored in the same file
-(`{"channel": "stable", "usage_ping": false}`; missing = on). At least one of the two parameters is required.
-Returns `{ success, channel, usage_ping, message }`.
+(`{"channel": "stable", "usage_ping": false}`; missing = on). Parameter `auto_check` (boolean, optional): daily
+update check in the background (systemd timer `hotte-pve-tools-update-check.timer`, calls `GET plugin-update` with
+`background=1`); missing = on. At least one of the three parameters is required.
+Returns `{ success, channel, usage_ping, auto_check, message }`.
 
 **Usage count:** with `usage_ping` on, the automatic check of `GET plugin-update` (cache expired, no `force`)
 downloads the 1-byte release asset `ping` of the installed version (`.../releases/download/v<ver>/ping`, fallback

@@ -1,7 +1,8 @@
 #!/bin/bash
 # Rough usage count: downloads of the release asset "ping" per release (the plugin downloads it once a day
 # per node with the automatic update check, unless "Count this installation" is switched off).
-# Needs the GitHub CLI (gh). Usage: tools/usage.sh [state-file]
+# Needs bash and the GitHub CLI (gh, logged in with "gh auth login"); on Windows run it in Git Bash.
+# Usage: tools/usage.sh [state-file]
 #   With a state file, the change since the last run is shown and the state is updated.
 # Limits: an estimate only. Cluster nodes count individually, offline hosts and hosts with the
 # count switched off are missing, a node counts at most about once a day (more with frequent restarts

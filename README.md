@@ -94,6 +94,13 @@ version, so the author can roughly see how many installations exist (GitHub coun
 or configuration is sent. Switch it off on the overview page (*Count this installation*, root@pam, applies to the
 whole cluster). It is an estimate: every cluster node counts, offline hosts don't.
 
+A systemd timer (`hotte-pve-tools-update-check.timer`) runs the update check once a day, also when nobody opens the
+overview page; switch it off there (*Check for updates daily in the background*).
+
+**Connection to GitHub:** the update check, the update and the usage count connect to GitHub. Like with every
+download, GitHub sees the host's IP address and the time (GitHub's privacy statement applies). The author gets no IP
+addresses, only the download count per release - and these counts are public (GitHub API).
+
 ### After PVE updates
 
 pve-manager updates replace the patched files. The package patches them again automatically (dpkg trigger);

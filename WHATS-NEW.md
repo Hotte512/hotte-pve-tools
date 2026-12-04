@@ -7,6 +7,11 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 
 ## [Unreleased]
 
+- **Update check also when nobody looks.** The plugin now checks for a new version once a day in the background.
+  Switch it off with *Check for updates daily in the background* on the overview page.
+- **Clear note about GitHub.** The overview page says what the update check and the usage count send: GitHub sees the
+  IP address of your host (like with every download); the author only sees public download numbers.
+
 ## [0.11.0] - 2026-12-04
 
 - **Anonymous installation count (you can switch it off).** Once a day the update check also downloads a tiny file
