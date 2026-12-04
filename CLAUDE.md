@@ -6,7 +6,9 @@ Name gewählt 2026-11-27. Interne Kennungen bleiben bewusst `homelab`/`pve-homel
 
 GUI-Plugin für **Proxmox VE 9.x**, das HomeLab-Funktionen als zusätzliche Tabs in der Node-Ansicht einbaut.
 Stand: **v0.11.1** (vorher als v0.11.1-rc1 per Beta-Kanal auf dem Testhost geprüft) — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
-**noch nicht auf einem echten PVE-Host getestet** → `docs/TESTING.md`, `tests/smoke-test.sh`.
+**teilweise auf dem Testhost geprüft** (was offen ist: Abschnitt „Bekannte Probleme“) → `docs/TESTING.md`,
+`tests/smoke-test.sh`, `tests/safe-apply-test.sh`.
+Release-Stand 2026-12-04: v0.11.1 ist „latest“, Testhost läuft 0.11.1 als .deb auf dem **Beta-Kanal**, Zählung an.
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
 **Ausnahme: Benutzerhandbuch `docs/HANDBUCH.md` (Deutsch)** – bei jeder Änderung an Bedienung, GUI oder Installation mitpflegen.
@@ -319,7 +321,8 @@ stdin + Worker-Task, Locking `cluster.fw`, `PVE.dc.Health`-Override entfernt, Ba
 VMID alle vzdump-Prozesse; erkannte keine echten Locks). **0.7.0:** Caddy → NPMplus.
 
 **Offen – zuerst auf dem Testhost verifizieren**
-- GUI-Integration ist nur gegen den Quellcode geprüft, nicht im Browser.
+- GUI im Browser geprüft (2026-12-04): Menü/Übersicht, Update/Kanal/What's new/Häkchen, Safe-Apply-Dialog. Andere Tabs
+  nur teilweise (siehe unten).
 - NPMplus-API nur gegen einen Mock getestet: Login/Cookie, Proxy-Host anlegen (`certificate_id: "new"`), Löschen.
 - `proxmox.sh` im Worker (kein TTY, `TERM=dumb`): läuft es ohne Rückfragen durch? Dauer < 60 min?
 - `INITIAL_ADMIN_EMAIL/PASSWORD` wird vom NPMplus-Installer noch nicht durchgereicht → Admin manuell.
@@ -389,6 +392,17 @@ IPv6-Forwarding, Host-Backup-Benachrichtigung, Proxmox-VE-Route mit ACME-Weiterl
     `apt-get install ./datei.deb` als root mit `_apt`-Hinweis; Release muss das Asset `hotte-pve-tools_<ver>_all.deb` enthalten
     und `SHA256SUMS` enthalten (Workflow `build.yml` bei Tag `v*`, `sha256sum` im Build). Kein Signatur-Check (Idee: GPG-signierte
     SHA256SUMS mit Schlüssel im Paket).
+
+**Erledigt in 0.10.1–0.11.1:** SHA256-Prüfung beim Update, Vorabversionen (`-rcN`) + Beta-Kanal, fremde DNAT-Regeln
+erkennen, Release-Text aus WHATS-NEW + CHANGELOG im Plugin, Community-Scripts-Kopierfenster, anonyme Zählung (`ping`),
+täglicher Hintergrund-Check (Timer). 1-Klick-Update über den Beta-Kanal mehrfach im Browser geprüft (rc → final).
+
+**Offen aus 0.11.x – prüfen**
+- Zählung: erster echter Ping von v0.11.1 (Testhost, Timer) in `tools/usage.sh` sichtbar? GitHub zeigt `download_count`
+  verzögert (bei Tests > 10 Min). Bei 0 nach einem Tag: `journalctl -u hotte-pve-tools-update-check` auf dem Host.
+- Uninstall entfernt den Timer (`remove_update_timer`) – nur per `bash -n` geprüft.
+- Port Forwarding: Tabelle „outside this plugin“ und Vorschau-Warnung im Browser (Backend per HTTPS geprüft).
+- Community Scripts: Kopierfenster im Browser; Nutzer meldete, dass uBlock Origin etwas blockiert (vermutlich Logos) – offen.
 
 **Später**
 - Ideen: IPv6-Portweiterleitung (ip6-Tabelle), Hetzner-Zusatz-IPs/-Subnetze geroutet (statt NAT), Paket-Repo
