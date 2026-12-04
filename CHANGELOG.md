@@ -12,6 +12,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - Plugin update: the download directory `/var/tmp/hotte-pve-tools-update-*` stayed behind, because the package's
   restart of pvedaemon kills the update task before it cleans up. The apt unit now removes it (`ExecStopPost`).
+- Plugin update: the task log says beforehand that the task usually ends with "received interrupt" while the
+  installation still finishes (handbook updated).
 
 ---
 

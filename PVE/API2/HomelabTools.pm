@@ -5101,6 +5101,8 @@ __PACKAGE__->register_method({
                 # kills the worker (SIGPIPE would abort dpkg). Their output goes to the journal instead.
                 my $unit = 'hotte-pve-tools-update-' . time();
                 print "running in unit $unit (log: journalctl -u $unit)\n";
+                print "NOTE: the restart of pvedaemon usually ends this task with 'received interrupt'.\n"
+                    . "The installation continues in the unit; reload the browser and check the version on the overview page.\n\n";
                 my $err;
                 eval {
                     run_command(['systemd-run', "--unit=$unit", '--wait', '--collect', '--quiet',
