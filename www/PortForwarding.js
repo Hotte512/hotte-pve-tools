@@ -50,6 +50,9 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                     me.status = d;
                     view.down('#fwdGrid').getStore().loadData(d.forwards || []);
                     view.down('#masqGrid').getStore().loadData(d.masquerade || []);
+                    var ext = view.down('#extGrid');
+                    ext.getStore().loadData(d.external || []);
+                    ext.setHidden(!(d.external || []).length);
                     me.renderStatus(d);
                 },
                 failure: function(response) {
@@ -80,6 +83,12 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                 html.push(PVE.homelab.hint(gettext('nftables is not installed: apt install nftables'), 'error'));
             } else if (active && !d.applied) {
                 html.push(PVE.homelab.hint(gettext('Rules are configured but not loaded. Check: systemctl status pve-homelab-nat'), 'error'));
+            }
+            if ((d.external || []).length) {
+                html.push(PVE.homelab.hint(Ext.String.format(gettext('{0} port forward(s) outside this plugin found (iptables or other nftables tables, e.g. post-up lines in /etc/network/interfaces). They stay untouched; do not forward the same port here as well.'), d.external.length), 'warn'));
+            }
+            if ((d.external_errors || []).length) {
+                html.push(PVE.homelab.hint(gettext('Could not read all external NAT rules') + ': ' + d.external_errors.join('; '), 'warn'));
             }
             html.push(PVE.homelab.hint(gettext('Forwarded ports bypass the host firewall (they are routed to the guest). Protect the guest itself, e.g. with the guest firewall.'), 'info'));
             this.getView().down('#statusContent').setHtml(html.join(''));
@@ -217,7 +226,8 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                 success: function(r) {
                     var d = r.result.data || {};
                     var critical = d.critical || [];
-                    if (!d.uplink && !critical.length) {
+                    var external = d.external || [];
+                    if (!d.uplink && !critical.length && !external.length) {
                         win.unmask();
                         PVE.homelab.request({
                             url: me.api('nat-forward'),
@@ -231,26 +241,56 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                         return;
                     }
                     win.close();
+                    var warnings = [];
+                    if (critical.length) {
+                        warnings.push(Ext.String.format(gettext('This forwards management ports of the host to a guest: {0}. You would lose this access via {1}.'), critical.join(', '), values.iface));
+                    }
+                    if (external.length) {
+                        warnings.push(Ext.String.format(gettext('The port is already forwarded by a rule outside this plugin: {0}. Only one of the rules takes effect and which one is not predictable. Better remove the other rule first (e.g. the post-up line in /etc/network/interfaces).'), external.join('; ')));
+                    }
+                    if (d.uplink && !critical.length) {
+                        warnings.push(gettext('After applying you have 60 seconds to confirm that the host is still reachable; otherwise the rule is removed automatically.'));
+                    }
+                    var forceLabel = critical.length
+                        ? gettext('I know what I am doing: forward these ports anyway')
+                        : external.length ? gettext('Add the forward anyway (the external rule stays)') : undefined;
                     PVE.homelab.previewWindow({
-                        title: gettext('Port forward on the uplink: preview'),
-                        intro: Ext.String.format(gettext('{0} carries the default route (and usually the access to this host). These nftables rules will be added:'), values.iface),
+                        title: d.uplink ? gettext('Port forward on the uplink: preview') : gettext('Port forward: preview'),
+                        intro: d.uplink
+                            ? Ext.String.format(gettext('{0} carries the default route (and usually the access to this host). These nftables rules will be added:'), values.iface)
+                            : gettext('These nftables rules will be added:'),
                         lines: d.rules || [],
-                        warning: critical.length
-                            ? Ext.String.format(gettext('This forwards management ports of the host to a guest: {0}. You would lose this access via {1}.'), critical.join(', '), values.iface)
-                            : gettext('After applying you have 60 seconds to confirm that the host is still reachable; otherwise the rule is removed automatically.'),
-                        warnLevel: critical.length ? 'error' : 'info',
-                        forceLabel: critical.length ? gettext('I know what I am doing: forward these ports anyway') : undefined,
+                        warning: warnings.join(' '),
+                        warnLevel: critical.length ? 'error' : external.length ? 'warn' : 'info',
+                        forceLabel: forceLabel,
                         onApply: function(pwin, force) {
+                            var extra = {};
+                            if (force && critical.length) {
+                                extra.force = 1;
+                            }
+                            if (force && external.length) {
+                                extra.ignore_external = 1;
+                            }
+                            if (!d.uplink) {
+                                // not on the uplink: applied directly, no automatic rollback
+                                PVE.homelab.request({
+                                    url: me.api('nat-forward'),
+                                    params: Ext.apply(extra, values),
+                                    win: pwin,
+                                    success: function(data) {
+                                        me.setStatus(PVE.homelab.resultHtml(true, data.message));
+                                        me.load();
+                                    },
+                                });
+                                return;
+                            }
                             Ext.Msg.confirm(gettext('Add port forward'),
                                 gettext('Apply the port forward now? It is removed automatically unless you confirm within 60 seconds.'),
                                 function(btn) {
                                     if (btn !== 'yes') {
                                         return;
                                     }
-                                    var params = Ext.apply({ rollback: 60 }, values);
-                                    if (force) {
-                                        params.force = 1;
-                                    }
+                                    var params = Ext.apply(Ext.apply({ rollback: 60 }, extra), values);
                                     PVE.homelab.request({
                                         url: me.api('nat-forward'),
                                         params: params,
@@ -434,6 +474,23 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                     renderer: function(v, m, r) { return Ext.htmlEncode(v + ':' + (r.data.to_port || r.data.dport)); },
                 },
                 { text: gettext('Comment'), dataIndex: 'comment', flex: 1, renderer: Ext.htmlEncode },
+            ],
+        },
+        {
+            xtype: 'grid',
+            itemId: 'extGrid',
+            title: gettext('Port forwards outside this plugin (read only)'),
+            hidden: true,
+            maxHeight: 180,
+            scrollable: true,
+            store: { fields: ['source', 'iface', 'proto', 'dport', 'to', 'rule'], data: [] },
+            columns: [
+                { text: gettext('Source'), dataIndex: 'source', width: 150, renderer: Ext.htmlEncode },
+                { text: gettext('Interface'), dataIndex: 'iface', width: 110, renderer: function(v) { return v ? Ext.htmlEncode(v) : gettext('any'); } },
+                { text: gettext('Protocol'), dataIndex: 'proto', width: 90, renderer: function(v) { return v ? Ext.htmlEncode(v === 'both' ? 'TCP+UDP' : String(v).toUpperCase()) : gettext('any'); } },
+                { text: gettext('Public port'), dataIndex: 'dport', width: 120, renderer: function(v) { return v ? Ext.htmlEncode(v) : gettext('any'); } },
+                { text: gettext('Target'), dataIndex: 'to', width: 160, renderer: Ext.htmlEncode },
+                { text: gettext('Rule'), dataIndex: 'rule', flex: 1, renderer: function(v) { return '<span style="font-family: monospace;" data-qtip="' + Ext.htmlEncode(Ext.htmlEncode(v)) + '">' + Ext.htmlEncode(v) + '</span>'; } },
             ],
         },
         {

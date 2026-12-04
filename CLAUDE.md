@@ -47,8 +47,12 @@ danach wieder löschen) – **nicht nur `pvesh`**, siehe Taint-Regel.
   `PLUGIN_VERSION` (sonst Abbruch), baut mit `PRERELEASE=rcN` (Paketversion `<ver>~rcN` < `<ver>` für dpkg,
   Dateiname `hotte-pve-tools_<ver>-rcN_all.deb` passend zum Tag) und erstellt das Release mit `--prerelease`.
   `/releases/latest` (Update-Check im Plugin) ignoriert Vorabversionen → Nutzer bekommen sie nicht angeboten.
-  Auf dem Testhost prüfen, dann `v<ver>` taggen. **Später (Stufe 2, noch offen):** Beta-Schalter im Plugin, der
-  `/releases` inkl. Vorabversionen liest; dafür den Versionsvergleich im Update-Worker (`dpkg-deb` Version `~` vs. Tag `-`) anpassen.
+  Auf dem Testhost prüfen, dann `v<ver>` taggen.
+- **Update-Kanal (Stufe 2, seit 0.11.0):** `/etc/pve/homelab-tools/update-channel.json` `{channel: stable|beta}`
+  (clusterweit, fehlt = stable), `POST plugin-update-channel` nur root@pam (API-Tokens sind nicht root@pam). Beta liest
+  `/releases?per_page=30` und nimmt die höchste Version (ohne Drafts), `_version_cmp`: alpha < beta < rc, Nummer numerisch,
+  Vorabversion < Release. Cache enthält `channel`, Kanalwechsel = neuer Abruf. Worker vergleicht `dpkg-deb` Version
+  mit Tag-Version, `-` → `~`. Zurück auf stable stuft nicht herunter.
 - **Menü (seit 0.9.0):** alle Tabs unter Gruppen-Eintrag `homelab` („Hotte Lab Tools“, `PVE.homelab.Overview`),
   `addNodeTab` setzt `groups: ['homelab']`. Neue Tabs zusätzlich in die Übersichtsliste in `00-HomelabCommon.js`.
 - **Persistente Daten** liegen in `/etc/pve/homelab-tools/` (pmxcfs, clusterweit synchron).
@@ -98,7 +102,7 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück), `GET proxy-network`, `POST proxy-forward` | Sys.Audit / Sys.Modify (+VM.Allocate) |
 | IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET guest-ips`, `GET disk-health`, `GET certificates` | Sys.Audit |
 | Safe Apply (Rollback) | `GET safe-pending`, `POST safe-begin/-arm/-confirm/-revert` | Sys.Audit / Sys.Modify auf `/nodes/{node}` (+ `/` bei kind `firewall`) |
-| Plugin Update | `GET plugin-update` (Version + Cache, `force=1`), `POST plugin-update` (Worker-Task `homelabupdate`, UPID) | Sys.Audit / **nur root@pam** |
+| Plugin Update | `GET plugin-update` (Version + Cache, `force=1`, `channel`), `POST plugin-update` (Worker-Task `homelabupdate`, UPID), `POST plugin-update-channel` (stable\|beta) | Sys.Audit / **nur root@pam** |
 | Community Scripts | `GET community-scripts[?force=1]` (protected, proxyto node, Cache 24 h) | Sys.Audit auf `/nodes/{node}` (Shell-Knopf im GUI: Sys.Console) |
 
 Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in eigenem LXC, Caddy komplett entfernt.
@@ -174,6 +178,10 @@ Community Scripts (seit 0.10.0, nur Katalog – **führt nie etwas aus**):
   werden verworfen, `is_disabled` bleibt (Flag, keine Befehle).
 - Lizenz MIT (Katalogdaten/Skripte), Hinweis „nicht verbunden mit community-scripts“ und Root-Warnung im Tab Pflicht.
   Logos nur per Hotlink (jsdelivr/selfh.st) aus dem Browser, lazy, nicht gebündelt.
+- Kopieren (seit 0.11.0): *Copy command* und *Open Shell* (kopiert vor dem Öffnen, Clipboard braucht den Fokus der
+  Seite) zeigen den Befehl markiert in einem Fenster + Einfüge-Hinweis: im xterm.js-Fenster fügt Strg+V meist nicht
+  ein (Rechtsklick, Shift+Einfg, Strg+Shift+V). Nutzer meldete 2026-12-04: kopiert, aber Einfügen ging nicht; uBlock
+  Origin hatte etwas geblockt (vermutlich die Logos) – im Browser nachprüfen.
 
 Weitere Regeln (seit 0.8.0):
 - **protected vs. pveproxy:** nicht-protected Calls laufen in pveproxy als `www-data`. Alles, was root braucht
@@ -194,6 +202,13 @@ Weitere Regeln (seit 0.8.0):
   `nat/<node>.json` → `options`.
 - **Host-Backup-Benachrichtigung:** `PVE::Notify::notify(sev, 'homelab-host-backup', data, {type, hostname})`,
   Templates in `/usr/share/pve-manager/templates/default/` (Installer kopiert sie).
+- **Fremde DNAT-Regeln (seit 0.11.0, nur lesen):** `_nat_external_rules` liest `iptables-legacy-save` und
+  `iptables-nft-save` **ohne `-t`** (nur vorhandene Tabellen, lädt kein `iptable_nat`-Modul; Abschnitt `*nat`, `-j DNAT`,
+  ohne Kette OUTPUT) und `nft -j list ruleset` (Regeln mit `dnat`, nicht `ip pve_homelab_nat`, keine output-Hooks, keine
+  `xt`-Regeln = iptables-nft, Doppelte per Schlüssel raus). Negierte Matches = „any“. Überschneidung
+  (`_nat_external_conflicts`: Interface inkl. `+`/`*`, Protokoll, Portbereich) → `nat-forward`/`proxy-forward` brechen
+  ohne `ignore_external` ab, Vorschau liefert `external[]`. Grund: zwei NAT-Ketten an prerouting/dstnat → nur eine greift,
+  Reihenfolge undefiniert. Manuelle Regeln werden nie geändert. Testhost nutzt iptables **legacy**.
 - **NAT:** eigene Tabelle `ip pve_homelab_nat`, Datei `/etc/pve-homelab-tools/nat.nft`, `pve-homelab-nat.service`;
   Änderung wird erst mit `nft -c` geprüft, Config nur bei Erfolg gespeichert. Bleibt nach Uninstall aktiv.
 - **Safe Apply (seit 0.10.0, Block `# MODULE: Safe Apply` in HomelabTools.pm):** Schutz vor Aussperren für

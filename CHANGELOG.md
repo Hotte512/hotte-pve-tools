@@ -9,7 +9,23 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Port forwards outside the plugin are detected** (read only): DNAT rules of iptables (legacy and nft backend, e.g.
+  `post-up iptables -t nat` lines in `/etc/network/interfaces`) and of other nftables tables. *Port Forwarding* lists
+  them in an own table; adding a forward that overlaps one (interface, protocol, port) shows a warning in the preview
+  and needs a confirmation (API: error unless `ignore_external=1`), as only one of the rules takes effect. Same for
+  *Port forward 80/443* of the Reverse Proxy tab (status card and preview). `nat-status` returns `external[]`.
+- **Update channel** on the overview page: *Stable* (default) or *Beta (pre-releases)*. Beta offers pre-releases
+  (`v1.2.0-rc1`) as 1-click updates for testing; cluster-wide, root@pam only (`POST plugin-update-channel`).
+  `GET plugin-update` returns `channel` and `prerelease`.
+
+### Changed
+- Community Scripts: *Copy command* and *Open Shell* show the command selected in a window with how to paste it in
+  the xterm.js shell (right-click → Paste, Shift+Insert, Ctrl+Shift+V; Ctrl+V usually does not paste there).
+  *Open Shell* copies the command as well. Manual Ctrl+C works if the browser or an extension blocks copying.
+
 ### Fixed
+- Pre-release versions compare numerically (`rc10` > `rc9`, `alpha` < `beta` < `rc`).
 - Plugin update: the download directory `/var/tmp/hotte-pve-tools-update-*` stayed behind, because the package's
   restart of pvedaemon kills the update task before it cleans up. The apt unit now removes it (`ExecStopPost`).
 - Plugin update: the task log says beforehand that the task usually ends with "received interrupt" while the

@@ -53,6 +53,20 @@ Ext.define('PVE.homelab.Overview', {
                 items: [
                     { xtype: 'component', itemId: 'updateStatus', flex: 1, html: '' },
                     {
+                        xtype: 'combobox',
+                        itemId: 'channel',
+                        fieldLabel: gettext('Channel'),
+                        labelWidth: 60,
+                        width: 210,
+                        margin: '0 5 0 10',
+                        editable: false,
+                        queryMode: 'local',
+                        store: [['stable', gettext('Stable')], ['beta', gettext('Beta (pre-releases)')]],
+                        value: 'stable',
+                        disabled: Proxmox.UserName !== 'root@pam',
+                        listeners: { select: function(f, rec) { me.setChannel(rec.get('field1')); } },
+                    },
+                    {
                         xtype: 'button',
                         itemId: 'checkBtn',
                         text: gettext('Check now'),
@@ -95,7 +109,8 @@ Ext.define('PVE.homelab.Overview', {
         } else if (data.update_available) {
             canUpdate = data.install_method === 'deb' && Proxmox.UserName === 'root@pam';
             badge = '<span style="color: #e67e22; font-weight: bold;"><i class="fa fa-arrow-circle-up"></i> ' +
-                Ext.String.format(gettext('Update {0} available'), Ext.htmlEncode(data.latest)) + '</span>';
+                Ext.String.format(gettext('Update {0} available'), Ext.htmlEncode(data.latest)) +
+                (data.prerelease ? ' (' + gettext('pre-release') + ')' : '') + '</span>';
             if (/^https:\/\/github\.com\//.test(data.release_url || '')) {
                 badge += ' &middot; <a href="' + Ext.htmlEncode(data.release_url) +
                     '" target="_blank" rel="noopener noreferrer">' + gettext('Release notes') + '</a>';
@@ -121,9 +136,47 @@ Ext.define('PVE.homelab.Overview', {
         html += '<br><span style="color: #888;">' + Ext.htmlEncode(Ext.String.format(
             gettext('An update applies only to node {0}. In a cluster, update every node separately.'), node)) + '</span>';
 
+        if (data && data.channel === 'beta') {
+            html += '<br><span style="color: #e67e22;">' + Ext.htmlEncode(gettext('Beta channel: pre-releases are offered as updates. They are meant for testing, not for production hosts.')) + '</span>';
+        }
+
         me.down('#updateStatus').setHtml(html);
         me.down('#updateBtn').setDisabled(!canUpdate);
+        if (data && data.channel) {
+            me.down('#channel').setValue(data.channel);
+        }
         me.latestVersion = data?.latest;
+    },
+
+    setChannel: function(channel) {
+        var me = this;
+        var apply = function() {
+            PVE.homelab.request({
+                url: PVE.homelab.api(me, 'plugin-update-channel'),
+                params: { channel: channel },
+                success: function() {
+                    if (me.destroyed) { return; }
+                    me.loadUpdate(true);
+                },
+                failure: function() {
+                    if (me.destroyed) { return; }
+                    me.loadUpdate(false);
+                },
+            });
+        };
+        if (channel !== 'beta') {
+            apply();
+            return;
+        }
+        Ext.Msg.confirm(gettext('Update channel'),
+            gettext('Switch to the beta channel? Pre-releases (e.g. 1.2.0-rc1) are then offered as updates on all nodes. They are meant for testing on a test host, not for production. Switching back to stable does not downgrade an installed pre-release; the next final release replaces it.'),
+            function(btn) {
+                if (btn === 'yes') {
+                    apply();
+                } else {
+                    me.down('#channel').setValue('stable');
+                }
+            });
     },
 
     loadUpdate: function(force) {

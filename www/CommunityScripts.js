@@ -557,18 +557,64 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
             return;
         }
         PVE.homelab.communityScripts.copyText(v.command, function(ok) {
-            if (ok) {
-                Ext.toast({ html: Ext.htmlEncode(gettext('Command copied to the clipboard.')), align: 'br', slideInDuration: 200, minWidth: 200 });
-            } else {
-                Ext.Msg.alert(gettext('Error'), gettext('Could not copy automatically. Select the command and press Ctrl+C.'));
-            }
+            me.showCommandWindow(v.command, ok, false);
         });
     },
 
+    // Opens the node shell and copies the command (the plugin never runs it itself).
     openShell: function() {
         var me = this;
         var node = PVE.homelab.getNode(me);
-        PVE.Utils.openDefaultConsoleWindow(true, 'shell', undefined, node, undefined);
+        var v = me.currentVariant();
+        var open = function() { PVE.Utils.openDefaultConsoleWindow(true, 'shell', undefined, node, undefined); };
+        if (!v) {
+            open();
+            return;
+        }
+        // copy first: the clipboard needs the focus of this page, the shell opens a new window
+        PVE.homelab.communityScripts.copyText(v.command, function(ok) {
+            open();
+            me.showCommandWindow(v.command, ok, true);
+        });
+    },
+
+    // Shows the command selected for a manual Ctrl+C (also when copying worked) and how to paste
+    // it into the xterm.js shell, where Ctrl+V usually does not paste.
+    showCommandWindow: function(command, copied, shellOpened) {
+        var lines = [
+            copied
+                ? gettext('The command was copied to the clipboard.')
+                : gettext('The browser did not allow copying automatically (e.g. blocked by an extension). The command below is selected: press Ctrl+C.'),
+            gettext('Paste it in the node shell with right-click → Paste, Shift+Insert or Ctrl+Shift+V (Ctrl+V usually does not work there), then press Enter.'),
+        ];
+        if (!shellOpened) {
+            lines.push(gettext('Open the shell with "Open Shell" or via the node → Shell.'));
+        }
+        var win = Ext.create('Ext.window.Window', {
+            title: gettext('Run the script in the node shell'),
+            modal: true,
+            width: 640,
+            bodyPadding: 12,
+            items: [
+                {
+                    xtype: 'component',
+                    html: lines.map(function(l) { return '<p style="margin: 0 0 8px 0;">' + Ext.htmlEncode(l) + '</p>'; }).join(''),
+                },
+                {
+                    xtype: 'textarea', itemId: 'cmd', value: command, readOnly: true, width: '100%', height: 70,
+                    fieldStyle: 'font-family: monospace; font-size: 12px;',
+                    listeners: { focus: function(f) { f.selectText(); } },
+                },
+            ],
+            buttons: [{ text: gettext('Close'), handler: function() { win.close(); } }],
+            listeners: {
+                show: function() {
+                    var f = win.down('#cmd');
+                    Ext.defer(function() { f.focus(); f.selectText(); }, 50);
+                },
+            },
+        });
+        win.show();
     },
 });
 
