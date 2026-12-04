@@ -7,6 +7,8 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-04
+
 - **Update check also when nobody looks.** The plugin now checks for a new version once a day in the background.
   Switch it off with *Check for updates daily in the background* on the overview page.
 - **Clear note about GitHub.** The overview page says what the update check and the usage count send: GitHub sees the

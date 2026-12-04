@@ -9,6 +9,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-04
+
 ### Added
 - **Daily update check in the background:** `install.sh` installs `hotte-pve-tools-update-check.{service,timer}`
   (`OnCalendar=daily`, `RandomizedDelaySec=6h`, `Persistent=true`), which runs
