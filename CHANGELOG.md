@@ -9,13 +9,11 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Fixed
-- `tests/safe-apply-test.sh` no longer fails when reverted snapshots of an earlier run are still present
-  (checks only the snapshots of the current run and the state of its own rollback ID).
-
 ---
 
-## [0.10.1] - pre-release v0.10.1-rc1 (2026-12-04), final release after the test on a real host
+## [0.10.1] - 2026-12-04
+
+Tested on the test host as pre-release v0.10.1-rc1 (smoke test, Safe Apply test).
 
 ### Changed
 - The repository is public now (history rewritten to the GitHub noreply address, test host details removed,
@@ -29,12 +27,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   liability (AGPL-3.0 sections 15/16; liability for intent, gross negligence and mandatory law unaffected).
 - `tests/safe-apply-test.sh`: automatic Safe Apply test over the HTTPS API (taint mode) with harmless changes only
   (port forward 18080, lockdown with a documentation network while the datacenter firewall is off, bridge `vmbr99`).
-
 - **Pre-releases:** tags `v<version>-rcN` (also `-betaN`/`-alphaN`) build a package `<version>~rcN` and are published
   as GitHub pre-releases, which the plugin update check does not offer. The workflow refuses tags that do not match
   `PLUGIN_VERSION`. `build-deb.sh` takes `PRERELEASE=rcN`.
 
 ### Fixed
+- `tests/safe-apply-test.sh` no longer fails when reverted snapshots of an earlier run are still present.
 - Safe Apply: rollback IDs could repeat, because pvedaemon workers are forked from one parent and inherit its `rand()`
   seed. The ID suffix now comes from `/dev/urandom`.
 
