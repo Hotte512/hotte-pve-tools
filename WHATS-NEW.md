@@ -44,7 +44,7 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
   entries (Reverse Proxy) greyed out until the page was reloaded. Fixed.
 
 - **Login protection, fixed after the first test version:** a specially crafted user name could get any address
-  banned, even yours - closed. The SSH protection now really counts failed SSH logins (before it saw none). In a
+  banned, even yours - closed. The SSH protection also sees failed SSH logins when SSH runs in an unusual way. In a
   cluster, saving *my addresses* updates every node, and the "you could lock yourself out" warning checks the right
   address. The list of failed logins needs the same right as the system log. Very large "never ban" ranges are
   refused.

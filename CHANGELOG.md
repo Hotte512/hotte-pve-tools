@@ -77,9 +77,11 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (name still empty) `root@pam` saw them greyed out; after logging in as another user without reloading, the state of
   the previous user stayed. The state is now set in the controller's `init` (found in TESTING 83). The API refused
   non-root users in every case.
-- Login Protection: the SSH jail never counted anything. Debian's `[sshd]` matches `_COMM=sshd`, but OpenSSH 10 logs
-  failed logins as `sshd-session`. Our jail file now sets
-  `journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd + _COMM=sshd-session`.
+- Login Protection, SSH jail: Debian's `[sshd]` sets `journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd`. With
+  OpenSSH 10 failed logins come from `sshd-session` and are only found through the unit `ssh.service`, not if sshd runs
+  under another unit (e.g. socket activation). Our jail file now sets
+  `journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd + _COMM=sshd-session` (the default of Debian's
+  `filter.d/sshd.conf`). On a standard trixie host the old setting worked too (checked with `fail2ban-regex`).
 - Login Protection in a cluster: the "your address could be banned" warning compared the address the *target* node
   saw (with `proxyto` the forwarding node). `GET login-protection` takes `client` (one address; anything else falls
   back to the caller); the GUI passes `client_ip` from `my-addresses` of its own node.

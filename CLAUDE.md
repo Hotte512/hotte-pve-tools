@@ -236,8 +236,10 @@ Login-Schutz (seit 2026-12-05, Nutzerwunsch, Block `# MODULE: Login Protection` 
   nftables`, `[sshd]` mit `backend = systemd` an). Unsere Datei heißt `zz-hotte-pve-tools.conf`, damit sie danach gelesen
   wird; sie setzt je Jail `ignoreip` (**nicht** `[DEFAULT]`, sonst ändert sie fremde Jails) und maxretry/findtime/bantime
   (`jail.local` des Nutzers gewinnt). `[sshd]` bekommt `journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd +
-  _COMM=sshd-session`: Debians Default kennt nur `_COMM=sshd`, OpenSSH 10 loggt als `sshd-session` → Jail sah nie etwas
-  (gefunden im Review 2026-12-05).
+  _COMM=sshd-session` (= Default aus Debians `filter.d/sshd.conf`; `defaults-debian.conf` überschreibt ihn ohne
+  `sshd-session`). OpenSSH 10 loggt als `sshd-session` in Unit `ssh.service` → Debians Default trifft auf Standard-Hosts
+  über die Unit trotzdem (per `fail2ban-regex` mit Temp-Filtern geprüft 2026-12-05; die Review-Aussage „sah nie etwas“
+  war falsch). Unser Zusatz hilft nur bei anderer Unit (Socket-Aktivierung). Bann gilt für `port = ssh` (22).
 - Filter `hotte-pve`: `^\s*(?:\S+ )?pvedaemon\[\d+\]: authentication failure; rhost=(?:::ffff:)?<ADDR> user=`, journalmatch
   `_SYSTEMD_UNIT=pvedaemon.service`, `usedns = no`. **Verankert** (Security-Audit 2026-12-05): ohne `^` lieferte ein
   Benutzername oder eine geloggte VM-Beschreibung mit `... rhost=<ip> user=` eine beliebige Adresse zum Sperren (auf dem

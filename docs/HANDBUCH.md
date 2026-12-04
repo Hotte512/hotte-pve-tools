@@ -627,7 +627,9 @@ Port 8006) und für SSH. Wichtig für Knoten, die aus dem Internet erreichbar si
    den Debian-Paketquellen (Task im Log) und schaltet den Schutz ein. Später änderst du alles über **Settings**.
 2. Einstellungen:
    - *Protect*: Proxmox-VE-Anmeldung und/oder SSH (Debian schaltet den SSH-Schutz bei der Installation selbst ein; das
-     Plugin stellt ihn so ein, dass er Fehlversuche von OpenSSH 10 auch wirklich sieht).
+     Plugin stellt ihn so ein, dass er Fehlversuche von OpenSSH 10 auch bei abweichendem SSH-Start sieht). Gesperrt
+     wird der SSH-Port 22; läuft SSH auf einem anderen Port, den Port in `/etc/fail2ban/jail.local` unter `[sshd]`
+     eintragen.
    - *Failed logins until ban* / *Within* / *Ban for*: Standard 5 Fehlversuche in 10 Minuten → 60 Minuten Sperre.
      *Ban repeat offenders longer* verdoppelt die Sperre bei Wiederholungstätern (höchstens 1 Woche).
    - *Never ban*: deine gespeicherten Adressen (*Meine Adressen*, siehe 2.9), private Netze (10.x, 172.16-31.x,
