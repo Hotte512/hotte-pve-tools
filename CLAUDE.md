@@ -152,7 +152,15 @@ Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) i
   `network`, `private_bridge`, `private_ip`. `GET proxy-network` liefert Bridges + `suggested_ip` für den Dialog.
 - `_proxy_ct_ips` (ersetzt `_proxy_ct_ip`): liest `pct config` (netN bridge/ip, statisch genügt, sonst Live-Abfrage
   je Interface) → `private_ip`/`lan_ip`; `ip` = private bevorzugt (Ziel für Forwards). Der Button „Open NPMplus“ nutzt
-  `lan_ip`; bei rein privatem CT erklärt er den SSH-Tunnel (Port 81 wird **nie** automatisch weitergeleitet).
+  `lan_ip`; bei rein privatem CT erklärt er den SSH-Tunnel. Port 81 nur auf ausdrücklichen Klick (Nutzerwunsch 2026-12-04):
+  *Setup → Forward admin UI* = GUI-only über `nat-forward` (Knoten des CT, Vorschau + `rollback=60` auf dem Uplink,
+  Pflicht-Häkchen „Passwort + 2FA“, Warnung: keine Quell-IP-Beschränkung, Host-Firewall greift nicht); prüft vorher
+  `nat-status` auf eine bestehende Weiterleitung zum Admin-Port. `proxy-forward` selbst leitet nie 81 weiter.
+- NPMplus-CT: Installer setzt **kein Root-Passwort** (`/etc/shadow` `*`, gesperrt), kein SSH-Server → Zugang `pct enter`;
+  Worker-Log und HANDBUCH sagen das.
+- Add Host: Gast-Auswahl aus `guest-ips` des CT-Knotens (ohne den NPMplus-CT, Adressen an `private_bridge` zuerst),
+  füllt nur `forward_host`. Access-List-Combo: Wertfeld `acl` statt `id` (ein Record mit leerer `id` bekommt eine
+  generierte `extModel...`-ID → „none“ schickte die als Wert).
 - **`proxy-forward`** (protected, `proxyto_callback` → CT-Knoten, Sys.Modify): Interface = Default-Route-Interface,
   Ziel = `ip` des CT; ruft `_proxy_forward_apply` (ein `_nat_update`-Lock: Konflikte prüfen/ersetzen, tcp 80+443
   anlegen, Hairpin an). Konflikt (80/443 auf dem Interface zeigen woanders hin) → Fehler mit Liste, `replace=1`
@@ -457,7 +465,7 @@ GitHub-Konto), Rechteprüfung Storage/SDN in `proxy-create-lxc` (durch root@pam-
   `not-backed-up` von PVE zählt deaktivierte Jobs als gesichert → eigene Auswertung per `included_volumes`),
   Login-Schutz mit fail2ban, IPv6 (Routing + Firewall-Freigabe statt NAT66; NAT66 nur bei einzelner /128),
   NPMplus-Zugriffsschutz (Access List per GUI, Default für neue Proxy-Hosts) – **gebaut 2026-12-04, Backend live getestet** (TESTING 86-87: API per HTTPS, nginx 401/200 an einem Host ohne SSL mit
-  direkt angehängter Liste). Offen: Dialoge im Browser, `proxy-route-access` an einem Host mit echtem Zertifikat.
+  direkt angehängter Liste). Dialoge im Browser geprüft (TESTING 86-89). Offen: `proxy-route-access` an einem Host mit echtem Zertifikat.
 
 ## Konventionen
 

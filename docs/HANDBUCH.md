@@ -292,8 +292,13 @@ Steuert **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in einem eigenen LXC-
    Warnung im Dialog: „dhcp“ auf einer Bridge ohne Ports (kein DHCP-Server) lässt den Installer 120 s warten und
    scheitern – dort eine feste IP verwenden.
 2. *Open NPMplus* öffnet `https://<LAN-IP>:81`. Dort einmal das Admin-Konto anlegen. Bei einem rein privaten CT
-   ist die Oberfläche (Port 81) absichtlich nicht von außen erreichbar; der Button zeigt dann den passenden
-   SSH-Tunnel (`ssh -L 8081:<private IP>:81 root@<Host>`, dann `https://localhost:8081/`).
+   ist die Oberfläche (Port 81) standardmäßig nicht von außen erreichbar; der Button zeigt dann den passenden
+   SSH-Tunnel (`ssh -L 8081:<private IP>:81 root@<Host>`, dann `https://localhost:8081/`). Alternative:
+   *Setup → Forward admin UI (port 81)* (siehe unten).
+
+   **Root-Passwort des CT:** Der Installer setzt keins (Login gesperrt), und im CT läuft kein SSH-Server. Eine Shell
+   bekommst du auf dem Host mit `pct enter <CTID>` (z. B. über *Shell* des Knotens); dort kannst du mit `passwd` ein
+   Passwort setzen, falls du die Konsole des CT in der PVE-Oberfläche nutzen willst.
 3. *Setup → NPMplus Login*: E-Mail und Passwort eines NPMplus-Kontos eintragen. Das Plugin prüft den Login
    sofort. Das Konto darf **keine 2FA** haben, sonst kann das Plugin die API nicht nutzen.
 
@@ -309,7 +314,18 @@ wieder her (automatisches Rollback). Zeigen auf dieser Schnittstelle schon Weite
 ein anderes Ziel, werden sie aufgelistet und nur nach Bestätigung **ersetzt**. Leitet eine Regel außerhalb des Plugins
 (z. B. eine `post-up iptables`-Zeile in `/etc/network/interfaces`) 80/443 schon weiter, zeigt die Vorschau sie als
 Warnung; das Plugin ändert sie nicht, und weiterleiten geht nur mit dem Haken *Forward anyway* – besser die andere
-Regel vorher entfernen. Port 81 (NPMplus-Oberfläche) wird nie weitergeleitet. Die Regeln erscheinen im Tab *Port Forwarding* und lassen sich dort auch wieder löschen.
+Regel vorher entfernen. Port 81 (NPMplus-Oberfläche) leitet dieser Knopf nicht weiter. Die Regeln erscheinen im Tab *Port Forwarding* und lassen sich dort auch wieder löschen.
+
+**Forward admin UI (port 81)** (*Setup*-Menü, optional)
+
+Macht die NPMplus-Oberfläche von außen erreichbar: eine normale Portweiterleitung auf der Default-Route-Schnittstelle
+an den CT, Port 81 (öffentlicher Port wählbar, z. B. 8181; nicht 80/443 und keine Verwaltungsports des Hosts). Ablauf wie
+oben: Vorschau, dann 60-Sekunden-Countdown mit automatischem Rollback. **Achtung:** Die Login-Seite ist dann für jeden
+erreichbar, der die Schnittstelle erreicht – eine Beschränkung auf bestimmte Absender-IPs gibt es nicht, und die
+Host-Firewall greift bei weitergeleitetem Verkehr nicht. Deshalb nur mit langem, eigenem Passwort und 2FA in NPMplus
+(*Users → 2FA*; der Dialog verlangt die Bestätigung). Sicherer: SSH-Tunnel oder ein Proxy-Host für die Oberfläche
+(Ziel `https://127.0.0.1:81`) mit Zugriffsschutz „IP oder Passwort“. Gibt es schon eine Weiterleitung auf den
+Admin-Port, zeigt der Knopf sie nur an. Entfernen im Tab *Port Forwarding*.
 
 **Statuskarten** oben im Tab: Container läuft (mit privater und LAN-IP)? NPMplus läuft? Admin angelegt?
 Plugin-Login gespeichert? Port forward 80/443 (*active → IP*, *missing* oder *points elsewhere*)?
@@ -319,6 +335,8 @@ erscheint ein rotes Feld „Status problem“ mit der Ursache; dieselbe Meldung 
 **Proxy-Hosts**
 
 - **Add Host** – Domain(s), Ziel (`http`/`https`, Host/IP, Port), optional:
+  - *Guest*: wählt eine VM oder einen CT des Knotens aus und trägt dessen IP als Ziel ein (Adressen an der privaten
+    Bridge von NPMplus zuerst). Das Feld *Target host/IP* bleibt frei editierbar.
   - *SSL*: holt ein Let's-Encrypt-Zertifikat. Die Domain muss per DNS schon auf den Proxy zeigen, Port 80 muss
     erreichbar sein. Für Wildcard-Domains nicht möglich.
   - *Force HTTPS*: leitet HTTP auf HTTPS um.

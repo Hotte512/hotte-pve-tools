@@ -136,6 +136,14 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                     disabled: true,
                     handler: 'onAccessProtection',
                 },
+                {
+                    text: gettext('Forward admin UI (port 81)'),
+                    iconCls: 'fa fa-random',
+                    itemId: 'adminFwdItem',
+                    disabled: true,
+                    tooltip: gettext('Make the NPMplus admin UI reachable from outside (only with a strong password and 2FA)'),
+                    handler: 'onForwardAdmin',
+                },
             ],
         },
         '-',
@@ -283,6 +291,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
             view.down('#setupBtn').getMenu().down('#protectionItem').setDisabled(!ready);
             view.down('#openBtn').setDisabled(!(s.running && s.ip));
             view.down('#forwardBtn').setDisabled(!(s.running && s.ip));
+            view.down('#setupBtn').getMenu().down('#adminFwdItem').setDisabled(!(s.running && s.ip && (s.forward || {}).iface));
 
             if (!s.configured) {
                 html.push(
@@ -392,7 +401,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                     icon: Ext.Msg.INFO,
                     buttons: Ext.Msg.OK,
                     msg: Ext.htmlEncode(Ext.String.format(
-                        gettext('The container is only reachable on the private network ({0}). The admin UI (port {1}) is intentionally not forwarded. Open an SSH tunnel and browse to https://localhost:8081/ :'),
+                        gettext('The container is only reachable on the private network ({0}). The admin UI (port {1}) is not forwarded by default (Setup -> Forward admin UI). Safest way: an SSH tunnel, then browse to https://localhost:8081/ :'),
                         s.private_ip, port)) +
                         '<pre style="margin-top: 8px;">ssh -L 8081:' + Ext.htmlEncode(s.private_ip) + ':' + Ext.htmlEncode(String(port)) +
                         ' root@&lt;' + Ext.htmlEncode(gettext('host')) + '&gt;</pre>',
@@ -474,6 +483,132 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                         },
                     });
                 },
+            });
+        },
+
+        // ---- Optional forward of the admin UI (port 81) ----
+        // A plain nat-forward (Port Forwarding module) on the uplink of the CT's node: preview,
+        // then 60 s rollback. Nothing restricts the source address, hence the explicit warning.
+        onForwardAdmin: function() {
+            var me = this;
+            var s = me.status || {};
+            var fw = s.forward || {};
+            var port = s.port || 81;
+            if (!fw.iface || !s.ip) {
+                Ext.Msg.alert(gettext('Error'), Ext.htmlEncode(fw.reason || gettext('Forward target unknown.')));
+                return;
+            }
+            var nodeApi = '/nodes/' + encodeURIComponent(s.owner_node || me.getNode()) + '/homelab-tools/';
+            // an existing forward to the admin port (also one made by hand in Port Forwarding)?
+            Proxmox.Utils.API2Request({
+                url: nodeApi + 'nat-status',
+                method: 'GET',
+                failure: function(r) { Ext.Msg.alert(gettext('Error'), r.htmlStatus); },
+                success: function(r) {
+                    var have = ((r.result.data || {}).forwards || []).filter(function(f) {
+                        return f.to_ip === s.ip && String(f.to_port || f.dport) === String(port) &&
+                            f.proto !== 'udp' && f.enabled !== 0;
+                    });
+                    if (have.length) {
+                        Ext.Msg.alert(gettext('Info'), Ext.htmlEncode(Ext.String.format(
+                            gettext('The admin UI is already forwarded: {0}. Remove it in the Port Forwarding tab when you no longer need it.'),
+                            have.map(function(f) { return f.iface + ' tcp/' + f.dport; }).join(', '))));
+                        return;
+                    }
+                    me.forwardAdminDialog(s, fw, port, nodeApi + 'nat-forward');
+                },
+            });
+        },
+
+        forwardAdminDialog: function(s, fw, port, natApi) {
+            var me = this;
+            me.formWindow(gettext('Forward the NPMplus admin UI'), 600, [
+                {
+                    xtype: 'component', margin: '0 0 10 0',
+                    html: '<div style="background: #fdecea; border-left: 4px solid #c0392b; padding: 8px 12px;">' +
+                        '<i class="fa fa-exclamation-triangle"></i> <b>' + gettext('The admin UI controls all proxy hosts and certificates.') + '</b> ' +
+                        gettext('A forward makes its login page reachable from everywhere this interface is reachable from (no address restriction, the host firewall does not apply to forwarded traffic). Only do this with a long unique password and two-factor authentication (NPMplus: Users -> 2FA). Remove the forward when you no longer need it (Port Forwarding tab).') +
+                        '<br><br>' + gettext('Safer alternatives: an SSH tunnel, or a proxy host for the admin UI (target https://127.0.0.1:81) with the access list "IP or password".') +
+                        '</div>',
+                },
+                {
+                    xtype: 'displayfield', fieldLabel: gettext('Target'),
+                    value: Ext.htmlEncode(s.ip + ':' + port + ' (CT ' + s.ctid + ')'),
+                },
+                {
+                    xtype: 'displayfield', fieldLabel: gettext('Incoming interface'), value: Ext.htmlEncode(fw.iface),
+                },
+                {
+                    xtype: 'proxmoxintegerfield', fieldLabel: gettext('Public port'), name: 'dport', value: port,
+                    minValue: 1, maxValue: 65535, allowBlank: false,
+                    validator: function(v) {
+                        return ['80', '443'].indexOf(String(v)) < 0 || gettext('Ports 80/443 are used for the proxy hosts.');
+                    },
+                },
+                {
+                    xtype: 'checkbox', name: 'understood', boxLabel: gettext('I have set a strong password and 2FA in NPMplus'),
+                },
+            ], gettext('Preview'), function(values, w) {
+                if (!values.understood) {
+                    Ext.Msg.alert(gettext('Error'), gettext('Please set a strong password and 2FA in NPMplus first and confirm it.'));
+                    return;
+                }
+                var params = {
+                    iface: fw.iface, proto: 'tcp', dport: String(values.dport), to_ip: s.ip, to_port: port,
+                    comment: 'NPMplus admin (CT ' + s.ctid + ')',
+                };
+                w.mask(gettext('Please wait...'));
+                Proxmox.Utils.API2Request({
+                    url: natApi,
+                    method: 'POST',
+                    params: Ext.apply({ preview: 1 }, params),
+                    failure: function(r) { w.unmask(); Ext.Msg.alert(gettext('Error'), r.htmlStatus); },
+                    success: function(r) {
+                        var d = r.result.data || {};
+                        var critical = d.critical || [];
+                        var external = d.external || [];
+                        if (critical.length) {
+                            w.unmask();
+                            Ext.Msg.alert(gettext('Error'), Ext.htmlEncode(Ext.String.format(
+                                gettext('Port {0} is a management port of this host. Choose another public port.'), values.dport)));
+                            return;
+                        }
+                        w.close();
+                        var warning = gettext('After applying you have 60 seconds to confirm; otherwise the forward is removed automatically.');
+                        if (external.length) {
+                            warning = Ext.String.format(gettext('The port is already forwarded by a rule outside this plugin: {0}. Only one of the rules takes effect.'), external.join('; ')) + ' ' + warning;
+                        }
+                        PVE.homelab.previewWindow({
+                            title: gettext('Forward the NPMplus admin UI'),
+                            intro: Ext.String.format(gettext('Forward tcp {0} on {1} to {2}:{3}. These nftables rules will be added:'),
+                                values.dport, fw.iface, s.ip, port),
+                            lines: d.rules || [],
+                            warning: warning,
+                            warnLevel: 'warn',
+                            forceLabel: external.length ? gettext('Add the forward anyway (the external rule stays)') : undefined,
+                            onApply: function(pwin) {
+                                var p = Ext.apply({ rollback: d.uplink ? 60 : 0 }, params);
+                                if (external.length) p.ignore_external = 1;
+                                PVE.homelab.request({
+                                    url: natApi,
+                                    params: p,
+                                    win: pwin,
+                                    success: function(data) {
+                                        me.showResult(true, data.message);
+                                        if (!data.rollback) return;
+                                        PVE.homelab.safeConfirm(data.rollback, {
+                                            title: gettext('Keep the port forward?'),
+                                            text: data.message,
+                                            onDone: function(result) {
+                                                if (result !== 'kept') me.showResult(false, gettext('Port forward reverted.'));
+                                            },
+                                        });
+                                    },
+                                });
+                            },
+                        });
+                    },
+                });
             });
         },
 
@@ -776,6 +911,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                     xtype: 'proxmoxKVComboBox', fieldLabel: gettext('Scheme'), name: 'forward_scheme', value: 'http',
                     comboItems: [['http', 'http'], ['https', 'https']],
                 },
+                me.guestTargetCombo(),
                 { xtype: 'textfield', fieldLabel: gettext('Target host/IP'), name: 'forward_host', allowBlank: false, emptyText: '192.168.1.100' },
                 { xtype: 'proxmoxintegerfield', fieldLabel: gettext('Target port'), name: 'forward_port', minValue: 1, maxValue: 65535, allowBlank: false, value: 80 },
                 { xtype: 'proxmoxcheckbox', fieldLabel: "Let's Encrypt", name: 'ssl', checked: true, uncheckedValue: 0, inputValue: 1,
@@ -805,6 +941,62 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                     },
                 });
             });
+        },
+
+        // Guest picker for "Add Host": one entry per guest address (guest-ips of the node of the
+        // NPMplus CT), addresses on the bridges of the CT first. Fills "Target host/IP"; the field
+        // stays editable for other targets.
+        guestTargetCombo: function() {
+            var me = this;
+            var s = me.status || {};
+            var node = s.owner_node || me.getNode();
+            return {
+                xtype: 'combobox', fieldLabel: gettext('Guest'), submitValue: false,
+                editable: false, queryMode: 'local', valueField: 'key', displayField: 'label',
+                emptyText: gettext('Loading guests...'), disabled: true,
+                store: { fields: ['key', 'ip', 'label', 'icon'], data: [] },
+                tpl: Ext.create('Ext.XTemplate',
+                    '<tpl for="."><div class="x-boundlist-item"><i class="fa {icon}"></i> {label:htmlEncode}</div></tpl>'),
+                listeners: {
+                    select: function(f, rec) { f.up('form').down('[name=forward_host]').setValue(rec.get('ip')); },
+                    afterrender: function(combo) {
+                        Proxmox.Utils.API2Request({
+                            url: '/nodes/' + encodeURIComponent(node) + '/homelab-tools/guest-ips',
+                            method: 'GET',
+                            timeout: 60000,
+                            success: function(response) {
+                                if (combo.destroyed) return;
+                                // bridges NPMplus can reach directly (from the CT config via proxy-status)
+                                var near = {};
+                                if (s.private_bridge) near[s.private_bridge] = 1;
+                                var icons = { qemu: 'fa-desktop', lxc: 'fa-cube' };
+                                var rows = [];
+                                (response.result.data || []).forEach(function(g) {
+                                    if (String(g.vmid) === String(s.ctid)) return; // NPMplus itself
+                                    (g.ips || []).forEach(function(i) {
+                                        rows.push({
+                                            key: g.vmid + '/' + i.ip,
+                                            ip: i.ip,
+                                            icon: icons[g.type] || 'fa-question',
+                                            near: near[i.bridge] ? 0 : 1,
+                                            label: g.vmid + ' - ' + g.name + ': ' + i.ip +
+                                                ' (' + [i.bridge, g.running ? '' : gettext('stopped')].filter(Boolean).join(', ') + ')',
+                                        });
+                                    });
+                                });
+                                rows.sort(function(a, b) { return a.near - b.near; });
+                                combo.getStore().loadData(rows);
+                                combo.setEmptyText(rows.length ? gettext('Select a guest (optional)') : gettext('No guests with a known IPv4 address'));
+                                combo.setDisabled(!rows.length);
+                            },
+                            failure: function() {
+                                if (combo.destroyed) return;
+                                combo.setEmptyText(gettext('Guest list unavailable - enter the target manually'));
+                            },
+                        });
+                    },
+                },
+            };
         },
 
         // ---- Route to the PVE web UI of this node + ACME certificate ----
@@ -947,15 +1139,16 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
         accessListStore: function(getWin, preset) {
             var me = this;
             var store = Ext.create('Ext.data.Store', {
-                fields: ['id', 'name', 'default', 'satisfy_any', 'users', 'allow', 'hosts'],
-                data: [{ id: '', name: gettext('none') }],
+                // value field "acl", not "id": a record with an empty id gets a generated "extModel..." id
+                fields: ['acl', 'name', 'default', 'satisfy_any', 'users', 'allow', 'hosts'],
+                data: [{ acl: 0, name: gettext('none') }],
             });
             Proxmox.Utils.API2Request({
                 url: me.api('proxy-access-lists'),
                 method: 'GET',
                 success: function(r) {
                     var lists = r.result.data || [];
-                    store.add(lists);
+                    store.add(lists.map(function(l) { return Ext.apply({ acl: l.id }, l); }));
                     var def = lists.filter(function(l) { return l.default; })[0];
                     var win = getWin && getWin();
                     var f = win && win.down('[name=access_list_id]');
@@ -963,7 +1156,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                     if (preset !== undefined) {
                         f.setValue(preset);
                     } else if (def && !f.isDirty()) {
-                        f.setValue(def.id);
+                        f.setValue(def.acl || def.id);
                     }
                 },
             });
@@ -973,8 +1166,8 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
         accessListCombo: function(store) {
             return {
                 xtype: 'combobox', fieldLabel: gettext('Access List'), name: 'access_list_id',
-                store: store, valueField: 'id', displayField: 'name', queryMode: 'local',
-                editable: false, value: '',
+                store: store, valueField: 'acl', displayField: 'name', queryMode: 'local',
+                editable: false, value: 0,
                 listConfig: {
                     getInnerTpl: function() {
                         return '{name:htmlEncode}<tpl if="default"> <span style="color: #888;">(' +
@@ -1126,7 +1319,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
             var rec = me.getView().getSelection()[0];
             if (!rec) return;
             var win;
-            var store = me.accessListStore(function() { return win; }, rec.data.access_list_id || '');
+            var store = me.accessListStore(function() { return win; }, rec.data.access_list_id || 0);
             win = me.formWindow(Ext.String.format(gettext('Access list for {0}'), Ext.htmlEncode(rec.data.domains)), 480, [
                 me.accessListCombo(store),
                 {

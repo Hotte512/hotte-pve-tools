@@ -23,12 +23,22 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`POST proxy-route-access`) sets or removes the list of an existing host; the hosts table marks unprotected hosts.
   `proxy-access-lists` returns `default`, `users`, `allow`, `hosts`; `proxy-routes` returns `access_list_id`.
   Hosts get `npmplus_access_list_type` `custom` with the list (`public` without); NPMplus ignores the ids otherwise.
+- **Reverse Proxy: guest picker in *Add Host*.** Lists the addresses of the guests on the node of the NPMplus CT
+  (`guest-ips`, without the NPMplus CT, addresses on its private bridge first) and fills *Target host/IP*.
+- **Reverse Proxy: *Setup → Forward admin UI (port 81)*** (GUI only): optional forward of the NPMplus admin UI via
+  `nat-forward` on the default-route interface of the CT's node (public port selectable, not 80/443), with preview,
+  60 s rollback, a strong warning (no source restriction, host firewall does not apply) and a required confirmation of
+  password + 2FA. An existing forward to the admin port is only shown. `proxy-forward` still never forwards 81.
 
 ### Security
 - An access list is only accepted together with a certificate and *Force SSL* (`proxy-route`, `proxy-pve-route`,
   `proxy-route-access`): basic auth over plain HTTP would send the password in clear text.
 
 ### Fixed
+- Reverse Proxy: the entry *none* in the access list selection sent a generated record id (`extModel...`) instead of
+  0: *Add Host* then refused a host without SSL and *Access* could not remove a list.
+- Reverse Proxy: the worker log of *Create NPMplus LXC* now says that the CT has no root password and no SSH server
+  (`pct enter <ctid>`).
 - GUI: *Host Backup → Configure* and *Reverse Proxy → Setup → Create / Use existing NPMplus LXC* evaluated
   `Proxmox.UserName` in the class body, i.e. once when the script loaded. After a login from the login screen
   (name still empty) `root@pam` saw them greyed out; after logging in as another user without reloading, the state of

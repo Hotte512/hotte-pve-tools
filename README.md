@@ -223,12 +223,14 @@ Internet → Port 80/443 → NPMplus LXC → Internal VMs/CTs
 - **LXC setup as PVE task** — runs `install/proxmox.sh` of the NPMplus project (pinned commit, Alpine or Debian),
   output in the task log
 - **Use an existing NPMplus LXC** — just pick the container
-- **Proxy hosts** — list, add, delete; Let's Encrypt certificate (HTTP challenge), force HTTPS, access lists
+- **Proxy hosts** — list, add, delete; Let's Encrypt certificate (HTTP challenge), force HTTPS, access lists;
+  target picked from the guests of the node or typed in
 - **Access protection** — one click sets up an NPMplus access list "IP or password": a random password (shown once)
   plus optional fixed IPs that need no login; preselected for new proxy hosts, unprotected hosts are marked
 - **Login stays on the host** — stored root-only in `/etc/pve/priv/homelab-tools/`, never sent to the browser;
   API calls run inside the container, the admin port need not be reachable from the host
-- **Open NPMplus** — button opens the full NPMplus UI for everything else (certificates, streams, settings)
+- **Open NPMplus** — button opens the full NPMplus UI for everything else (certificates, streams, settings);
+  optional *Forward admin UI (port 81)* with preview, 60 s rollback and a clear warning (needs password + 2FA)
 - **Proxmox VE Route** — proxy host for the web UI of the node (8006) with NPMplus · Hotte *ACME pass-through*:
   NPMplus answers its own http-01 challenges, the rest goes to port 80 of the node, so the node can order its own
   Let's Encrypt certificate (PVE ACME standalone) while NPMplus owns ports 80/443. The GUI also sets the domain in

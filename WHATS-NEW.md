@@ -16,6 +16,16 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
   protection are marked in the list. Note: some apps (mobile apps, sync clients) cannot handle this login - leave
   those hosts without protection.
 
+- **Reverse proxy: pick the target from a list.** *Add Host* now offers your VMs and containers with their IP
+  addresses, so you no longer have to type the target IP.
+
+- **Reverse proxy: reach the NPMplus admin page from outside (optional).** *Setup → Forward admin UI (port 81)*
+  forwards the admin page with a 60-second safety countdown. Only do this with a strong password and two-factor login
+  in NPMplus - the page is then reachable for everybody. Safer: an SSH tunnel.
+
+- **NPMplus container: no root password.** The container is created without a root password and without SSH. Open a
+  shell on the host with `pct enter <ID>` (the user manual explains it).
+
 - **Fix:** After logging in from the login page, *root@pam* could see *Configure* (Host Backup) and the NPMplus setup
   entries (Reverse Proxy) greyed out until the page was reloaded. Fixed.
 

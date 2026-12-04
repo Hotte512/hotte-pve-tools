@@ -2212,6 +2212,9 @@ __PACKAGE__->register_method({
                 print "Open NPMplus at https://<CT-IP>:81, create the admin account,\n";
                 print "then enter that login in the Reverse Proxy tab.\n";
             }
+            # the installer sets no root password (locked) and the CT runs no SSH server
+            print "\nThe CT has no root password (login locked) and no SSH server. Shell from the host:\n";
+            print "  pct enter $ctid      (set a password there with 'passwd' if you need the console)\n";
         };
 
         return $rpcenv->fork_worker('homelabnpm', $ctid, $authuser, $worker);
