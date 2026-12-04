@@ -236,7 +236,7 @@ NFS-Verzeichnissen in pveproxy ist nicht billig).
 Plugin-Update (seit 0.10.0): `GET plugin-update` (protected wegen Cache-Schreiben, `proxyto node`) fragt
 `https://api.github.com/repos/Hotte512/hotte-pve-tools/releases/latest` per `curl` (UA `hotte-pve-tools/<ver>`, Timeout 15 s,
 Datacenter-`http_proxy`), Cache `/var/cache/hotte-pve-tools/update.json` (OK 24 h, Fehler 1 h; `force=1` ignoriert ihn).
-404/403/Netzfehler → `error` gesetzt, Aufruf bleibt erfolgreich, GUI zeigt grau (so lange das Repo privat ist).
+404/403/Netzfehler → `error` gesetzt, Aufruf bleibt erfolgreich, GUI zeigt grau.
 Installierte Version: `dpkg-query` (install_method `deb`) sonst die Konstante `$PLUGIN_VERSION` in `HomelabTools.pm` —
 **bei jedem Release mit `install.sh` PLUGIN_VERSION, `metadata.json` und `PVE.homelab.version` synchron halten.**
 `POST plugin-update` ist auf **root@pam** beschränkt (installiert als root ein Paket aus dem Internet; ohne Signatur,
@@ -334,7 +334,8 @@ IPv6-Forwarding, Host-Backup-Benachrichtigung, Proxmox-VE-Route mit ACME-Weiterl
   - Backup-Kill-Aufräumen (TESTING 39-40): echtes Backup auf Dir-Storage, Multi-Gast-Job aus der GUI, `tmpdir`; Format der Task-Log-Zeile `starting new backup job`.
   - Nicht umgesetzt: Reste-Liste in `backup-status`.
 - **Plugin Update:**
-  - Plugin-Update (TESTING 41-45): GitHub-API erst nach Veröffentlichung des Repos testbar (privat = 404 → grauer Status);
+  - Plugin-Update (TESTING 41-45): Repo seit 2026-12-04 öffentlich, Update-Check gegen das echte Release v0.10.0 auf dem
+    Testhost geprüft (`update_available=0`, `deb_url` korrekt). Noch offen: echtes Update auf eine neuere Version;
     `apt-get` läuft per `systemd-run --wait` in eigener Unit, **ohne `--pipe`** (Ausgabe ins Journal, danach `journalctl -u` ins Task-Log; mit `--pipe` bekäme dpkg beim Tod des Workers SIGPIPE) (pvedaemon hat `KillMode=control-group`, der `postinst`-Neustart würde sonst dpkg abbrechen) – prüfen, dass die Installation auch bei abgebrochenem Task fertig wird;
     `apt-get install ./datei.deb` als root mit `_apt`-Hinweis; Release muss das Asset `hotte-pve-tools_<ver>_all.deb` enthalten
     (Workflow `build.yml` bei Tag `v*`). Kein Signatur-Check (Idee: Release mit SHA256SUMS-Asset prüfen).

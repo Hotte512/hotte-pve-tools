@@ -783,8 +783,8 @@ with `User-Agent: hotte-pve-tools/<version>` (timeout 15 s, Datacenter `http_pro
 }
 ```
 
-`install_method` is `deb` (dpkg package installed) or `manual` (`install.sh`). If GitHub is not reachable (private
-repository: HTTP 404/403, no network) the call still succeeds, `latest`/`update_available` stay unset and `error`
+`install_method` is `deb` (dpkg package installed) or `manual` (`install.sh`). If GitHub is not reachable (HTTP 404/403,
+rate limit, no network) the call still succeeds, `latest`/`update_available` stay unset and `error`
 holds e.g. `repository not reachable (HTTP 404)`.
 
 ### `POST plugin-update` — `root@pam` only (installs a package as root), returns a UPID
