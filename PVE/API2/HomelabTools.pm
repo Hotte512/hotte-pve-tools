@@ -1578,7 +1578,8 @@ __PACKAGE__->register_method({
                 enabled        => $h->{enabled} ? 1 : 0,
                 online         => $h->{npmplus_nginx_online} ? 1 : 0,
                 access_lists   => join(', ', map { $_->{name} // () } @{ $h->{access_lists} // [] }),
-                access_list_id => (map { ($_->{id} // 0) + 0 } grep { ref($_) eq 'HASH' } @{ $h->{access_lists} // [] })[0] // 0,
+                access_list_id => (($h->{npmplus_access_list_type} // 'custom') eq 'public' ? 0
+                    : (map { ($_->{id} // 0) + 0 } grep { ref($_) eq 'HASH' } @{ $h->{access_lists} // [] })[0] // 0),
                 description    => $h->{npmplus_description} // '',
             };
         }
@@ -1612,7 +1613,7 @@ __PACKAGE__->register_method({
         my $res = [];
         foreach my $l (grep { ref($_) eq 'HASH' } @$lists) {
             push @$res, {
-                id          => $l->{id},
+                id          => ($l->{id} // 0) + 0,
                 name        => $l->{name} // "#$l->{id}",
                 default     => ("$default" eq ($l->{id} // '')) ? 1 : 0,
                 satisfy_any => $l->{satisfy_any} ? 1 : 0,
@@ -1778,7 +1779,11 @@ __PACKAGE__->register_method({
             die "Access protection needs SSL with 'Force SSL' on this host (the password would be sent in clear text).\n"
                 if !(ref($h) eq 'HASH' && $h->{certificate_id} && $h->{ssl_forced});
         }
-        _npm_api('PUT', "/nginx/proxy-hosts/$id", { npmplus_access_list_ids => $acl ? [$acl] : [] });
+        # NPMplus ignores the ids unless the type is "custom" ("public" needs an empty list)
+        _npm_api('PUT', "/nginx/proxy-hosts/$id", {
+            npmplus_access_list_type => $acl ? 'custom' : 'public',
+            npmplus_access_list_ids  => $acl ? [$acl] : [],
+        });
         return {
             success => 1,
             message => $acl ? "Access list set for proxy host #$id." : "Access list removed from proxy host #$id.",
@@ -1858,6 +1863,7 @@ __PACKAGE__->register_method({
         if ($param->{access_list_id}) {
             # basic auth over plain http would send the password in clear text
             die "Access protection needs SSL with 'Force SSL' (the password would be sent in clear text).\n" if !($ssl && ($param->{ssl_forced} // 1));
+            $body->{npmplus_access_list_type} = 'custom';
             $body->{npmplus_access_list_ids} = [int($param->{access_list_id})];
         }
         $body->{npmplus_description} = $param->{description} if defined($param->{description}) && length($param->{description});
@@ -1988,6 +1994,7 @@ __PACKAGE__->register_method({
         };
         if ($param->{access_list_id}) {
             die "Access protection needs SSL (the password would be sent in clear text).\n" if !$ssl;
+            $body->{npmplus_access_list_type} = 'custom';
             $body->{npmplus_access_list_ids} = [int($param->{access_list_id})];
         }
 

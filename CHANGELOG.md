@@ -22,6 +22,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (`npmplus.json` `default_access_list_id`) and preselected in *Add Host* and *Proxmox VE Route*. New *Access* button
   (`POST proxy-route-access`) sets or removes the list of an existing host; the hosts table marks unprotected hosts.
   `proxy-access-lists` returns `default`, `users`, `allow`, `hosts`; `proxy-routes` returns `access_list_id`.
+  Hosts get `npmplus_access_list_type` `custom` with the list (`public` without); NPMplus ignores the ids otherwise.
 
 ### Security
 - An access list is only accepted together with a certificate and *Force SSL* (`proxy-route`, `proxy-pve-route`,

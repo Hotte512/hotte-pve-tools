@@ -166,6 +166,8 @@ unused ports 18091-18110 and targets in 192.0.2.0/24, removed afterwards; GUI no
 | 86 | *Reverse Proxy → Setup → Access protection* (needs the NPMplus login in the plugin): new list with generated password, one allow IP; then reopen, change the IP, keep the password; then *generate* again | Password shown once with *Copy*; NPMplus shows the list *Hotte Lab Tools* with satisfy any, `allow <ip>` + `deny all`; reopen prefills user + IPs and updates the same list (no second list); old password still works after "keep" |
 | 87 | Access list on hosts: *Add Host* (list preselected), *Access* on an existing host with and without Force SSL, remove again; test host from an allowed IP and from another IP (`curl -I https://<domain>`, `curl -u admin:<pw>`) | Preselected default; host without SSL/Force SSL → error "needs SSL"; table shows the list / *unprotected*; allowed IP → 200, other IP → 401, with login → 200; `/.well-known/acme-challenge/x` not 401 |
 
+86-87 backend verified 2026-12-04 over HTTPS (temporary token): create / keep / generate, `/0` refused, no list without SSL; with the list attached to a plain-HTTP test host (SSL check bypassed for the test only) nginx answered 401 without or with a wrong password, 200 with the password or from an allowed IP, 404 (not 401) on the ACME path, 401 for the old password after *generate*. Still open: the dialogs in the browser and *Access* on a host with a real certificate.
+
 Optional backup stress test: start a backup, then *Force Kill* → only that
 backup's processes die, `qm config <vmid>` shows no `lock: backup` afterwards.
 

@@ -173,8 +173,9 @@ Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) i
   bcrypt → max. 72 Byte). Leeres Passwort beim PUT behält das alte (nur für bekannte Benutzer). IPs per
   `_proxy_parse_allow` (inet_pton, kein /0, max. 32). Default-Liste = `npmplus.json` `default_access_list_id`,
   GUI wählt sie in Add Host/PVE Route vor. Liste nur mit Zertifikat + Force SSL (Backend-Prüfung in `proxy-route`,
-  `proxy-pve-route`, `proxy-route-access`). NPMplus-Feld für Hosts: `npmplus_access_list_ids` (Array; PUT mit
-  Teil-Body geht). ACME-Pfad bleibt frei (eigene location im NPMplus-Template).
+  `proxy-pve-route`, `proxy-route-access`). NPMplus-Felder für Hosts: `npmplus_access_list_type`
+  `custom` + `npmplus_access_list_ids` (Array, min. 1), ohne Liste `public` + `[]` – **nur die IDs ohne `custom` ignoriert
+  NPMplus stillschweigend** (Host bleibt offen, gefunden im Live-Test 2026-12-04); PUT mit Teil-Body geht. ACME-Pfad bleibt frei (eigene location im NPMplus-Template).
 
 **Taint-Modus (gefunden 2026-12-03 auf dem Testhost):** `pvedaemon` und `pveproxy` laufen mit `perl -T`.
 Werte aus Dateien (JSON-Configs, `/proc`, Befehlsausgaben) und deren Hash-*Werte* sind tainted; als Argument an
@@ -455,7 +456,8 @@ GitHub-Konto), Rechteprüfung Storage/SDN in `proxy-create-lxc` (durch root@pam-
 - Geplant (Nutzerwunsch 2026-12-04, Reihenfolge): Backup-Lücken-Bericht (Tab `BackupCoverage.js`, nur GUI, **fertig 2026-12-04**, TESTING 85 im Browser geprüft;
   `not-backed-up` von PVE zählt deaktivierte Jobs als gesichert → eigene Auswertung per `included_volumes`),
   Login-Schutz mit fail2ban, IPv6 (Routing + Firewall-Freigabe statt NAT66; NAT66 nur bei einzelner /128),
-  NPMplus-Zugriffsschutz (Access List per GUI, Default für neue Proxy-Hosts) – **gebaut 2026-12-04, Live-Test offen** (TESTING 86-87).
+  NPMplus-Zugriffsschutz (Access List per GUI, Default für neue Proxy-Hosts) – **gebaut 2026-12-04, Backend live getestet** (TESTING 86-87: API per HTTPS, nginx 401/200 an einem Host ohne SSL mit
+  direkt angehängter Liste). Offen: Dialoge im Browser, `proxy-route-access` an einem Host mit echtem Zertifikat.
 
 ## Konventionen
 
