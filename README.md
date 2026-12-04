@@ -6,6 +6,16 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 
 > **Version 0.10.0** · PVE 9.x (code checked against pve-manager 9.3.1; host test pending, see [docs/TESTING.md](docs/TESTING.md)) · [CHANGELOG](CHANGELOG.md)
 
+> [!WARNING]
+> **Alpha software.** This is an early version. Features, API and stored data may change without notice, and most
+> functions have only been tested on a single test host. Do not use it on production systems without a tested backup
+> and console access to the host. See the Disclaimer at the end of this page.
+
+> [!NOTE]
+> **Written with AI assistance.** Large parts of the code and documentation were written with an AI coding assistant
+> (Claude by Anthropic) and reviewed and tested by the maintainer. AI-generated code can contain mistakes that are not
+> obvious - please review changes before you rely on them, and report problems as GitHub issues.
+
 ![Hotte Lab Tools overview in the Proxmox VE node menu](docs/screenshots/overview.png)
 
 ---
@@ -499,11 +509,30 @@ Both patches are marked blocks; uninstall removes only these blocks. Calls that 
 
 ## ⚠️ Disclaimer
 
-This plugin modifies PVE system files. It creates backups and can be cleanly uninstalled, but:
+**Alpha status.** This software is in an early stage of development and has not been tested on many systems.
 
-- PVE updates may overwrite patched files — re-run `install.sh` after upgrades
+**AI assistance.** Parts of the code and documentation were created with the help of AI (Claude by Anthropic).
+Everything was reviewed by the maintainer, but errors cannot be ruled out.
+
+**Free, non-commercial community project.** This software is provided free of charge as a private hobby project,
+without any commercial interest, paid support or service agreement.
+
+**No warranty, limitation of liability.** This software is provided "as is", without warranty of any kind, express
+or implied, including but not limited to fitness for a particular purpose (see sections 15 and 16 of the
+[AGPL-3.0](LICENSE)). To the extent permitted by law, the authors are not liable for any damage resulting from
+its use, in particular data loss, downtime, lost network access to the host (firewall, network or NAT changes),
+or damage caused by third-party software installed through it (NPMplus, community scripts). Liability for intent
+and gross negligence and mandatory statutory liability remain unaffected. You use it at your own risk.
+
+This plugin modifies PVE system files and runs commands as root. It creates backups and can be cleanly
+uninstalled, but:
+
+- Make a backup or snapshot of the host before installing and before larger changes
+- Keep console access (IPMI, KVM, provider rescue console) when you change firewall, network or port forwards
+- PVE updates may overwrite patched files - the .deb re-patches automatically, otherwise re-run `install.sh`
 - Test on a non-production system first
-- Not affiliated with Proxmox Server Solutions GmbH
+- Not affiliated with Proxmox Server Solutions GmbH; "Proxmox" is a trademark of Proxmox Server Solutions GmbH
+- Not affiliated with the community-scripts project or the NPMplus project
 
 ## License
 

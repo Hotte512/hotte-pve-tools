@@ -3,7 +3,18 @@
 Benutzerhandbuch für das Plugin (Stand **v0.10.0**, Proxmox VE 9.x).
 Technische Details: `README.md`, `docs/API.md`; Testablauf: `docs/TESTING.md`.
 
-> Noch nicht auf einem echten Host getestet. Zuerst auf einem Testhost installieren, vorher einen Snapshot machen.
+> **Alpha-Version.** Bisher nur auf einem Testhost geprüft. Zuerst auf einem Testhost installieren, vorher ein
+> Backup/einen Snapshot machen und bei Änderungen an Firewall, Netzwerk oder Portweiterleitungen einen Konsolenzugang
+> (IPMI, KVM, Rescue-Konsole des Anbieters) bereithalten.
+>
+> **KI-Hinweis.** Code und Dokumentation sind zu großen Teilen mit Unterstützung von KI (Claude von Anthropic)
+> entstanden und vom Betreuer geprüft und getestet. Fehler sind trotzdem möglich.
+>
+> **Haftungsausschluss.** Das Plugin ist ein kostenloses, privates Community-Projekt ohne kommerzielles Interesse,
+> ohne bezahlten Support und ohne Servicevertrag. Nutzung auf eigenes Risiko, ohne Gewährleistung (AGPL-3.0, Abschnitte 15 und 16). Soweit
+> gesetzlich zulässig, haften die Autoren nicht für Schäden durch die Nutzung, insbesondere Datenverlust, Ausfälle,
+> verlorenen Netzwerkzugang zum Host oder Schäden durch darüber installierte Fremdsoftware (NPMplus, Community
+> Scripts). Die Haftung für Vorsatz und grobe Fahrlässigkeit sowie zwingende gesetzliche Haftung bleiben unberührt.
 
 ---
 
