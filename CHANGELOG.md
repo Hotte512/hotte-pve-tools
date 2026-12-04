@@ -9,6 +9,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- GUI: *Host Backup → Configure* and *Reverse Proxy → Setup → Create / Use existing NPMplus LXC* evaluated
+  `Proxmox.UserName` in the class body, i.e. once when the script loaded. After a login from the login screen
+  (name still empty) `root@pam` saw them greyed out; after logging in as another user without reloading, the state of
+  the previous user stayed. The state is now set in the controller's `init` (found in TESTING 83). The API refused
+  non-root users in every case.
+
 ## [0.11.2] - 2026-12-04
 
 Security fixes from a code audit. Most of them only matter if other PVE users or API tokens than `root@pam` have

@@ -413,7 +413,10 @@ täglicher Hintergrund-Check (Timer). 1-Klick-Update über den Beta-Kanal mehrfa
 **0.11.2 (Security-Audit 2026-12-04, per Agent):** Befunde 1-12 umgesetzt (siehe CHANGELOG `[0.11.2]`), auf dem Testhost
 per HTTPS/Taint geprüft (Smoke-Test 49/49, TESTING 82). v0.11.2-rc1 per Workflow-Umbau (Job `release`) veröffentlicht und
 per 1-Klick-Update (Beta) im Browser installiert (2026-12-04, Smoke-Test 49/49, Tabs ohne Konsolenfehler). Update rc2 → 0.11.2
-im Browser: `TASK OK`, Neustart ~6 s danach per Timer (TESTING 84 erledigt). Offen: TESTING 83 (GUI als Nicht-root-Nutzer).
+im Browser: `TASK OK`, Neustart ~6 s danach per Timer (TESTING 84 erledigt). TESTING 83 erledigt 2026-12-04
+(Testnutzer mit eigener Rolle + Token über HTTPS, GUI per gesetztem `Proxmox.UserName`): API lehnt alles Richtige ab (als
+HTTP 500 per `die`, nicht 403), IP-Listen gefiltert. Dabei gefunden: `Proxmox.UserName` im Klassen-Body (wird beim Laden des
+Skripts ausgewertet) → jetzt im Controller-`init`; **Regel: Benutzer-/Laufzeitwerte nie im Klassen-Body auswerten.**
 Gefunden mit rc1: Update-Tasks endeten immer rot mit `received
 interrupt` → seit rc2 `HOTTE_DEFER_RESTART=1` (s. Plugin-Update). Logo-Allowlist blendet 7 von 873 Katalog-Logos
 (fremde Hosts) bewusst aus. Nicht umgesetzt: GPG-signierte `SHA256SUMS` (Update-Echtheit hängt am

@@ -7,6 +7,9 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 
 ## [Unreleased]
 
+- **Fix:** After logging in from the login page, *root@pam* could see *Configure* (Host Backup) and the NPMplus setup
+  entries (Reverse Proxy) greyed out until the page was reloaded. Fixed.
+
 ## [0.11.2] - 2026-12-04
 
 - **Security update.** A code review found several ways in which PVE users with limited rights (not `root@pam`) could

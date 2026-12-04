@@ -107,16 +107,18 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                     text: gettext('Create NPMplus LXC'),
                     iconCls: 'fa fa-plus-circle',
                     handler: 'onCreateLXC',
-                    // the installer from GitHub runs as root on the host
-                    disabled: Proxmox.UserName !== 'root@pam',
+                    // the installer from GitHub runs as root on the host (disabled state: see init)
+                    itemId: 'createLxcItem',
+                    disabled: true,
                     tooltip: gettext('Only root@pam (the installer runs as root on the host).'),
                 },
                 {
                     text: gettext('Use existing NPMplus LXC'),
                     iconCls: 'fa fa-link',
                     handler: 'onUseExisting',
-                    // the stored login is sent into that container
-                    disabled: Proxmox.UserName !== 'root@pam',
+                    // the stored login is sent into that container (disabled state: see init)
+                    itemId: 'useExistingItem',
+                    disabled: true,
                     tooltip: gettext('Only root@pam (the stored login is sent into that container).'),
                 },
                 {
@@ -199,6 +201,11 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
         xclass: 'Ext.app.ViewController',
 
         init: function(view) {
+            // set here, not in the class body: that is evaluated once at script load, before the login
+            var notRoot = Proxmox.UserName !== 'root@pam';
+            var menu = view.down('#setupBtn').getMenu();
+            menu.down('#createLxcItem').setDisabled(notRoot);
+            menu.down('#useExistingItem').setDisabled(notRoot);
             this.loadStatus();
         },
 

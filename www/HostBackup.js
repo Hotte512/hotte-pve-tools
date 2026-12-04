@@ -74,8 +74,10 @@ Ext.define('PVE.homelab.HostBackupPanel', {
     ],
 
     tbar: [
-        { text: gettext('Configure'), iconCls: 'fa fa-cogs', handler: 'onConfigure',
-            disabled: Proxmox.UserName !== 'root@pam', tooltip: gettext('Only root@pam (the settings decide which host files are sent where).') },
+        // disabled state is set in init(): class bodies are evaluated once at script load,
+        // before (or for another user than) the current login
+        { text: gettext('Configure'), iconCls: 'fa fa-cogs', handler: 'onConfigure', itemId: 'cfgBtn',
+            disabled: true, tooltip: gettext('Only root@pam (the settings decide which host files are sent where).') },
         { text: gettext('Back up now'), iconCls: 'fa fa-floppy-o', itemId: 'runBtn', disabled: true, handler: 'onRun' },
         { text: gettext('Test connection'), iconCls: 'fa fa-plug', itemId: 'testBtn', disabled: true, handler: 'onTest' },
         '-',
@@ -107,6 +109,7 @@ Ext.define('PVE.homelab.HostBackupPanel', {
         xclass: 'Ext.app.ViewController',
 
         init: function(view) {
+            view.down('#cfgBtn').setDisabled(Proxmox.UserName !== 'root@pam');
             this.loadStatus();
         },
 
