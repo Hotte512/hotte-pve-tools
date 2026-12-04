@@ -14,8 +14,17 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   release v0.10.0 rebuilt). The plugin update check reaches GitHub Releases; docs no longer mention the private repo.
 
 ### Added
+- **Plugin update verifies a SHA-256 checksum:** releases carry a `SHA256SUMS` asset (built by the workflow); the
+  update downloads it, compares the checksum of the `.deb` and installs nothing on a mismatch, a missing entry or a
+  release without `SHA256SUMS`. `GET plugin-update` returns `sums_url`.
 - README and user manual: alpha notice, note on AI-assisted development and a disclaimer of warranty and
   liability (AGPL-3.0 sections 15/16; liability for intent, gross negligence and mandatory law unaffected).
+- `tests/safe-apply-test.sh`: automatic Safe Apply test over the HTTPS API (taint mode) with harmless changes only
+  (port forward 18080, lockdown with a documentation network while the datacenter firewall is off, bridge `vmbr99`).
+
+### Fixed
+- Safe Apply: rollback IDs could repeat, because pvedaemon workers are forked from one parent and inherit its `rand()`
+  seed. The ID suffix now comes from `/dev/urandom`.
 
 ---
 

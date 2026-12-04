@@ -71,6 +71,7 @@ docs/API.md                   REST-Referenz
 docs/TESTING.md               Testanleitung für PVE-Testhost
 docs/HANDBUCH.md              Benutzerhandbuch (Deutsch, Installation + Bedienung)
 tests/smoke-test.sh           automatischer Smoke-Test (auf dem PVE-Host als root)
+tests/safe-apply-test.sh      Safe-Apply-Test über HTTPS (harmlose Änderungen, ~6 Min, als root auf dem Host)
 README.md, CHANGELOG.md
 ```
 
@@ -240,7 +241,8 @@ Datacenter-`http_proxy`), Cache `/var/cache/hotte-pve-tools/update.json` (OK 24 
 Installierte Version: `dpkg-query` (install_method `deb`) sonst die Konstante `$PLUGIN_VERSION` in `HomelabTools.pm` —
 **bei jedem Release mit `install.sh` PLUGIN_VERSION, `metadata.json` und `PVE.homelab.version` synchron halten.**
 `POST plugin-update` ist auf **root@pam** beschränkt (installiert als root ein Paket aus dem Internet; ohne Signatur,
-nur HTTPS zu github.com + Prüfung der Download-URL per Regex), Worker `homelabupdate`: `.deb` nach
+nur HTTPS zu github.com + Prüfung der Download-URLs per Regex + SHA-256 gegen das Release-Asset `SHA256SUMS`, seit 0.10.1;
+ohne `SHA256SUMS`/Eintrag/bei Abweichung kein Install), Worker `homelabupdate`: `.deb` nach
 `/var/tmp/hotte-pve-tools-update-*`, `dpkg-deb -f` (Package/Version/Architecture), `apt-get install -y` mit
 `DEBIAN_FRONTEND=noninteractive` + `NONINTERACTIVE=1`. Ohne dpkg-Paket (`install.sh`) → Fehler mit Hinweis. Gilt nur für
 den angesprochenen Knoten (Cluster: je Knoten wiederholen). Das Paket-`postinst` startet `pvedaemon`/`pveproxy` neu,
@@ -320,14 +322,13 @@ IPv6-Forwarding, Host-Backup-Benachrichtigung, Proxmox-VE-Route mit ACME-Weiterl
 - **Community Scripts** (im Browser prüfen):
   - GUI nur per `node --check` geprüft: Segmented-Button der Varianten, `Ext.toast`, Open Shell (xterm.js-Fenster),
     Clipboard-API, Logo-Lazy-Loading, Kategorie-Auswahl/Filter. Erstladen dauert bis ~1 Min (API langsam/flaky).
-- **Safe Apply** (`docs/TESTING.md` 52-65):
-  - Kompletter Ablauf über die HTTPS-API (Taint!): `systemd-run` aus pvedaemon, `revert.sh` in pmxcfs (`cat` + `mv`
-    in `/etc/pve/firewall/`), `flock` zwischen Timer und `safe-confirm`, `systemd-run --wait` bei `safe-revert`.
-  - `get_client_ip()` liefert in pvedaemon wirklich die Browser-IP (auch IPv4-in-IPv6 `::ffff:`); hinter NPMplus die
-    Proxy-IP.
-  - Wizard-Revert: entfernt `ifreload -a` die neue Bridge wieder vollständig? Dauer von `PUT /network` < 180 s.
-  - `GET /network` liefert `changes` als Diff-Text (Vorschau), `DELETE /network` verwirft nur den Wizard-Entwurf.
-  - GUI: Countdown-Dialog, erneutes Öffnen nach F5, Dialog bei Verbindungsverlust.
+- **Safe Apply** (`docs/TESTING.md` 52-65): **auf dem Testhost verifiziert 2026-12-04** per `tests/safe-apply-test.sh`
+  (HTTPS/Taint: `systemd-run` aus pvedaemon, Auto-Revert, Revert now, Keep, `flock`, Lockdown-Revert von cluster.fw,
+  Wizard-Ablauf inkl. Entfernen der Bridge, keine Taint-Fehler) und im Browser (Countdown, Dialog nach F5, Revert now,
+  `get_client_ip()` = Browser-IP). Dabei gefunden: Rollback-IDs wiederholten sich (`rand()`-Seed der geforkten
+  pvedaemon-Worker) → jetzt `/dev/urandom`. Offen:
+  - Wizard-Dialog im Browser, Dialog bei Verbindungsverlust, Uninstall während des Countdowns (TESTING 64).
+  - `get_client_ip()` hinter NPMplus (Proxy-IP), IPv4-in-IPv6 `::ffff:`.
   - Bekannte Grenzen: Reboot während des Countdowns → kein Revert; Revert von cluster.fw braucht Quorum
     (pmxcfs schreibbar); Lockdown wirkt erst mit eingeschalteter Datacenter-Firewall.
 - **Backup Force Stop:**
@@ -338,7 +339,8 @@ IPv6-Forwarding, Host-Backup-Benachrichtigung, Proxmox-VE-Route mit ACME-Weiterl
     Testhost geprüft (`update_available=0`, `deb_url` korrekt). Noch offen: echtes Update auf eine neuere Version;
     `apt-get` läuft per `systemd-run --wait` in eigener Unit, **ohne `--pipe`** (Ausgabe ins Journal, danach `journalctl -u` ins Task-Log; mit `--pipe` bekäme dpkg beim Tod des Workers SIGPIPE) (pvedaemon hat `KillMode=control-group`, der `postinst`-Neustart würde sonst dpkg abbrechen) – prüfen, dass die Installation auch bei abgebrochenem Task fertig wird;
     `apt-get install ./datei.deb` als root mit `_apt`-Hinweis; Release muss das Asset `hotte-pve-tools_<ver>_all.deb` enthalten
-    (Workflow `build.yml` bei Tag `v*`). Kein Signatur-Check (Idee: Release mit SHA256SUMS-Asset prüfen).
+    und `SHA256SUMS` enthalten (Workflow `build.yml` bei Tag `v*`, `sha256sum` im Build). Kein Signatur-Check (Idee: GPG-signierte
+    SHA256SUMS mit Schlüssel im Paket).
 
 **Später**
 - Ideen: IPv6-Portweiterleitung (ip6-Tabelle), Hetzner-Zusatz-IPs/-Subnetze geroutet (statt NAT), Paket-Repo

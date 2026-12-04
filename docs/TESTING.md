@@ -100,6 +100,7 @@ console (F12) and select the node.
 | 43 | *Update* as root@pam, confirm | Task "Update Hotte Lab Tools" runs through (download, "verified: hotte-pve-tools 0.10.0 (all)", apt output) - **check that the task survives the `pvedaemon` restart done by `postinst`** and ends OK; after Ctrl+Shift+R the Overview shows 0.10.0 / "Up to date" |
 | 44 | Update on a plugin installed with `install.sh` (no dpkg package) | Button disabled / API error with the manual-install hint |
 | 45 | `POST plugin-update` as a non-root user with `Sys.Modify` | Permission error |
+| 45a | Update to a release with `SHA256SUMS` / with a wrong checksum (local copy of the worker code) / to a release without `SHA256SUMS` | Task log shows "checksum OK" and installs / "Checksum mismatch ... nothing installed" / refused, nothing downloaded or installed |
 | 46 | *Reverse Proxy → Create NPMplus LXC*: *Network* = Private only (default) | Private bridge (vmbr1) pre-selected, IP = next free address (e.g. 172.10.10.3/24), gateway = bridge IP; without a masquerade rule the *Create* button is blocked with the hint; with it the task ends `TASK OK`; `pct config <id>` shows one NIC on vmbr1 with static IP and gw; status: `private_ip` set, `lan_ip` empty |
 | 47 | Same with *LAN only* + `dhcp` on a bridge without ports (vmbr1) | Warning "no DHCP server ... use a static IP" shown; LAN bridge defaults to the default-route bridge |
 | 48 | Same with *Both* (LAN dhcp on vmbr0) | After the installer: `pct config <id>` has `net0` (vmbr0) and `net1` name=eth1 on vmbr1 with the private IP; status shows both IPs, `ip` = private |
@@ -108,6 +109,11 @@ console (F12) and select the node.
 | 51 | *Open NPMplus* with a private-only CT / with a LAN IP | Private only: message with the SSH tunnel command; LAN IP: opens `https://<lan_ip>:81/` |
 
 **0.10.0 – safety net / automatic rollback** (only harmless changes on the test host, never a real lockout):
+
+`bash tests/safe-apply-test.sh` runs 52-54, 56, 58, 59 (API part), 62 and 65 automatically over the HTTPS API with a
+temporary token (takes about 6 minutes, refuses to run with the datacenter firewall on). Verified on the test host
+2026-12-04: all PASS. Also verified there by hand in the browser: 52, 55 (dialog back after F5) and *Revert now*.
+Still manual: 57, 60, 61, 63, 64 and the wizard dialog in the browser.
 
 | # | Check | Expected |
 |---|-------|----------|

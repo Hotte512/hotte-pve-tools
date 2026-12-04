@@ -152,7 +152,8 @@ sofortige Prüfung.
 - **Orange „Update x.y.z available“** – neue Version, daneben ein Link zu den Release Notes.
 - **Grau „Check not possible (repository not reachable)“** – GitHub war nicht erreichbar (z. B. kein Internet
   oder Proxy fehlt). Das ist kein Fehler, es erscheint kein Dialog.
-- **Update** – lädt die neue `.deb` herunter, prüft Paketname, Version und Architektur und installiert sie
+- **Update** – lädt die neue `.deb` und die Prüfsummen-Datei `SHA256SUMS` des Release herunter, prüft die SHA-256-Prüfsumme,
+  Paketname, Version und Architektur und installiert sie
   (`apt-get install`). Nur für `root@pam` und nur, wenn das Plugin als **Paket** installiert wurde (bei Installation mit
   `install.sh` bitte die neue Version herunterladen und `bash install.sh install` ausführen). Der Fortschritt
   erscheint als Task-Fenster; `pvedaemon` und `pveproxy` werden dabei kurz neu gestartet.
