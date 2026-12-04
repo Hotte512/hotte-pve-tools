@@ -9,6 +9,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Backup Coverage** tab (`www/BackupCoverage.js`, GUI only, native API): per guest whether it is in an *enabled*
+  backup job (`/cluster/backup` + `included_volumes`; PVE's `not-backed-up` counts disabled jobs as covered),
+  newest backup over all backup storages, age, count, verify state. States: no job, job disabled, never backed up,
+  older than N days (1-31, default 2, saved in the browser), OK, template. Notes for unreadable storages and backups
+  of guest IDs that no longer exist. Overview list entry.
+
 ### Fixed
 - GUI: *Host Backup → Configure* and *Reverse Proxy → Setup → Create / Use existing NPMplus LXC* evaluated
   `Proxmox.UserName` in the class body, i.e. once when the script loaded. After a login from the login screen

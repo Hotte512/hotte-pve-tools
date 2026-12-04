@@ -562,6 +562,16 @@ uplink forward and applies it with `rollback=60`.
 
 ---
 
+## Backup Coverage
+
+GUI only (`www/BackupCoverage.js`), no plugin endpoint. Native API calls with the rights of the logged-in user:
+`GET /cluster/resources?type=vm`, `GET /cluster/backup` + `GET /cluster/backup/{id}/included_volumes` (enabled vs.
+disabled jobs; fallback `GET /cluster/backup-info/not-backed-up`), `GET /cluster/resources?type=storage` and
+`GET /nodes/{node}/storage/{storage}/content?content=backup` per backup storage (shared storages once). A backup whose
+`subtype` (qemu/lxc) differs from the guest type is not counted (VMID reused).
+
+---
+
 ## Network Wizard
 
 GUI only. It uses the native PVE network API, the NAT endpoints above and *Safe apply*:

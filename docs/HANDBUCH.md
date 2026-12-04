@@ -515,7 +515,24 @@ Standby werden nicht aufgeweckt (*standby*). Darunter ZFS-Pools mit Zustand, Bel
 Ablaufdaten der Zertifikate: PVE-Zertifikate aller Cluster-Knoten (selbstsigniert und eigenes/ACME), die Cluster-CA
 und alle Zertifikate in NPMplus. Weniger als 30 Tage Restlaufzeit werden orange, weniger als 14 Tage rot angezeigt.
 
-### 2.14 Community Scripts
+### 2.14 Backup Coverage (Backup-Lücken)
+
+Zeigt für jeden Gast, ob er wirklich gesichert wird:
+
+- **No backup job** (rot): der Gast steckt in keinem Backup-Job (*Datacenter → Backup*).
+- **Job disabled** (rot): der Gast steckt nur in Jobs, die ausgeschaltet sind – eine häufige Falle.
+- **Never backed up** (rot): Job vorhanden, aber auf keinem Backup-Storage liegt ein Backup.
+- **Last backup too old** (orange): das neueste Backup ist älter als die eingestellte Grenze (*Warn if older than*,
+  Standard 2 Tage, wird im Browser gemerkt).
+- **OK** (grün); Vorlagen (Templates) werden grau angezeigt.
+
+Gezählt werden alle Backups auf allen Storages mit Inhalt „Backup“ (auch manuelle und PBS), mit Anzahl, Storages und
+Prüfstatus (*Verified*) des neuesten Backups. Backups von Gast-IDs, die es nicht mehr gibt, stehen als Hinweis oben.
+Der Tab nutzt nur die PVE-eigene API mit deinen Rechten: Gäste und Storages ohne Leserecht fehlen; ohne Recht auf die
+Job-Liste (*Sys.Audit* auf `/`) wird „in Job“ aus der PVE-Liste „nicht gesicherte Gäste“ genommen (ohne Unterscheidung
+aktiv/deaktiviert). *Only guests on this node* blendet Gäste anderer Knoten aus.
+
+### 2.15 Community Scripts
 
 ![Community Scripts](screenshots/community-scripts.png)
 

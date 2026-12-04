@@ -97,6 +97,7 @@ www/NetworkWizard.js          Tab "Network Wizard" (nur GUI: native /network-API
 www/IpOverview.js             Tab "IP Overview"
 www/DiskHealth.js             Tab "Disk Health"
 www/Certificates.js           Tab "Certificates"
+www/BackupCoverage.js         Tab "Backup Coverage" (nur GUI: native /cluster/backup, included_volumes, Storage-Inhalte)
 www/CommunityScripts.js       Tab "Community Scripts" (Katalog, Befehl kopieren, Node-Shell öffnen)
 templates/                    PVE-Notification-Templates (homelab-host-backup-*.hbs)
 packaging/debian/, build-deb.sh, .github/workflows/build.yml   .deb-Paket
@@ -125,6 +126,7 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Host Backup | `GET host-backup-status/-snapshots/-fingerprint/-key`, `POST host-backup-config/-test/-run/-restore` (run/restore = Worker-Task) | Sys.Audit / Sys.Modify auf `/nodes/{node}`; **config/fingerprint/key nur root@pam** |
 | Port Forwarding | `GET nat-status`, `POST/DELETE nat-forward`, `POST/DELETE nat-masquerade`, `POST nat-options` | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
 | Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück), `GET proxy-network`, `POST proxy-forward` | Sys.Audit / Sys.Modify; **create-lxc und proxy-config ctid/port nur root@pam** |
+| Backup Coverage | keine eigenen (native API mit Nutzerrechten) | VM.Audit (Tab), Rest wie PVE |
 | IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET guest-ips`, `GET disk-health`, `GET certificates` | Sys.Audit (IP-Listen filtern Gäste nach VM.Audit) |
 | Safe Apply (Rollback) | `GET safe-pending`, `POST safe-begin/-arm/-confirm/-revert` | Sys.Audit / Sys.Modify auf `/nodes/{node}` (+ `/` bei kind `firewall`) |
 | Plugin Update | `GET plugin-update` (Version + Cache, `force=1`, `channel`, `usage_ping`), `POST plugin-update` (Worker-Task `homelabupdate`, UPID), `POST plugin-update-channel` (`channel` stable\|beta, `usage_ping`, `auto_check`) | Sys.Audit / **nur root@pam** |
@@ -436,8 +438,15 @@ GitHub-Konto), Rechteprüfung Storage/SDN in `proxy-create-lxc` (durch root@pam-
 - Community Scripts: Kopierfenster im Browser; Nutzer meldete, dass uBlock Origin etwas blockiert (vermutlich Logos) – offen.
 
 **Später**
-- Ideen: IPv6-Portweiterleitung (ip6-Tabelle), Hetzner-Zusatz-IPs/-Subnetze geroutet (statt NAT), Paket-Repo
-  (apt-Quelle) statt manueller .deb.
+- Ideen: IPv6-Portweiterleitung (ip6-Tabelle), Hetzner-Zusatz-IPs/-Subnetze geroutet (statt NAT).
+- **apt-Quelle (optional, Nutzerentscheidung 2026-12-04: später):** signiertes Repo (z. B. GitHub Pages) statt .deb-Update.
+  Vorteil: PVE-Updates-Tab/`apt upgrade`, Cluster, Signatur. Nachteil: GPG-Schlüsselverwaltung, Nutzer muss Quelle+Schlüssel
+  einrichten; 1-Klick-Update gibt es schon. Günstigere Zwischenlösung für Echtheit: GPG-signierte `SHA256SUMS`.
+  Frühestens um 1.0 oder wenn Cluster-Nutzer fragen.
+- Geplant (Nutzerwunsch 2026-12-04, Reihenfolge): Backup-Lücken-Bericht (Tab `BackupCoverage.js`, nur GUI, **fertig 2026-12-04**, TESTING 85 im Browser geprüft;
+  `not-backed-up` von PVE zählt deaktivierte Jobs als gesichert → eigene Auswertung per `included_volumes`),
+  Login-Schutz mit fail2ban, IPv6 (Routing + Firewall-Freigabe statt NAT66; NAT66 nur bei einzelner /128),
+  NPMplus-Zugriffsschutz (Access List per GUI, Default für neue Proxy-Hosts).
 
 ## Konventionen
 

@@ -35,6 +35,7 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 | [IP Overview](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | All guest/host IPs, duplicate detection |
 | [Disk Health](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | SMART + ZFS pool summary |
 | [Certificates](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | Expiry of PVE and NPMplus certificates |
+| [Backup Coverage](#-ip-overview-disk-health-certificates) | 0.12.0 | 🆕 New | Guests without backup job, only in disabled jobs, never backed up or with old backups |
 | Plugin update | 0.10.0 | 🆕 New | Update check against GitHub Releases + 1-click update of the .deb on the Overview page; channel *Stable* or *Beta (pre-releases)* |
 | [Community Scripts](#-community-scripts) | 0.10.0 | 🆕 New | Catalog of community-scripts.org: copy the install command, open the node shell (nothing is run for you) |
 
@@ -381,6 +382,9 @@ For guests on a private bridge (e.g. `vmbr1` with `10.10.10.1/24`) behind one pu
   errors (`smartctl -n standby`, sleeping disks are not woken up) and ZFS pool health/scrub. `GET disk-health`
 - **Certificates** — expiry of `pve-ssl.pem` / `pveproxy-ssl.pem` of all cluster nodes, the cluster CA and all
   NPMplus certificates. `GET certificates`
+- **Backup Coverage** — per guest: in an enabled backup job?, newest backup over all backup storages (also manual
+  ones), age, count, verify state; warns about guests without job, only in disabled jobs, never backed up or older
+  than N days. GUI only, native PVE API with the rights of the logged-in user.
 
 ---
 
@@ -496,6 +500,7 @@ hotte-pve-tools/
     ├── IpOverview.js           # ExtJS panel: IP Overview
     ├── DiskHealth.js           # ExtJS panel: Disk Health
     ├── Certificates.js         # ExtJS panel: Certificates
+    ├── BackupCoverage.js       # ExtJS panel: Backup Coverage (GUI only)
     └── CommunityScripts.js     # ExtJS panel: Community Scripts catalog
 ```
 

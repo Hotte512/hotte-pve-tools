@@ -7,6 +7,9 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 
 ## [Unreleased]
 
+- **New tab "Backup Coverage".** Shows at a glance which guests are not really backed up: not in any backup job, only
+  in a job that is switched off, never backed up, or whose last backup is too old. Everything else is green.
+
 - **Fix:** After logging in from the login page, *root@pam* could see *Configure* (Host Backup) and the NPMplus setup
   entries (Reverse Proxy) greyed out until the page was reloaded. Fixed.
 
