@@ -156,6 +156,7 @@ unused ports 18091-18110 and targets in 192.0.2.0/24, removed afterwards; GUI no
 | 76 | Overview → *Channel* *Beta*, confirm; *Check now* | Newest release incl. pre-releases offered, badge "(pre-release)" for an rc; orange beta hint; `/etc/pve/homelab-tools/update-channel.json` = beta. Non-root: field disabled; API token → "Only root@pam" |
 | 77 | Beta: update from a final release to `v<next>-rc1`, then channel *Stable* | Update installs package `<next>~rc1`; on Stable no downgrade is offered |
 | 78 | Community Scripts: *Copy command* / *Open Shell* | Window with the selected command and paste hints; *Open Shell* also copies and opens the shell; paste with right-click / Shift+Insert / Ctrl+Shift+V works |
+| 79 | Overview → *What's new* (also *What's new in x.y.z* when an update is offered) | Window with tabs *What's new* and *Technical changes*, lists/bold/code rendered, link to the GitHub release; no HTML from the notes is executed |
 
 Optional backup stress test: start a backup, then *Force Kill* → only that
 backup's processes die, `qm config <vmid>` shows no `lock: backup` afterwards.

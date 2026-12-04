@@ -5196,6 +5196,7 @@ __PACKAGE__->register_method({
             install_method   => { type => 'string', description => 'deb or manual (install.sh)' },
             channel          => { type => 'string', description => 'stable or beta (pre-releases included)' },
             prerelease       => { type => 'boolean', description => 'The latest release of the channel is a pre-release' },
+            notes            => { type => 'string', optional => 1, description => 'Release notes of the latest release (markdown, max. 30000 characters)' },
         },
     },
     code => sub {
@@ -5486,6 +5487,8 @@ sub _fetch_latest_release {
     return { error => 'latest release has no version tag (vX.Y.Z)' } if !$ver;
 
     my $res = { latest => $ver, prerelease => $rel->{prerelease} ? 1 : 0 };
+    # release notes (markdown, built by packaging/release-notes.sh): shown as text in the GUI, never as HTML
+    $res->{notes} = substr($rel->{body}, 0, 30000) if defined($rel->{body}) && !ref($rel->{body}) && $rel->{body} =~ /\S/;
     $res->{release_url} = $rel->{html_url} if ($rel->{html_url} // '') =~ m{^https://github\.com/};
     $res->{published_at} = $rel->{published_at} if ($rel->{published_at} // '') =~ /^[0-9TZ:+-]+\z/;
     foreach my $a (@{ $rel->{assets} // [] }) {
@@ -5530,7 +5533,7 @@ sub _plugin_update_info {
         channel          => $channel,
         prerelease       => $cache->{prerelease} ? 1 : 0,
     };
-    $res->{$_} = "$cache->{$_}" foreach grep { defined($cache->{$_}) } qw(latest release_url published_at deb_url sums_url error);
+    $res->{$_} = "$cache->{$_}" foreach grep { defined($cache->{$_}) } qw(latest release_url published_at deb_url sums_url notes error);
     $res->{update_available} = 1
         if $res->{latest} && !$res->{error} && _version_cmp($res->{latest}, $installed) > 0;
     return $res;

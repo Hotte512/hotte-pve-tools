@@ -1,0 +1,45 @@
+# What's new in Hotte Lab Tools
+
+A short, non-technical summary of each version. The technical details are in [CHANGELOG.md](CHANGELOG.md).
+The plugin shows the section of a new version in *Hotte Lab Tools → What's new* before you update.
+
+---
+
+## [Unreleased]
+
+- **Port forwards you set up by hand are shown.** If you forward ports yourself (for example with `iptables` lines in
+  `/etc/network/interfaces`), the *Port Forwarding* tab now lists them. They are never changed. If you try to forward
+  the same port again, you get a warning, because only one of the two rules would work.
+- **Try new versions early (optional).** On the overview page you can set the update channel to *Beta*. You then also
+  get test versions (release candidates such as 0.11.0-rc1). Keep *Stable* on hosts you rely on.
+- **Release notes in the plugin.** *What's new* on the overview page shows this summary and the technical changes of
+  the newest version.
+- **Easier copy and paste for Community Scripts.** The command is shown in a window, with a hint on how to paste it
+  into the node shell (right-click → Paste, Shift+Insert or Ctrl+Shift+V).
+- **Clearer update task.** The update task now tells you in advance that it usually ends with "received interrupt"
+  while the installation still finishes, and it no longer leaves its download folder behind.
+
+## [0.10.1] - 2026-12-04
+
+- **Safer updates.** Before installing an update, the plugin checks the checksum of the download. If it does not match,
+  nothing is installed.
+- **More reliable undo.** Fixed a rare problem where the automatic undo of the safety net could give two changes the
+  same ID.
+- **Test versions first.** New versions are now published as test versions (release candidates) first and tested on a
+  real host before the final release.
+
+## [0.10.0] - 2026-12-03
+
+- **Safety net against locking yourself out.** The Network Wizard, the firewall *Lockdown* and port forwards on the main
+  network interface show a preview first. After applying, you have 60 seconds to click *Keep changes* - otherwise the
+  host undoes the change by itself, even if your browser lost the connection.
+- **Update from the plugin.** The overview page shows if a new version is available and installs it with one click
+  (root only, package installation).
+- **Reverse Proxy:** NPMplus can run in a private network behind the host, and one click forwards ports 80/443 to it.
+- **Port Forwarding:** pick the target guest from a list instead of typing its IP.
+- **IP Overview** shows the address a guest really uses (also for DHCP).
+- **Backup Tasks:** stopping a hung backup also removes its half-written files.
+- **Community Scripts:** browse the catalog of community-scripts.org and copy the install command. The plugin never runs
+  a script by itself.
+- Many fixes, e.g. the Reverse Proxy showed a running container as stopped, and network storages could not be
+  reconnected.

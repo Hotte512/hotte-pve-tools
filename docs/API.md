@@ -781,7 +781,8 @@ Parameter `force` (boolean): ignore the cache. The latest release is cached in `
 `https://api.github.com/repos/Hotte512/hotte-pve-tools/releases/latest` (channel `stable`: final releases only) or
 `.../releases?per_page=30` (channel `beta`: the highest version of all non-draft releases, pre-releases included)
 with `User-Agent: hotte-pve-tools/<version>` (timeout 15 s, Datacenter `http_proxy` honored). Additional fields:
-`channel` (`stable` | `beta`), `prerelease` (the offered release is a pre-release). Versions compare as
+`channel` (`stable` | `beta`), `prerelease` (the offered release is a pre-release), `notes` (release text of that
+release, markdown, max. 30000 characters, built by `packaging/release-notes.sh`: `## What's new` + `## Technical changes`). Versions compare as
 `1.2.0-alpha1 < -beta1 < -rc1 < -rc2 < -rc10 < 1.2.0`.
 
 ```json

@@ -155,8 +155,10 @@ sofortige Prüfung.
   (pre-release)“). Nur für Testsysteme gedacht. Zurück auf *Stable* stuft eine installierte Vorabversion nicht
   zurück; das nächste fertige Release ersetzt sie.
 
+- **What's new** – zeigt die Änderungen der neuesten Version in einem Fenster: Reiter *What's new* (kurz, in
+  einfacher Sprache) und *Technical changes* (technische Details), dazu der Link zum Release auf GitHub.
 - **Grün „Up to date“** – aktuelle Version.
-- **Orange „Update x.y.z available“** – neue Version, daneben ein Link zu den Release Notes.
+- **Orange „Update x.y.z available“** – neue Version; *What's new in x.y.z* zeigt vorher, was sich ändert.
 - **Grau „Check not possible (repository not reachable)“** – GitHub war nicht erreichbar (z. B. kein Internet
   oder Proxy fehlt). Das ist kein Fehler, es erscheint kein Dialog.
 - **Update** – lädt die neue `.deb` und die Prüfsummen-Datei `SHA256SUMS` des Release herunter, prüft die SHA-256-Prüfsumme,

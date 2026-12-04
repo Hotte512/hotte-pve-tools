@@ -28,7 +28,7 @@ install -d "$SHARE/PVE/API2" "$SHARE/www" "$SHARE/templates"
 install -m 0644 PVE/API2/HomelabTools.pm "$SHARE/PVE/API2/"
 install -m 0644 www/*.js "$SHARE/www/"
 install -m 0644 templates/*.hbs "$SHARE/templates/"
-install -m 0644 README.md CHANGELOG.md docs/HANDBUCH.md docs/API.md "$DOC/"
+install -m 0644 README.md CHANGELOG.md WHATS-NEW.md docs/HANDBUCH.md docs/API.md "$DOC/"
 install -m 0644 LICENSE "$DOC/copyright"
 
 # control files
