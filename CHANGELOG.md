@@ -9,6 +9,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- Plugin update: the download directory `/var/tmp/hotte-pve-tools-update-*` stayed behind, because the package's
+  restart of pvedaemon kills the update task before it cleans up. The apt unit now removes it (`ExecStopPost`).
+
 ---
 
 ## [0.10.1] - 2026-12-04

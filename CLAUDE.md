@@ -343,7 +343,10 @@ IPv6-Forwarding, Host-Backup-Benachrichtigung, Proxmox-VE-Route mit ACME-Weiterl
   - Nicht umgesetzt: Reste-Liste in `backup-status`.
 - **Plugin Update:**
   - Plugin-Update (TESTING 41-45): Repo seit 2026-12-04 öffentlich, Update-Check gegen das echte Release v0.10.0 auf dem
-    Testhost geprüft (`update_available=0`, `deb_url` korrekt). Noch offen: echtes Update auf eine neuere Version;
+    Testhost geprüft (`update_available=0`, `deb_url` korrekt). **Echtes 1-Klick-Update 0.10.1~rc1 → 0.10.1 im Browser
+    geprüft (2026-12-04):** Prüfsumme OK, Task endet mit dem Neustart nach „running in unit …“, Unit läuft fertig
+    (`Result=success`), Version 0.10.1. Dabei gefunden: Download-Verzeichnis blieb liegen → `ExecStopPost` der Unit löscht es.
+    Hinweis:
     `apt-get` läuft per `systemd-run --wait` in eigener Unit, **ohne `--pipe`** (Ausgabe ins Journal, danach `journalctl -u` ins Task-Log; mit `--pipe` bekäme dpkg beim Tod des Workers SIGPIPE) (pvedaemon hat `KillMode=control-group`, der `postinst`-Neustart würde sonst dpkg abbrechen) – prüfen, dass die Installation auch bei abgebrochenem Task fertig wird;
     `apt-get install ./datei.deb` als root mit `_apt`-Hinweis; Release muss das Asset `hotte-pve-tools_<ver>_all.deb` enthalten
     und `SHA256SUMS` enthalten (Workflow `build.yml` bei Tag `v*`, `sha256sum` im Build). Kein Signatur-Check (Idee: GPG-signierte
