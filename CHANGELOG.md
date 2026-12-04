@@ -9,6 +9,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+---
+
+## [0.10.1] - pre-release v0.10.1-rc1 (2026-12-04), final release after the test on a real host
+
 ### Changed
 - The repository is public now (history rewritten to the GitHub noreply address, test host details removed,
   release v0.10.0 rebuilt). The plugin update check reaches GitHub Releases; docs no longer mention the private repo.
