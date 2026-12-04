@@ -25,6 +25,17 @@ jobs:
       - name: Check JavaScript syntax
         run: for f in www/*.js; do node --check "$f"; done
 
+      # compile (perl -T) + API schema check against the real pve-common sources (tests/perl-check.sh)
+      - name: Perl libraries for pve-common
+        run: >
+          sudo apt-get update -qq &&
+          sudo apt-get install -y -qq --no-install-recommends libclone-perl libdevel-cycle-perl libencode-locale-perl
+          libfilesys-df-perl libhttp-message-perl libjson-perl libjson-xs-perl liblinux-inotify2-perl libnet-ip-perl
+          libnet-ssleay-perl libstring-shellquote-perl libtimedate-perl liburi-perl
+
+      - name: Check Perl module (compile + API schemas)
+        run: bash tests/perl-check.sh
+
       - name: Check shell scripts
         run: for f in install.sh build-deb.sh tests/*.sh packaging/debian/postinst packaging/debian/prerm packaging/release-notes.sh; do bash -n "$f"; done
 
