@@ -514,6 +514,9 @@ Both patches are marked blocks; uninstall removes only these blocks. Calls that 
 **AI assistance.** Parts of the code and documentation were created with the help of AI (Claude by Anthropic).
 Everything was reviewed by the maintainer, but errors cannot be ruled out.
 
+**Free, non-commercial community project.** This software is provided free of charge as a private hobby project,
+without any commercial interest, paid support or service agreement.
+
 **No warranty, limitation of liability.** This software is provided "as is", without warranty of any kind, express
 or implied, including but not limited to fitness for a particular purpose (see sections 15 and 16 of the
 [AGPL-3.0](LICENSE)). To the extent permitted by law, the authors are not liable for any damage resulting from

@@ -10,7 +10,8 @@ Technische Details: `README.md`, `docs/API.md`; Testablauf: `docs/TESTING.md`.
 > **KI-Hinweis.** Code und Dokumentation sind zu großen Teilen mit Unterstützung von KI (Claude von Anthropic)
 > entstanden und vom Betreuer geprüft und getestet. Fehler sind trotzdem möglich.
 >
-> **Haftungsausschluss.** Nutzung auf eigenes Risiko, ohne Gewährleistung (AGPL-3.0, Abschnitte 15 und 16). Soweit
+> **Haftungsausschluss.** Das Plugin ist ein kostenloses, privates Community-Projekt ohne kommerzielles Interesse,
+> ohne bezahlten Support und ohne Servicevertrag. Nutzung auf eigenes Risiko, ohne Gewährleistung (AGPL-3.0, Abschnitte 15 und 16). Soweit
 > gesetzlich zulässig, haften die Autoren nicht für Schäden durch die Nutzung, insbesondere Datenverlust, Ausfälle,
 > verlorenen Netzwerkzugang zum Host oder Schäden durch darüber installierte Fremdsoftware (NPMplus, Community
 > Scripts). Die Haftung für Vorsatz und grobe Fahrlässigkeit sowie zwingende gesetzliche Haftung bleiben unberührt.
