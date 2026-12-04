@@ -68,6 +68,11 @@ danach wieder löschen) – **nicht nur `pvesh`**, siehe Taint-Regel.
   `tools/usage.sh`. Grenzen: Schätzung, Cluster-Knoten zählen einzeln, Offline-Hosts fehlen; GitHub aktualisiert
   `download_count` verzögert. Offenlegung in README/HANDBUCH/WHATS-NEW Pflicht; Änderungen daran mit dem Nutzer klären.
   Später optional: geplanter Workflow, der täglich eine Zeile mit den Zählern schreibt.
+- **Täglicher Hintergrund-Check (seit 2026-12-04, Opt-out):** `install.sh` legt `hotte-pve-tools-update-check.{service,timer}`
+  an (daily, `RandomizedDelaySec=6h`, Persistent) → `pvesh get /nodes/localhost/homelab-tools/plugin-update --background 1`;
+  Uninstall entfernt beide. `background=1`: TTL 20 h (`$UPDATE_TTL_BG`), bei `auto_check` aus kein Abruf. Ohne den Timer
+  lief der Check (und der Ping) nur beim Öffnen der Übersicht. GUI zeigt den Hinweis zur GitHub-Verbindung (IP sieht
+  GitHub, Autor nur öffentliche Zähler) – bei Änderungen an Update/Zählung mitpflegen.
 - **Menü (seit 0.9.0):** alle Tabs unter Gruppen-Eintrag `homelab` („Hotte Lab Tools“, `PVE.homelab.Overview`),
   `addNodeTab` setzt `groups: ['homelab']`. Neue Tabs zusätzlich in die Übersichtsliste in `00-HomelabCommon.js`.
 - **Persistente Daten** liegen in `/etc/pve/homelab-tools/` (pmxcfs, clusterweit synchron).
@@ -120,7 +125,7 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück), `GET proxy-network`, `POST proxy-forward` | Sys.Audit / Sys.Modify (+VM.Allocate) |
 | IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET guest-ips`, `GET disk-health`, `GET certificates` | Sys.Audit |
 | Safe Apply (Rollback) | `GET safe-pending`, `POST safe-begin/-arm/-confirm/-revert` | Sys.Audit / Sys.Modify auf `/nodes/{node}` (+ `/` bei kind `firewall`) |
-| Plugin Update | `GET plugin-update` (Version + Cache, `force=1`, `channel`, `usage_ping`), `POST plugin-update` (Worker-Task `homelabupdate`, UPID), `POST plugin-update-channel` (`channel` stable\|beta, `usage_ping`) | Sys.Audit / **nur root@pam** |
+| Plugin Update | `GET plugin-update` (Version + Cache, `force=1`, `channel`, `usage_ping`), `POST plugin-update` (Worker-Task `homelabupdate`, UPID), `POST plugin-update-channel` (`channel` stable\|beta, `usage_ping`, `auto_check`) | Sys.Audit / **nur root@pam** |
 | Community Scripts | `GET community-scripts[?force=1]` (protected, proxyto node, Cache 24 h) | Sys.Audit auf `/nodes/{node}` (Shell-Knopf im GUI: Sys.Console) |
 
 Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in eigenem LXC, Caddy komplett entfernt.

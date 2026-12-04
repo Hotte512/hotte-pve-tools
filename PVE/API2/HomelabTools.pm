@@ -5153,6 +5153,7 @@ my $UPDATE_CACHE     = "$UPDATE_CACHE_DIR/update.json";
 my $UPDATE_LOCK      = "$UPDATE_CACHE_DIR/update.lock";
 my $UPDATE_TTL_OK    = 24 * 3600;  # successful check: at most once a day
 my $UPDATE_TTL_ERR   = 3600;       # failed check (e.g. private repo): retry after an hour
+my $UPDATE_TTL_BG    = 20 * 3600;  # daily timer (hotte-pve-tools-update-check.timer, random time of day)
 my $UPDATE_VER_RE    = qr/[0-9]+\.[0-9]+\.[0-9]+(?:[-~.][0-9A-Za-z.]+)?/;
 my $UPDATE_CHANNEL_FILE = '/etc/pve/homelab-tools/update-channel.json';
 
@@ -5179,6 +5180,13 @@ __PACKAGE__->register_method({
                 default     => 0,
                 description => 'Ignore the cache and ask GitHub now.',
             },
+            background => {
+                type        => 'boolean',
+                optional    => 1,
+                default     => 0,
+                description => 'Call of the daily timer (hotte-pve-tools-update-check.timer): asks GitHub only if '
+                    . 'the background check is switched on (auto_check) and the cache is older than 20 hours.',
+            },
         },
     },
     returns => {
@@ -5198,11 +5206,12 @@ __PACKAGE__->register_method({
             prerelease       => { type => 'boolean', description => 'The latest release of the channel is a pre-release' },
             notes            => { type => 'string', optional => 1, description => 'Release notes of the latest release (markdown, max. 30000 characters)' },
             usage_ping       => { type => 'boolean', description => 'Anonymous usage count is on (download of the release asset "ping" with the daily check)' },
+            auto_check       => { type => 'boolean', description => 'Daily update check in the background (systemd timer) is on' },
         },
     },
     code => sub {
         my ($param) = @_;
-        return _plugin_update_info($param->{force});
+        return _plugin_update_info($param->{force}, $param->{background});
     },
 });
 
@@ -5341,7 +5350,7 @@ __PACKAGE__->register_method({
     method    => 'POST',
     protected => 1, # writes below /etc/pve
     description => 'Update settings for all nodes: channel stable (final releases) or beta (pre-releases too), '
-        . 'anonymous usage count on/off. Root only.',
+        . 'anonymous usage count on/off, daily background check on/off. Root only.',
     permissions => { check => ['perm', '/', ['Sys.Modify']] },
     parameters => {
         additionalProperties => 0,
@@ -5352,6 +5361,10 @@ __PACKAGE__->register_method({
                 type => 'boolean', optional => 1,
                 description => 'Count this installation anonymously (download of the release asset "ping" with the daily check).',
             },
+            auto_check => {
+                type => 'boolean', optional => 1,
+                description => 'Check for updates once a day in the background (systemd timer). Off: only when the overview page is opened.',
+            },
         },
     },
     returns => { type => 'object' },
@@ -5359,31 +5372,37 @@ __PACKAGE__->register_method({
         my ($param) = @_;
         # decides which packages the 1-click update installs as root -> same restriction as the update
         die "Only root\@pam may change the update settings.\n" if PVE::RPCEnvironment::get()->get_user() ne 'root@pam';
-        die "Nothing to change (channel or usage_ping).\n" if !defined($param->{channel}) && !defined($param->{usage_ping});
+        my @keys = grep { defined($param->{$_}) } qw(channel usage_ping auto_check);
+        die "Nothing to change (channel, usage_ping or auto_check).\n" if !@keys;
         mkdir($PROXY_CONFIG_DIR, 0755) if !-d $PROXY_CONFIG_DIR;
         my $cfg;
         PVE::Cluster::cfs_lock_domain($PROXY_LOCK_DOMAIN, 10, sub {
             # rebuild from known keys only (values from the file are tainted and not trusted)
             my $old = _update_settings();
+            my $bool = sub { (defined($_[0]) && !$_[0]) ? JSON::false : JSON::true }; # missing = on
             $cfg = {
                 channel    => (($old->{channel} // '') eq 'beta' ? 'beta' : 'stable'),
-                usage_ping => (defined($old->{usage_ping}) && !$old->{usage_ping}) ? JSON::false : JSON::true,
+                usage_ping => $bool->($old->{usage_ping}),
+                auto_check => $bool->($old->{auto_check}),
             };
             $cfg->{channel} = $param->{channel} if defined($param->{channel});
-            $cfg->{usage_ping} = $param->{usage_ping} ? JSON::true : JSON::false if defined($param->{usage_ping});
+            foreach my $k (qw(usage_ping auto_check)) {
+                $cfg->{$k} = $param->{$k} ? JSON::true : JSON::false if defined($param->{$k});
+            }
             PVE::Tools::file_set_contents($UPDATE_CHANNEL_FILE, encode_json($cfg));
         });
         die $@ if $@;
-        my @msg;
-        push @msg, $cfg->{channel} eq 'beta'
-            ? 'Update channel: beta. Pre-releases are offered as updates (for testing, all nodes of the cluster).'
-            : 'Update channel: stable. Only final releases are offered.' if defined($param->{channel});
-        push @msg, $cfg->{usage_ping}
-            ? 'Anonymous usage count: on (all nodes of the cluster).'
-            : 'Anonymous usage count: off (all nodes of the cluster).' if defined($param->{usage_ping});
+        my %text = (
+            channel => $cfg->{channel} eq 'beta'
+                ? 'Update channel: beta. Pre-releases are offered as updates (for testing, all nodes of the cluster).'
+                : 'Update channel: stable. Only final releases are offered.',
+            usage_ping => 'Anonymous usage count: ' . ($cfg->{usage_ping} ? 'on' : 'off') . ' (all nodes of the cluster).',
+            auto_check => 'Daily update check in the background: ' . ($cfg->{auto_check} ? 'on' : 'off') . ' (all nodes of the cluster).',
+        );
         return {
-            success => 1, channel => $cfg->{channel}, usage_ping => $cfg->{usage_ping} ? 1 : 0,
-            message => join(' ', @msg),
+            success => 1, channel => $cfg->{channel},
+            usage_ping => $cfg->{usage_ping} ? 1 : 0, auto_check => $cfg->{auto_check} ? 1 : 0,
+            message => join(' ', map { $text{$_} } @keys),
         };
     },
 });
@@ -5471,7 +5490,7 @@ sub _http_get {
     return ($code, $body);
 }
 
-# Settings in update-channel.json (cluster-wide): { channel, usage_ping }
+# Settings in update-channel.json (cluster-wide): { channel, usage_ping, auto_check }
 sub _update_settings {
     my $cfg = -f $UPDATE_CHANNEL_FILE ? eval { decode_json(file_get_contents($UPDATE_CHANNEL_FILE)) } : undef;
     return ref($cfg) eq "HASH" ? $cfg : {};
@@ -5482,6 +5501,13 @@ sub _update_settings {
 # release). Nothing else is sent: no ID, hostname or configuration; only what every HTTPS request shows.
 sub _usage_ping_enabled {
     my $v = _update_settings()->{usage_ping};
+    return (defined($v) && !$v) ? 0 : 1;
+}
+
+# Daily update check in the background (systemd timer from install.sh), default on. Off = the timer does not
+# contact GitHub; the check still runs when the overview page is opened.
+sub _auto_check_enabled {
+    my $v = _update_settings()->{auto_check};
     return (defined($v) && !$v) ? 0 : 1;
 }
 
@@ -5561,18 +5587,23 @@ sub _fetch_latest_release {
 }
 
 sub _plugin_update_info {
-    my ($force) = @_;
+    my ($force, $background) = @_;
 
     my $method    = _plugin_install_method();
     my $installed = _plugin_installed_version($method);
     my $channel   = _update_channel();
+    my $auto      = _auto_check_enabled();
 
     my $cache = eval { decode_json(file_get_contents($UPDATE_CACHE)) };
     $cache = undef if !$cache || ref($cache) ne 'HASH' || ($cache->{channel} // 'stable') ne $channel;
     my $age = $cache && $cache->{checked_at} ? time() - $cache->{checked_at} : undef;
     my $ttl = ($cache && $cache->{error}) ? $UPDATE_TTL_ERR : $UPDATE_TTL_OK;
+    # the timer fires once a day at a random time: a slightly shorter TTL keeps it from skipping a day
+    $ttl = $UPDATE_TTL_BG if $background && $ttl > $UPDATE_TTL_BG;
+    my $due = $force || !defined($age) || $age < 0 || $age > $ttl;
+    $due = 0 if $background && !$auto; # background check switched off: no connection to GitHub
 
-    if ($force || !defined($age) || $age < 0 || $age > $ttl) {
+    if ($due) {
         $cache = _fetch_latest_release($channel);
         $cache->{channel} = $channel;
         $cache->{checked_at} = time();
@@ -5594,6 +5625,7 @@ sub _plugin_update_info {
         channel          => $channel,
         prerelease       => $cache->{prerelease} ? 1 : 0,
         usage_ping       => _usage_ping_enabled(),
+        auto_check       => $auto,
     };
     $res->{$_} = "$cache->{$_}" foreach grep { defined($cache->{$_}) } qw(latest release_url published_at deb_url sums_url notes error);
     $res->{update_available} = 1

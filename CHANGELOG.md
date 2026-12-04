@@ -9,6 +9,17 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **Daily update check in the background:** `install.sh` installs `hotte-pve-tools-update-check.{service,timer}`
+  (`OnCalendar=daily`, `RandomizedDelaySec=6h`, `Persistent=true`), which runs
+  `pvesh get /nodes/localhost/homelab-tools/plugin-update --background 1`; uninstall removes it. With `background=1`
+  the cache TTL is 20 h (the timer fires at a random time) and GitHub is not contacted when `auto_check` is off.
+  Before, the check (and the usage count) only ran when someone opened the overview page. New setting `auto_check` in
+  `update-channel.json` (missing = on), `POST plugin-update-channel auto_check=0|1` (root@pam), returned by
+  `GET plugin-update`; switch *Check for updates daily in the background* on the overview page.
+- **Notice about the connection to GitHub** on the overview page and in README/HANDBUCH: GitHub sees the host's IP
+  address and the time; the author only gets the public download counts per release.
+
 ## [0.11.0] - 2026-12-04
 
 ### Added

@@ -158,6 +158,7 @@ unused ports 18091-18110 and targets in 192.0.2.0/24, removed afterwards; GUI no
 | 78 | Community Scripts: *Copy command* / *Open Shell* | Window with the selected command and paste hints; *Open Shell* also copies and opens the shell; paste with right-click / Shift+Insert / Ctrl+Shift+V works |
 | 79 | Overview → *What's new* (also *What's new in x.y.z* when an update is offered) | Window with tabs *What's new* and *Technical changes*, lists/bold/code rendered, link to the GitHub release; no HTML from the notes is executed |
 | 80 | Overview → *Count this installation* off/on (root@pam), then delete `/var/cache/hotte-pve-tools/update.json` and reload the page | Setting kept after F5, `update-channel.json` has `usage_ping`; with it on, `tools/usage.sh` shows one more `ping` download of the installed release some minutes later; *Check now* and switched off add none |
+| 81 | `systemctl list-timers hotte-pve-tools-update-check.timer`; set `checked_at` in `/var/cache/hotte-pve-tools/update.json` 21 h back, `systemctl start hotte-pve-tools-update-check.service`; repeat with *Check for updates daily in the background* off | Timer enabled after install, removed after uninstall; with the switch on `checked_at` is renewed, off it stays unchanged; no errors in the journal |
 
 Optional backup stress test: start a backup, then *Force Kill* → only that
 backup's processes die, `qm config <vmid>` shows no `lock: backup` afterwards.

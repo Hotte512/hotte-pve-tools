@@ -155,11 +155,21 @@ sofortige Prüfung.
   (pre-release)“). Nur für Testsysteme gedacht. Zurück auf *Stable* stuft eine installierte Vorabversion nicht
   zurück; das nächste fertige Release ersetzt sie.
 
+**Check for updates daily in the background** (gilt für alle Knoten, ändern kann es nur `root@pam`, Standard: an):
+Ein systemd-Timer (`hotte-pve-tools-update-check.timer`, einmal täglich zu einer zufälligen Uhrzeit) prüft auf neue
+Versionen, auch wenn niemand die Übersicht öffnet. Ausgeschaltet prüft das Plugin nur beim Öffnen der Übersicht.
+
 **Count this installation (anonymous)** (gilt für alle Knoten, ändern kann es nur `root@pam`, Standard: an):
 Einmal am Tag lädt die automatische Update-Prüfung zusätzlich eine 1-Byte-Datei (`ping`) aus dem GitHub-Release
 herunter. GitHub zählt diese Downloads; so sieht der Autor ungefähr, wie viele Installationen es gibt. Es wird **keine**
 Kennung, kein Hostname und keine Konfiguration übertragen – GitHub sieht nur, was jeder Download zeigt (IP-Adresse,
 Uhrzeit, Programmkennung `hotte-pve-tools/<Version>`). *Check now* zählt nicht mit. Häkchen entfernen schaltet es ab.
+
+**Verbindung zu GitHub:** Update-Prüfung, Update und Zählung verbinden sich mit GitHub (`api.github.com`,
+`github.com`). Wie bei jedem Download sieht GitHub dabei die IP-Adresse des Hosts und die Uhrzeit (es gilt die
+Datenschutzerklärung von GitHub). Der Autor bekommt keine IP-Adressen, nur die Zahl der Downloads je Release – und
+diese Zahlen sind öffentlich (GitHub-API). Wer keinerlei Verbindung möchte, schaltet beide Häkchen ab und öffnet die
+Übersicht nicht bzw. drückt nicht *Check now*.
 
 - **What's new** – zeigt die Änderungen der neuesten Version in einem Fenster: Reiter *What's new* (kurz, in
   einfacher Sprache) und *Technical changes* (technische Details), dazu der Link zum Release auf GitHub.

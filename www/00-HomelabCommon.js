@@ -94,20 +94,48 @@ Ext.define('PVE.homelab.Overview', {
                 ],
             },
             {
-                xtype: 'checkbox',
-                itemId: 'usagePing',
-                boxLabel: Ext.htmlEncode(gettext('Count this installation (anonymous)')) +
-                    ' <i class="fa fa-info-circle" style="color: #888;" data-qtip="' +
-                    Ext.htmlEncode(gettext('Once a day, the automatic update check downloads a 1-byte file from the GitHub release. GitHub counts these downloads, so the author sees roughly how many installations exist. No ID, host name or configuration is sent. Applies to all nodes of the cluster. Only root@pam can change it.')) +
-                    '"></i>',
-                value: true,
-                margin: '-8 0 10 10',
-                disabled: Proxmox.UserName !== 'root@pam',
-                listeners: {
-                    change: function(f, value) {
-                        if (!me.settingUsage) { me.setUsagePing(value); }
+                xtype: 'container',
+                layout: { type: 'hbox', align: 'middle' },
+                margin: '-8 0 0 10',
+                defaults: { disabled: Proxmox.UserName !== 'root@pam' },
+                items: [
+                    {
+                        xtype: 'checkbox',
+                        itemId: 'autoCheck',
+                        boxLabel: Ext.htmlEncode(gettext('Check for updates daily in the background')) +
+                            ' <i class="fa fa-info-circle" style="color: #888;" data-qtip="' +
+                            Ext.htmlEncode(gettext('A systemd timer asks GitHub once a day for a new version, also when nobody opens this page. Off: the check runs only when this page is opened. Applies to all nodes of the cluster. Only root@pam can change it.')) +
+                            '"></i>',
+                        value: true,
+                        listeners: {
+                            change: function(f, value) {
+                                if (!me.settingUsage) { me.setUpdateSetting('auto_check', value); }
+                            },
+                        },
                     },
-                },
+                    {
+                        xtype: 'checkbox',
+                        itemId: 'usagePing',
+                        margin: '0 0 0 20',
+                        boxLabel: Ext.htmlEncode(gettext('Count this installation (anonymous)')) +
+                            ' <i class="fa fa-info-circle" style="color: #888;" data-qtip="' +
+                            Ext.htmlEncode(gettext('Once a day, the update check downloads a 1-byte file from the GitHub release. GitHub counts these downloads, so the author sees roughly how many installations exist. No ID, host name or configuration is sent. Applies to all nodes of the cluster. Only root@pam can change it.')) +
+                            '"></i>',
+                        value: true,
+                        listeners: {
+                            change: function(f, value) {
+                                if (!me.settingUsage) { me.setUpdateSetting('usage_ping', value); }
+                            },
+                        },
+                    },
+                ],
+            },
+            {
+                xtype: 'component',
+                margin: '2 0 12 10',
+                html: '<span style="color: #888;"><i class="fa fa-globe"></i> ' + Ext.htmlEncode(gettext(
+                    'Update check, update and usage count connect to GitHub (github.com). Like with every download, GitHub sees the IP address of the host and the time. The author gets no IP addresses, only the number of downloads per release - and these numbers are public.')) +
+                    '</span>',
             },
             {
                 xtype: 'component',
@@ -173,6 +201,7 @@ Ext.define('PVE.homelab.Overview', {
         if (data && data.usage_ping !== undefined) {
             me.settingUsage = true;
             me.down('#usagePing').setValue(!!data.usage_ping);
+            if (data.auto_check !== undefined) { me.down('#autoCheck').setValue(!!data.auto_check); }
             me.settingUsage = false;
         }
         me.latestVersion = data?.latest;
@@ -220,11 +249,14 @@ Ext.define('PVE.homelab.Overview', {
         win.show();
     },
 
-    setUsagePing: function(value) {
+    // key: usage_ping or auto_check (cluster-wide settings, root@pam)
+    setUpdateSetting: function(key, value) {
         var me = this;
+        var params = {};
+        params[key] = value ? 1 : 0;
         PVE.homelab.request({
             url: PVE.homelab.api(me, 'plugin-update-channel'),
-            params: { usage_ping: value ? 1 : 0 },
+            params: params,
             failure: function() {
                 if (me.destroyed) { return; }
                 me.loadUpdate(false);

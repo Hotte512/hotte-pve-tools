@@ -253,6 +253,46 @@ restore_timers() {
 }
 
 # ============================================================
+# Daily update check (and anonymous usage count, if switched on)
+# in the background. The API decides whether GitHub is contacted
+# (settings auto_check / usage_ping in update-channel.json).
+# ============================================================
+UC_UNIT="hotte-pve-tools-update-check"
+install_update_timer() {
+    cat > "/etc/systemd/system/${UC_UNIT}.service" <<'UNIT'
+[Unit]
+Description=Hotte Lab Tools: daily update check (switch off on the overview page)
+After=pvedaemon.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/pvesh get /nodes/localhost/homelab-tools/plugin-update --background 1 --output-format json
+StandardOutput=null
+UNIT
+    cat > "/etc/systemd/system/${UC_UNIT}.timer" <<'UNIT'
+[Unit]
+Description=Hotte Lab Tools: daily update check
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=6h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+    systemctl daemon-reload
+    systemctl enable --now "${UC_UNIT}.timer" >/dev/null 2>&1 && log_ok "Daily update check timer enabled." \
+        || log_warn "Could not enable ${UC_UNIT}.timer."
+}
+remove_update_timer() {
+    systemctl disable --now "${UC_UNIT}.timer" >/dev/null 2>&1 || true
+    rm -f "/etc/systemd/system/${UC_UNIT}.service" "/etc/systemd/system/${UC_UNIT}.timer"
+    systemctl daemon-reload
+}
+
+# ============================================================
 # Pending automatic rollbacks (safe apply): transient systemd
 # timers pve-homelab-rollback-<id>-<expires>.timer that run
 # /var/lib/pve-homelab-tools/rollback/<id>/revert.sh
@@ -301,6 +341,7 @@ do_install() {
     patch_nodes_api
     restart_services
     restore_timers
+    install_update_timer
 
     echo ""
     log_ok "Installation complete!"
@@ -353,6 +394,8 @@ do_uninstall() {
         log_warn "To remove them: systemctl disable --now pve-homelab-nat.service"
     fi
     cancel_rollbacks
+    remove_update_timer
+    log_ok "Daily update check timer removed."
     log_info "Data in /etc/pve/homelab-tools/ and firewall rules were kept."
 
     systemctl restart pvedaemon.service pveproxy.service
