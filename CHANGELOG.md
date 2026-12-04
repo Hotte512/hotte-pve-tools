@@ -7,6 +7,14 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Added
+- README and user manual: alpha notice, note on AI-assisted development and a disclaimer of warranty and
+  liability (AGPL-3.0 sections 15/16; liability for intent, gross negligence and mandatory law unaffected).
+
+---
+
 ## [0.10.0] - 2026-12-03
 
 Not yet fully tested on a real host (see `docs/TESTING.md`).
