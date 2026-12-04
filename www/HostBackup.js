@@ -74,12 +74,14 @@ Ext.define('PVE.homelab.HostBackupPanel', {
     ],
 
     tbar: [
-        { text: gettext('Configure'), iconCls: 'fa fa-cogs', handler: 'onConfigure' },
+        { text: gettext('Configure'), iconCls: 'fa fa-cogs', handler: 'onConfigure',
+            disabled: Proxmox.UserName !== 'root@pam', tooltip: gettext('Only root@pam (the settings decide which host files are sent where).') },
         { text: gettext('Back up now'), iconCls: 'fa fa-floppy-o', itemId: 'runBtn', disabled: true, handler: 'onRun' },
         { text: gettext('Test connection'), iconCls: 'fa fa-plug', itemId: 'testBtn', disabled: true, handler: 'onTest' },
         '-',
         { text: gettext('Restore archive'), iconCls: 'fa fa-undo', itemId: 'restoreBtn', disabled: true, handler: 'onRestore' },
-        { text: gettext('Export key'), iconCls: 'fa fa-key', itemId: 'keyBtn', disabled: true, handler: 'onExportKey' },
+        { text: gettext('Export key'), iconCls: 'fa fa-key', itemId: 'keyBtn', disabled: true, handler: 'onExportKey',
+            tooltip: gettext('Only root@pam') },
         { text: gettext('Refresh'), iconCls: 'fa fa-refresh', handler: 'onRefresh' },
         '->',
         { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #666;' },
@@ -140,7 +142,7 @@ Ext.define('PVE.homelab.HostBackupPanel', {
 
             view.down('#runBtn').setDisabled(!ready);
             view.down('#testBtn').setDisabled(!ready);
-            view.down('#keyBtn').setDisabled(!s.key_present);
+            view.down('#keyBtn').setDisabled(!s.key_present || Proxmox.UserName !== 'root@pam');
 
             if (!s.client_installed) {
                 html.push(PVE.homelab.hint(gettext('proxmox-backup-client is not installed: apt install proxmox-backup-client'), 'error'));

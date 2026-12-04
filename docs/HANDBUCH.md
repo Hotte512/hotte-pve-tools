@@ -120,6 +120,10 @@ der Liste. Der Eintrag selbst zeigt eine Übersicht mit Version und Update-Statu
 Einträge erscheinen nur für Benutzer mit passenden Rechten (*Sys.Audit* auf dem Knoten, für *Network Storage*
 *Datastore.Audit*). Ändern braucht *Sys.Modify*. `root@pam` sieht alles.
 
+**Nur für `root@pam`** (seit 0.11.2), weil diese Aktionen praktisch Root-Rechte auf dem Host geben: Host-Backup
+einrichten und Schlüssel exportieren, NPMplus-Container anlegen oder auswählen, Plugin-Update und Update-Einstellungen.
+Für andere Benutzer und für API-Tokens sind diese Knöpfe ausgegraut bzw. die Aufrufe werden abgelehnt.
+
 ### 2.1 Schutz vor dem Aussperren (automatisches Zurücksetzen)
 
 Drei Aktionen können die Verbindung zum Host kappen: der **Network Wizard**, **Lockdown** in *Simple Firewall* und
@@ -272,6 +276,8 @@ Steuert **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in einem eigenen LXC-
 1. *Setup → Create NPMplus LXC*: freie CT-ID, Speicher und **Netzwerk** wählen. Das Plugin startet
    den NPMplus-Installer als PVE-Task. Das Task-Fenster zeigt den Fortschritt, das dauert einige Minuten.
    Alternativ *Setup → Use existing NPMplus LXC*, wenn NPMplus schon in einem Container läuft.
+   Beides geht nur als `root@pam`. Wechselt der Container, löscht das Plugin den gespeicherten NPMplus-Login;
+   trag ihn danach neu ein (*Setup → NPMplus Login*).
    Die **Netzwerk**-Auswahl:
    - *Private only* (Voreinstellung): der CT hängt nur an einer privaten NAT-Bridge (Bridge ohne physische
      Ports, z. B. aus dem Network Wizard). Bridge, feste IP (nächste freie Adresse im Subnetz) und Gateway
@@ -347,6 +353,10 @@ Im Cluster: für jeden Knoten eine eigene Route mit eigener Domain anlegen, jewe
 
 Sichert Dateien des Hosts selbst (nicht die VMs) auf einen Proxmox Backup Server. Gut für den Fall, dass der Host
 neu installiert werden muss: Netzwerk-Konfiguration, VM-/CT-Konfigurationen, Skripte usw. sind dann gesichert.
+
+*Configure* und *Export key* gehen nur als `root@pam`: Die Einstellungen bestimmen, welche Dateien des Hosts (z. B.
+`/etc` mit Passwörtern und Schlüsseln) an welchen Server gehen. Sichern, testen und wiederherstellen dürfen auch
+Benutzer mit *Sys.Modify* auf dem Knoten.
 
 **Vorbereitung auf dem PBS (einmalig)**
 
@@ -539,7 +549,7 @@ fehlen oder instabil sein.
   einem Knoten, sind die Tabs zwar sichtbar, aber die Aufrufe für diesen Knoten schlagen fehl.
   Ablauf: Ordner auf jeden Knoten kopieren und dort `bash install.sh install` ausführen.
 - **Tabs gelten pro Knoten.** *Network Storage*, *Backup Tasks*, *Single Node*, *Host Backup*, *Port Forwarding*,
-  *IP Overview* und *Disk Health* zeigen und ändern nur den Knoten, den du links ausgewählt hast (die Anfrage wird an
+  *IP Overview* und *Disk Health* (seit 0.11.2 auch die Gäste-Liste in *Simple Firewall*) zeigen und ändern nur den Knoten, den du links ausgewählt hast (die Anfrage wird an
   diesen Knoten weitergeleitet, dort muss das Plugin also auch installiert sein). Host-Backups und Port-Weiterleitungen
   richtest du je Knoten einzeln ein.
 - **Firewall-Presets** gelten wahlweise für den ganzen Cluster (`cluster.fw`) oder nur für einen Knoten (`host.fw`).

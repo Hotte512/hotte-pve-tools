@@ -62,9 +62,10 @@ Ext.define('PVE.homelab.BackupForceStopPanel', {
             renderer: function(value) {
                 // Show shortened UPID
                 if (!value) return '-';
+                // UPID:node:pid:pstart:starttime:type:id:user:
                 var parts = value.split(':');
-                if (parts.length >= 6) {
-                    return parts[1] + ':' + parts[6]; // PID:starttime
+                if (parts.length >= 7) {
+                    return Ext.htmlEncode(parts[1] + ':' + parts[6]); // node:task id
                 }
                 return Ext.htmlEncode(value);
             },

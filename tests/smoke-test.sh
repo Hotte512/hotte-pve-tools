@@ -174,9 +174,16 @@ if [[ $HTTPS -eq 1 ]]; then
             | perl -MJSON::PP -e 'local $/; print decode_json(<STDIN>)->{value}')" && [[ -n "$TOKEN_SECRET" ]]; then
         TOKEN_CREATED=1
         for ep in "" /storage-status /backup-status /single-node-status /firewall-overview /proxy-status \
-                /host-backup-status /host-backup-key /nat-status /ip-overview /disk-health /certificates; do
+                /host-backup-status /nat-status /ip-overview /disk-health /certificates; do
             https_compare "$ep"
         done
+        # root@pam-only endpoints must refuse API tokens (tokens are never root@pam)
+        rf="$(mktemp)"
+        curl -sk -i -m 30 -o "$rf" -H "Authorization: PVEAPIToken=root@pam!${TOKEN_ID}=${TOKEN_SECRET}" \
+            "https://127.0.0.1:8006/api2/json/nodes/${NODE}/homelab-tools/host-backup-key" >/dev/null
+        if grep -q 'Only root@pam' "$rf"; then ok "host-backup-key refuses an API token (root@pam only)"
+        else bad "host-backup-key did not refuse the API token: $(head -c 200 "$rf")"; fi
+        rm -f "$rf"
         [[ -f "/etc/pve/homelab-tools/host-backup/${NODE}.json" ]] && https_compare "/host-backup-snapshots"
         if [[ -s /etc/pve/priv/homelab-tools/npmplus-credentials.json ]]; then
             https_compare "/proxy-routes"

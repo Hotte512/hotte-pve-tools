@@ -107,11 +107,17 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                     text: gettext('Create NPMplus LXC'),
                     iconCls: 'fa fa-plus-circle',
                     handler: 'onCreateLXC',
+                    // the installer from GitHub runs as root on the host
+                    disabled: Proxmox.UserName !== 'root@pam',
+                    tooltip: gettext('Only root@pam (the installer runs as root on the host).'),
                 },
                 {
                     text: gettext('Use existing NPMplus LXC'),
                     iconCls: 'fa fa-link',
                     handler: 'onUseExisting',
+                    // the stored login is sent into that container
+                    disabled: Proxmox.UserName !== 'root@pam',
+                    tooltip: gettext('Only root@pam (the stored login is sent into that container).'),
                 },
                 {
                     text: gettext('NPMplus Login'),

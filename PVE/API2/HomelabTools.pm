@@ -154,6 +154,7 @@ __PACKAGE__->register_method({
 # ============================================================
 __PACKAGE__->register_method({
     name      => 'storage_status',
+    proxyto   => 'node',
     path      => 'storage-status',
     method    => 'GET',
     description => 'Get mount status of all network-based storages (SMB/CIFS, NFS).',
@@ -221,6 +222,7 @@ __PACKAGE__->register_method({
 # ============================================================
 __PACKAGE__->register_method({
     name      => 'storage_reconnect',
+    proxyto   => 'node',
     path      => 'storage-reconnect',
     method    => 'POST',
     description => 'Reconnect (unmount + remount) a network storage.',
@@ -304,6 +306,7 @@ __PACKAGE__->register_method({
 # ============================================================
 __PACKAGE__->register_method({
     name      => 'backup_status',
+    proxyto   => 'node',
     path      => 'backup-status',
     method    => 'GET',
     description => 'List running/stuck vzdump backup tasks and orphan backup lock files.',
@@ -393,6 +396,7 @@ __PACKAGE__->register_method({
 # ============================================================
 __PACKAGE__->register_method({
     name      => 'backup_kill',
+    proxyto   => 'node',
     path      => 'backup-kill',
     method    => 'POST',
     description => 'Stop or force-kill a vzdump backup task and optionally clean lock files.',
@@ -466,10 +470,23 @@ __PACKAGE__->register_method({
         # otherwise vzdump processes for exactly this VMID. Never "all vzdump".
         my @pids;
         if ($task) {
-            push @pids, $task->{pid}
-                if PVE::ProcFSTools::check_process_running($task->{pid}, $task->{pstart});
+            # Only a vzdump task that PVE lists as active, and only if its PID really is a
+            # vzdump process: a hand-made UPID must never make us kill another process.
+            die "UPID is not an active vzdump task on this node.\n"
+                if !grep { ($_->{upid} // '') eq $upid } @{ _get_active_vzdump_tasks($param->{node}) };
+            my $pid = $task->{pid};
+            if (PVE::ProcFSTools::check_process_running($pid, $task->{pstart})) {
+                die "Process $pid is not a vzdump process.\n" if !_is_vzdump_argv(_read_cmdline($pid));
+                push @pids, $pid;
+            }
         } elsif ($vmid) {
             @pids = _find_vzdump_pids($vmid);
+        }
+
+        # Removing a guest lock: like PVE, require the right to change that guest's options.
+        if ($vmid && $action ne 'stop') {
+            my $rpcenv = PVE::RPCEnvironment::get();
+            $rpcenv->check($rpcenv->get_user(), "/vms/$vmid", ['VM.Config.Options']);
         }
 
         my @killed_pids;
@@ -570,6 +587,7 @@ __PACKAGE__->register_method({
 # ============================================================
 __PACKAGE__->register_method({
     name      => 'single_node_status',
+    proxyto   => 'node',
     path      => 'single-node-status',
     method    => 'GET',
     description => 'Get single-node/cluster status and service recommendations.',
@@ -742,6 +760,7 @@ __PACKAGE__->register_method({
 # ============================================================
 __PACKAGE__->register_method({
     name      => 'single_node_apply',
+    proxyto   => 'node',
     path      => 'single-node-apply',
     method    => 'POST',
     description => 'Apply or revert single-node optimizations (disable/enable HA services).',
@@ -864,6 +883,16 @@ fi
 printf '%s\n' "$out"
 SH
 
+# Some actions effectively grant root on the host: run code from the internet as root, send
+# host files to a server of the caller's choice, hand out or redirect stored secrets. PVE
+# privileges such as Sys.Modify are not meant to give that, so only root@pam may do them
+# (API tokens are never root@pam).
+sub _require_root_pam {
+    my ($what) = @_;
+    my $user = PVE::RPCEnvironment::get()->get_user() // '';
+    die "Only root\@pam may $what.\n" if $user ne 'root@pam';
+}
+
 # ---- Proxy helpers ----
 
 sub _proxy_get_config {
@@ -874,11 +903,16 @@ sub _proxy_get_config {
 
 sub _proxy_save_config {
     my ($cfg) = @_;
+    my $old_ctid = _proxy_get_config()->{ctid} // '';
     PVE::Cluster::cfs_lock_domain($PROXY_LOCK_DOMAIN, 10, sub {
         mkdir($PROXY_CONFIG_DIR, 0755) if !-d $PROXY_CONFIG_DIR;
         PVE::Tools::file_set_contents($PROXY_CONFIG_FILE, JSON->new->canonical->pretty->encode($cfg));
     });
     die $@ if $@;
+    # The stored NPMplus login belongs to the old container: never send it into another one.
+    if ("$old_ctid" ne ($cfg->{ctid} // '') && -f $PROXY_CRED_FILE) {
+        unlink($PROXY_CRED_FILE) or warn "homelab-tools: cannot remove $PROXY_CRED_FILE: $!\n";
+    }
 }
 
 # The values come from a JSON file and are therefore tainted: untaint via capture.
@@ -1404,6 +1438,7 @@ __PACKAGE__->register_method({
     description => 'Set the NPMplus LXC (existing container) and/or the NPMplus login used by the plugin.',
     protected  => 1,
     permissions => {
+        description => 'Sys.Modify on /. Changing ctid or port: only root\@pam (the stored login is sent into that container).',
         check => ['perm', '/', ['Sys.Modify']],
     },
     parameters => {
@@ -1433,6 +1468,7 @@ __PACKAGE__->register_method({
 
         my @done;
         if (defined($param->{ctid}) || defined($param->{port})) {
+            _require_root_pam('change the NPMplus container or port');
             my $cfg = _proxy_get_config();
             if (defined(my $ctid = $param->{ctid})) {
                 my $vm = (PVE::Cluster::get_vmlist() // {})->{ids}->{$ctid};
@@ -1754,7 +1790,7 @@ __PACKAGE__->register_method({
     description => 'Create a new LXC with NPMplus - Hotte (runs install/proxmox.sh of the project). Returns a task UPID.',
     protected  => 1,
     permissions => {
-        description => 'Requires Sys.Modify on / and VM.Allocate on /vms/{ctid}.',
+        description => 'Only root\@pam (the installer from GitHub runs as root on the host); also checks Sys.Modify on / and VM.Allocate on /vms/{ctid}.',
         check => ['and',
             ['perm', '/', ['Sys.Modify']],
             ['perm', '/vms/{ctid}', ['VM.Allocate']],
@@ -1811,7 +1847,7 @@ __PACKAGE__->register_method({
                 description => 'Static IPv4 in CIDR notation on private_bridge (must be inside its subnet and unused).',
             },
             'acme-email' => {
-                type => 'string', optional => 1, maxLength => 254, pattern => '[^\s@]+@[^\s@]+',
+                type => 'string', optional => 1, maxLength => 254, pattern => '[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,63}',
                 description => "E-mail for Let's Encrypt.",
             },
             crowdsec => {
@@ -1838,6 +1874,7 @@ __PACKAGE__->register_method({
 
         my $rpcenv = PVE::RPCEnvironment::get();
         my $authuser = $rpcenv->get_user();
+        _require_root_pam('create the NPMplus container (the installer from GitHub runs as root on the host)');
 
         my $ctid = $param->{ctid};
         die "CT/VM $ctid already exists.\n"
@@ -1896,8 +1933,9 @@ __PACKAGE__->register_method({
         );
 
         my $worker = sub {
-            my $tmpdir = "/tmp/homelab-npmplus-$$";
-            mkdir($tmpdir, 0700) or die "mkdir $tmpdir: $!\n";
+            require File::Temp;
+            # random name (0700): a local user cannot pre-create or predict it
+            my $tmpdir = File::Temp::tempdir('homelab-npmplus-XXXXXXXX', DIR => '/tmp');
             my $script = "$tmpdir/proxmox.sh";
             my $installer = "$tmpdir/install.sh";
 
@@ -2253,6 +2291,7 @@ sub _fw_write_state {
 # ============================================================
 __PACKAGE__->register_method({
     name      => 'firewall_overview',
+    proxyto   => 'node',
     path      => 'firewall-overview',
     method    => 'GET',
     description => 'Get firewall status overview: DC/host status, backend, applied presets, guest firewall states.',
@@ -2912,6 +2951,7 @@ __PACKAGE__->register_method({
     protected => 1,
     description => 'Save the host backup settings (full replace; omitted optional values are cleared, the secret is kept if omitted) and apply the schedule.',
     permissions => {
+        description => 'Only root\@pam: the settings decide which host files (e.g. /etc, keys) are sent to which server.',
         check => ['perm', '/nodes/{node}', ['Sys.Modify']],
     },
     parameters => {
@@ -2976,6 +3016,7 @@ __PACKAGE__->register_method({
     code => sub {
         my ($param) = @_;
         my $node = $param->{node};
+        _require_root_pam('change the host backup settings');
 
         my $paths = _hb_parse_list($param->{paths}, $hb_path_re, 'path', 50);
         die "At least one path is required.\n" if !@$paths;
@@ -3078,6 +3119,7 @@ __PACKAGE__->register_method({
     proxyto   => 'node',
     description => 'Read the SHA-256 certificate fingerprint of a PBS (compare it with the PBS dashboard before trusting it).',
     permissions => {
+        description => 'Only root\@pam.',
         check => ['perm', '/nodes/{node}', ['Sys.Modify']],
     },
     parameters => {
@@ -3091,6 +3133,7 @@ __PACKAGE__->register_method({
     returns => { type => 'object' },
     code => sub {
         my ($param) = @_;
+        _require_root_pam('read PBS certificate fingerprints (part of the host backup settings)');
         require IO::Socket::SSL;
         my $sock = IO::Socket::SSL->new(
             PeerHost => $param->{server},
@@ -3311,6 +3354,7 @@ __PACKAGE__->register_method({
     protected => 1,
     description => 'Export the encryption key (JSON and paper key). Without it encrypted backups cannot be restored.',
     permissions => {
+        description => 'Only root\@pam.',
         check => ['perm', '/nodes/{node}', ['Sys.Modify']],
     },
     parameters => {
@@ -3322,6 +3366,7 @@ __PACKAGE__->register_method({
     returns => { type => 'object' },
     code => sub {
         my ($param) = @_;
+        _require_root_pam('export the host backup encryption key');
         my $file = _hb_key_file($param->{node});
         die "No encryption key exists for this node.\n" if !-f $file;
         my $paper = '';
@@ -4670,13 +4715,16 @@ sub _qemu_agent_enabled {
     return ($v =~ /^1\b/ || ($agent->{enabled} // '') eq '1') ? 1 : 0;
 }
 
+my $GUEST_OUT_MAX = 1024 * 1024; # bytes read from a guest agent / ip -j (guest-controlled data)
+
 # (MAC (lowercase) => [ip/prefix, ...], error) from the QEMU guest agent
 sub _qemu_agent_ips {
     my ($vmid, $timeout) = @_;
     my ($json, $errtxt) = ('', '');
     eval {
         run_command(['qm', 'guest', 'cmd', $vmid, 'network-get-interfaces'],
-            outfunc => sub { $json .= $_[0]; }, errfunc => sub { $errtxt .= $_[0] . "\n"; },
+            outfunc => sub { $json .= $_[0] if length($json) < $GUEST_OUT_MAX; },
+            errfunc => sub { $errtxt .= $_[0] . "\n" if length($errtxt) < 4096; },
             timeout => $timeout // 8);
     };
     if (my $err = $@) {
@@ -4694,7 +4742,7 @@ sub _qemu_agent_ips {
         foreach my $a (@{ $if->{'ip-addresses'} // [] }) {
             my $ip = $a->{'ip-address'} // next;
             next if _ip_ignored($ip);
-            push @{ $res{$mac} }, "$ip/" . ($a->{prefix} // '');
+            push @{ $res{$mac} }, "$ip/" . ($a->{prefix} // '') if @{ $res{$mac} // [] } < 64;
         }
     }
     return (\%res, '');
@@ -4727,7 +4775,8 @@ sub _lxc_live_ips {
     my ($json, $errtxt) = ('', '');
     eval {
         run_command(['nsenter', "--net=/proc/$pid/ns/net", 'ip', '-j', 'addr'],
-            outfunc => sub { $json .= $_[0]; }, errfunc => sub { $errtxt .= $_[0] . "\n"; }, timeout => 8);
+            outfunc => sub { $json .= $_[0] if length($json) < $GUEST_OUT_MAX; },
+            errfunc => sub { $errtxt .= $_[0] . "\n" if length($errtxt) < 4096; }, timeout => 8);
     };
     if (my $err = $@) {
         return ({}, _short_error($errtxt ne '' ? $errtxt : $err));
@@ -4742,7 +4791,7 @@ sub _lxc_live_ips {
         foreach my $a (@{ $if->{addr_info} // [] }) {
             my $ip = $a->{local} // next;
             next if _ip_ignored($ip);
-            push @{ $res{$mac} }, "$ip/" . ($a->{prefixlen} // '');
+            push @{ $res{$mac} }, "$ip/" . ($a->{prefixlen} // '') if @{ $res{$mac} // [] } < 64;
         }
     }
     return (\%res, '');
@@ -4756,11 +4805,18 @@ sub _lxc_live_ips {
 sub _ip_guest_rows {
     my ($node, %opt) = @_;
     my $vmlist = PVE::Cluster::get_vmlist() // {};
+    my $rpcenv = PVE::RPCEnvironment::get();
+    my $user = $rpcenv->get_user();
+    # Live queries run one guest after another: cap the total time, so slow or hostile guest
+    # agents cannot keep the API worker busy for minutes.
+    my $deadline = time() + ($opt{budget} // 60);
+    my $skipped = 'skipped: time limit of this overview reached';
     my @rows;
 
     foreach my $vmid (sort { $a <=> $b } keys %{ $vmlist->{ids} // {} }) {
         my $vm = $vmlist->{ids}->{$vmid};
         next if ($vm->{node} // '') ne $node;
+        next if !$rpcenv->check($user, "/vms/$vmid", ['VM.Audit'], 1); # like the PVE resource tree
         my $type = $vm->{type} // '';
         next if $type ne 'qemu' && $type ne 'lxc';
         my $cfg = _guest_config_lines($type, $vmid);
@@ -4773,6 +4829,8 @@ sub _ip_guest_rows {
                 $live_status = 'stopped';
             } elsif (!_qemu_agent_enabled($cfg)) {
                 $live_status = 'agent-off';
+            } elsif (time() > $deadline) {
+                ($live_status, $live_error) = ('agent-error', $skipped);
             } else {
                 ($live, $live_error) = _qemu_agent_ips($vmid, $opt{agent_timeout});
                 $live_status = $live_error ne '' ? 'agent-error' : 'agent';
@@ -4780,7 +4838,7 @@ sub _ip_guest_rows {
         } else {
             $running = _lxc_info($vmid);
             if ($running) {
-                ($live, $live_error) = _lxc_live_ips($vmid);
+                ($live, $live_error) = time() > $deadline ? ({}, $skipped) : _lxc_live_ips($vmid);
                 $live_status = 'lxc';
             }
         }
@@ -4898,7 +4956,7 @@ __PACKAGE__->register_method({
     code => sub {
         my ($param) = @_;
         my $bridge = $param->{bridge} // '';
-        my $rows = _ip_guest_rows($param->{node}, agent_timeout => 4);
+        my $rows = _ip_guest_rows($param->{node}, agent_timeout => 4, budget => 20);
         my (@order, %guests);
         foreach my $r (@$rows) {
             my $g = $guests{$r->{vmid}};
@@ -5144,7 +5202,7 @@ __PACKAGE__->register_method({
 # ################################################################
 
 # Keep in sync with install.sh PLUGIN_VERSION, metadata.json and PVE.homelab.version (00-HomelabCommon.js).
-our $PLUGIN_VERSION = '0.11.1';
+our $PLUGIN_VERSION = '0.11.2';
 
 my $UPDATE_REPO      = 'Hotte512/hotte-pve-tools';
 my $UPDATE_PACKAGE   = 'hotte-pve-tools';
@@ -5951,9 +6009,10 @@ __PACKAGE__->register_method({
 
 # ---- Storage helpers ----
 
+# Only /proc/mounts: a stat() of a hung hard NFS mount would block this worker.
 sub _is_mounted {
     my ($path) = @_;
-    return 0 unless defined $path && -d $path;
+    return 0 unless defined $path && length($path);
     my $mounts = '';
     eval { $mounts = file_get_contents('/proc/mounts'); };
     return 0 if $@;
@@ -5967,20 +6026,17 @@ sub _is_mounted {
     return 0;
 }
 
+# stat() in a child process with a hard limit: on a hung mount stat sleeps uninterruptibly,
+# alarm() cannot break that, and the API worker would hang. NFS/CIFS waits are killable.
 sub _is_stale {
     my ($path) = @_;
-    my $stale = 0;
-    eval {
-        local $SIG{ALRM} = sub { die "timeout\n"; };
-        alarm(3);
-        stat($path);
-        alarm(0);
+    my $rc = eval {
+        run_command(['timeout', '-k', '1', '3', 'stat', '-t', '--', $path],
+            outfunc => sub {}, errfunc => sub {}, noerr => 1, timeout => 8);
     };
-    if ($@) {
-        alarm(0);
-        $stale = 1 if $@ =~ /timeout/;
-    }
-    return $stale;
+    return 1 if $@; # run_command itself timed out
+    $rc //= 0;
+    return ($rc == 124 || $rc == 137) ? 1 : 0;
 }
 
 # NFS/CIFS storages are mounted by PVE at <path> (default /mnt/pve/<storage>).

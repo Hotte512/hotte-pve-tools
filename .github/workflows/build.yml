@@ -7,14 +7,20 @@ on:
   pull_request:
   workflow_dispatch:
 
+# read-only by default (also for pull requests); only the release job below may write
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   deb:
     runs-on: ubuntu-latest
+    outputs:
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v4
+      # actions pinned to commit SHAs (tags can be moved); comment = tag
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Check JavaScript syntax
         run: for f in www/*.js; do node --check "$f"; done
@@ -24,6 +30,7 @@ jobs:
 
       # v0.11.0 = release, v0.11.0-rc1 (alpha/beta/rc) = pre-release; the tag must match PLUGIN_VERSION
       - name: Version from tag
+        id: version
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           ver="$(sed -n 's/^PLUGIN_VERSION="\(.*\)"/\1/p' install.sh)"
@@ -33,6 +40,7 @@ jobs:
             echo "Release $ver"
           elif [ "$pre" != "$tag" ] && [[ "$pre" =~ ^(alpha|beta|rc)[0-9]+$ ]]; then
             echo "PRERELEASE=$pre" >> "$GITHUB_ENV"
+            echo "prerelease=$pre" >> "$GITHUB_OUTPUT"
             echo "Pre-release $tag"
           else
             echo "Tag $GITHUB_REF_NAME does not match PLUGIN_VERSION $ver (allowed: v$ver or v$ver-rcN/-betaN/-alphaN)" >&2
@@ -45,21 +53,38 @@ jobs:
       - name: Checksums
         run: cd dist && sha256sum *.deb > SHA256SUMS && cat SHA256SUMS
 
-      - uses: actions/upload-artifact@v4
+      - name: Usage-count asset
+        # 1-byte asset "ping": the plugin downloads it once a day (opt-out), GitHub counts the downloads (tools/usage.sh)
+        run: printf "1" > dist/ping
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: hotte-pve-tools-deb
           path: |
             dist/*.deb
             dist/SHA256SUMS
+            dist/ping
 
-      - name: Usage-count asset
-        # 1-byte asset "ping": the plugin downloads it once a day (opt-out), GitHub counts the downloads (tools/usage.sh)
-        run: printf "1" > dist/ping
+  release:
+    needs: deb
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - name: Release (tags only)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: hotte-pve-tools-deb
+          path: dist
+
+      - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.deb.outputs.prerelease }}
         run: |
           # release notes = WHATS-NEW.md + CHANGELOG.md section of this version (the plugin shows them before an update)
           bash packaging/release-notes.sh "${GITHUB_REF_NAME#v}" > release-notes.md

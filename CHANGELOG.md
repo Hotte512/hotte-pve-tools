@@ -9,6 +9,45 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-04
+
+Security fixes from a code audit. Most of them only matter if other PVE users or API tokens than `root@pam` have
+privileges such as `Sys.Modify`.
+
+### Security
+- **Host Backup settings are root@pam only** (`host-backup-config`, `host-backup-fingerprint`, `host-backup-key`).
+  Before, `Sys.Modify` on the node was enough to point the backup at an own PBS with paths like `/etc` and `/root`;
+  the root-run backup would then have sent `/etc/shadow`, SSH keys and `/etc/pve/priv/authkey.key` (forges
+  `root@pam` tickets) to that server. Running, testing and restoring stay `Sys.Modify` / `Sys.Audit`.
+- **`proxy-create-lxc` is root@pam only:** it runs the NPMplus installer from GitHub as root on the host; the
+  `installer-ref` parameter could pick any git ref.
+- **NPMplus login cannot be redirected:** changing `ctid`/`port` with `proxy-config` is root@pam only, and the
+  stored login is deleted whenever the container changes (`_proxy_save_config`), so it is never sent into another CT.
+- **`backup-kill` only kills vzdump:** a `upid` must be listed as active vzdump task in `/var/log/pve/tasks/active`
+  and its PID must be a vzdump process (`_is_vzdump_argv`). Before, a hand-made UPID with the PID and start time of
+  any process (both world-readable) made root send SIGTERM/SIGKILL to it.
+- **Guest locks:** removing a lock (`kill` with VMID, `clean-locks`) also needs `VM.Config.Options` on the guest.
+- **XSS in Network Storage:** the *Server* and *Share* columns are HTML-encoded.
+- **IP Overview / guest-ips** list only guests with `VM.Audit` for the caller; live queries share a time budget
+  (60 s / 20 s) and guest output is capped (1 MiB, 64 addresses per NIC).
+- **Hung NFS mounts** no longer block a pveproxy worker: `_is_mounted` reads only `/proc/mounts`, `_is_stale` runs
+  `timeout -k 1 3 stat` in a child process.
+- NPMplus installer temp directory via `File::Temp::tempdir` (random name) instead of `/tmp/homelab-npmplus-<pid>`;
+  stricter `acme-email` pattern.
+- Community Scripts logos only via https from cdn.jsdelivr.net, raw/avatars.githubusercontent.com and github.com.
+- CI: workflow is read-only by default, only the new `release` job (tags) gets `contents: write`; actions pinned to
+  commit SHAs; checkout without persisted credentials.
+
+### Fixed
+- `storage-*`, `backup-*`, `single-node-*` and `firewall-overview` now run on the selected node (`proxyto`).
+  Before, in a cluster they acted on the node that served the GUI (e.g. *Disable HA* on the wrong node).
+- Backup Tasks: the *Task ID* column shows node and task ID (HTML-encoded).
+
+### Changed
+- GUI: *Host Backup → Configure / Export key* and *Reverse Proxy → Setup → Create / Use existing NPMplus LXC* are
+  disabled for users other than root@pam.
+- `tests/smoke-test.sh`: checks that `host-backup-key` refuses an API token.
+
 ## [0.11.1] - 2026-12-04
 
 ### Added

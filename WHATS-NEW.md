@@ -7,6 +7,17 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-04
+
+- **Security update.** A code review found several ways in which PVE users with limited rights (not `root@pam`) could
+  get more power than intended, for example by redirecting the host backup to their own server. These holes are
+  closed. If you are the only admin and log in as `root@pam`, nothing changes for you.
+- **Some settings are now root@pam only:** Host Backup settings and key export, creating the NPMplus container and
+  choosing which container runs NPMplus. Other users see these buttons greyed out.
+- **Cluster fix:** *Network Storage*, *Backup Tasks*, *Single Node* and the guest list in *Simple Firewall* now really
+  work on the node you selected, not on the node you are logged in to.
+- **No more hanging page** when a network share (NFS) stops responding.
+
 ## [0.11.1] - 2026-12-04
 
 - **Update check also when nobody looks.** The plugin now checks for a new version once a day in the background.

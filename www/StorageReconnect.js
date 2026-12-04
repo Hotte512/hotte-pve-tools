@@ -44,11 +44,13 @@ Ext.define('PVE.homelab.StorageReconnectPanel', {
             text: gettext('Server'),
             dataIndex: 'server',
             flex: 1,
+            renderer: Ext.htmlEncode,
         },
         {
             text: gettext('Share'),
             dataIndex: 'share',
             flex: 1,
+            renderer: Ext.htmlEncode,
         },
         {
             text: gettext('Status'),

@@ -28,6 +28,15 @@ PVE.homelab.communityScripts = {
         return /^https?:\/\/[^\s<>"'`\\]+$/.test(url || '') ? url : '';
     },
 
+    // Logos are loaded by the browser: only https from the hosts the catalog normally uses
+    // (no mixed content, no arbitrary third-party hosts seeing the admin's IP).
+    logoUrl: function(url) {
+        var u = PVE.homelab.communityScripts.safeUrl(url);
+        var m = /^https:\/\/([^/:?#]+)\//.exec(u);
+        var hosts = ['cdn.jsdelivr.net', 'raw.githubusercontent.com', 'avatars.githubusercontent.com', 'github.com'];
+        return m && hosts.indexOf(m[1].toLowerCase()) !== -1 ? u : '';
+    },
+
     link: function(url, text) {
         var u = PVE.homelab.communityScripts.safeUrl(url);
         if (!u) {
@@ -251,7 +260,7 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
                     {
                         text: gettext('Name'), dataIndex: 'name', flex: 2, minWidth: 160,
                         renderer: function(v, m, r) {
-                            var logo = cs.safeUrl(r.data.logo);
+                            var logo = cs.logoUrl(r.data.logo);
                             var img = logo ? '<img src="' + Ext.htmlEncode(logo) + '" loading="lazy" referrerpolicy="no-referrer" ' +
                                 'width="20" height="20" style="vertical-align: middle; margin-right: 6px;" ' +
                                 'onerror="this.style.visibility=\'hidden\'">' : '<span style="display: inline-block; width: 26px;"></span>';

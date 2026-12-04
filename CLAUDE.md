@@ -5,7 +5,7 @@ Name gewählt 2026-11-27. Interne Kennungen bleiben bewusst `homelab`/`pve-homel
 „Proxmox“ nur als „for Proxmox VE“ verwenden (Marke).
 
 GUI-Plugin für **Proxmox VE 9.x**, das HomeLab-Funktionen als zusätzliche Tabs in der Node-Ansicht einbaut.
-Stand: **v0.11.1** (vorher als v0.11.1-rc1 per Beta-Kanal auf dem Testhost geprüft) — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
+Stand: **v0.11.2** in Arbeit (Security-Fixes aus Audit 2026-12-04, Branch `security-fixes`; v0.11.1 ist das letzte Release) — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
 **teilweise auf dem Testhost geprüft** (was offen ist: Abschnitt „Bekannte Probleme“) → `docs/TESTING.md`,
 `tests/smoke-test.sh`, `tests/safe-apply-test.sh`.
 Release-Stand 2026-12-04: v0.11.1 ist „latest“, Testhost läuft 0.11.1 als .deb auf dem **Beta-Kanal**, Zählung an.
@@ -119,13 +119,13 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Modul | Endpunkte | Rechte |
 |---|---|---|
 | Storage Reconnect | `GET storage-status`, `POST storage-reconnect` | Datastore.Audit / .Allocate |
-| Backup Force Stop | `GET backup-status`, `POST backup-kill` (stop\|kill\|clean-locks; `kill` liefert `cleaned_files`) | Sys.Audit / Sys.Modify |
+| Backup Force Stop | `GET backup-status`, `POST backup-kill` (stop\|kill\|clean-locks; `kill` liefert `cleaned_files`) | Sys.Audit / Sys.Modify (+VM.Config.Options auf dem Gast beim Entsperren) |
 | Single Node Mode | `GET single-node-status`, `POST single-node-apply` (disable-ha\|enable-ha) | Sys.Audit / Sys.Modify |
 | Simple Firewall | `GET firewall-overview`, `POST/DELETE firewall-preset` (scope cluster\|host, source) | Sys.Audit / Sys.Modify |
-| Host Backup | `GET host-backup-status/-snapshots/-fingerprint/-key`, `POST host-backup-config/-test/-run/-restore` (run/restore = Worker-Task) | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
+| Host Backup | `GET host-backup-status/-snapshots/-fingerprint/-key`, `POST host-backup-config/-test/-run/-restore` (run/restore = Worker-Task) | Sys.Audit / Sys.Modify auf `/nodes/{node}`; **config/fingerprint/key nur root@pam** |
 | Port Forwarding | `GET nat-status`, `POST/DELETE nat-forward`, `POST/DELETE nat-masquerade`, `POST nat-options` | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
-| Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück), `GET proxy-network`, `POST proxy-forward` | Sys.Audit / Sys.Modify (+VM.Allocate) |
-| IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET guest-ips`, `GET disk-health`, `GET certificates` | Sys.Audit |
+| Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück), `GET proxy-network`, `POST proxy-forward` | Sys.Audit / Sys.Modify; **create-lxc und proxy-config ctid/port nur root@pam** |
+| IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET guest-ips`, `GET disk-health`, `GET certificates` | Sys.Audit (IP-Listen filtern Gäste nach VM.Audit) |
 | Safe Apply (Rollback) | `GET safe-pending`, `POST safe-begin/-arm/-confirm/-revert` | Sys.Audit / Sys.Modify auf `/nodes/{node}` (+ `/` bei kind `firewall`) |
 | Plugin Update | `GET plugin-update` (Version + Cache, `force=1`, `channel`, `usage_ping`), `POST plugin-update` (Worker-Task `homelabupdate`, UPID), `POST plugin-update-channel` (`channel` stable\|beta, `usage_ping`, `auto_check`) | Sys.Audit / **nur root@pam** |
 | Community Scripts | `GET community-scripts[?force=1]` (protected, proxyto node, Cache 24 h) | Sys.Audit auf `/nodes/{node}` (Shell-Knopf im GUI: Sys.Console) |
@@ -209,9 +209,20 @@ Community Scripts (seit 0.10.0, nur Katalog – **führt nie etwas aus**):
   Origin hatte etwas geblockt (vermutlich die Logos) – im Browser nachprüfen.
 
 Weitere Regeln (seit 0.8.0):
+- **root@pam-only (Security-Audit 2026-12-04, 0.11.2):** Was praktisch Root auf dem Host gibt, prüft zusätzlich zur
+  `permissions`-Angabe `_require_root_pam('<was>')` im Code (API-Tokens sind nie root@pam): Host-Backup-Einstellungen,
+  -Fingerprint, -Schlüsselexport (Pfade + Server = Exfiltration von `/etc/shadow`, `authkey.key`), `proxy-create-lxc`
+  (Installer aus GitHub als root, `installer-ref`), `proxy-config` mit ctid/port, Plugin-Update/-Kanal. GUI graut die
+  Knöpfe für andere Nutzer aus (`Proxmox.UserName !== 'root@pam'`). Neue Endpunkte dieser Art genauso behandeln.
+  Wechselt der NPMplus-CT, löscht `_proxy_save_config` den gespeicherten Login. `backup-kill` mit `upid` nur für Tasks
+  aus `/var/log/pve/tasks/active`, deren PID `_is_vzdump_argv` erfüllt; Entsperren braucht `VM.Config.Options`.
+  Daten aus Gästen (Agent, `ip -j`) begrenzen (`$GUEST_OUT_MAX`, Zeitbudget in `_ip_guest_rows`). Keine `stat()`/`-d`
+  auf Netzwerk-Mounts in pveproxy (`_is_mounted` nur `/proc/mounts`, `_is_stale` per `timeout stat`).
+  CI: Workflow standardmäßig read-only, nur Job `release` hat `contents: write`, Actions per SHA gepinnt.
 - **protected vs. pveproxy:** nicht-protected Calls laufen in pveproxy als `www-data`. Alles, was root braucht
   (`pct`, `qm guest`, `smartctl`, `nft`, `systemctl enable`, `/etc/pve/priv`), muss `protected => 1` haben.
-- **Knotenlokales** (Host Backup, NAT, IP Overview, Disk Health) hat `proxyto => 'node'`; Reverse Proxy nutzt
+- **Knotenlokales** (Host Backup, NAT, IP Overview, Disk Health, seit 0.11.2 auch storage-*, backup-*, single-node-*,
+  firewall-overview) hat `proxyto => 'node'`; Reverse Proxy nutzt
   `proxyto_callback` → Knoten des NPMplus-CT (`get_vmlist`). Plugin muss auf allen Knoten installiert sein.
 - **Firewall-Presets:** Tag `(homelab-preset:<id>)` im Regelkommentar (bleibt beim Neuschreiben durch PVE erhalten),
   Erkennen/Entfernen nur über den Tag. Lockdown = Alias `local_network` (PVE fügt ihn immer ins `management`-IPSet
@@ -396,6 +407,11 @@ IPv6-Forwarding, Host-Backup-Benachrichtigung, Proxmox-VE-Route mit ACME-Weiterl
 **Erledigt in 0.10.1–0.11.1:** SHA256-Prüfung beim Update, Vorabversionen (`-rcN`) + Beta-Kanal, fremde DNAT-Regeln
 erkennen, Release-Text aus WHATS-NEW + CHANGELOG im Plugin, Community-Scripts-Kopierfenster, anonyme Zählung (`ping`),
 täglicher Hintergrund-Check (Timer). 1-Klick-Update über den Beta-Kanal mehrfach im Browser geprüft (rc → final).
+
+**0.11.2 (Security-Audit 2026-12-04, per Agent):** Befunde 1-12 umgesetzt (siehe CHANGELOG `[0.11.2]`), auf dem Testhost
+per HTTPS/Taint geprüft (Smoke-Test 49/49, TESTING 82). Offen: TESTING 83 (GUI als Nicht-root-Nutzer), Workflow-Umbau
+(Job `release`) erst beim nächsten Tag sichtbar. Nicht umgesetzt: GPG-signierte `SHA256SUMS` (Update-Echtheit hängt am
+GitHub-Konto), Rechteprüfung Storage/SDN in `proxy-create-lxc` (durch root@pam-only erledigt).
 
 **Offen aus 0.11.x – prüfen**
 - Zählung: erster echter Ping von v0.11.1 (Testhost, Timer) in `tools/usage.sh` sichtbar? GitHub zeigt `download_count`

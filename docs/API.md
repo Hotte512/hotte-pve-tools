@@ -4,6 +4,14 @@ Base path: `/api2/json/nodes/{node}/homelab-tools/`
 
 All endpoints require authentication via PVE ticket or API token.
 
+**root@pam only (since 0.11.2):** actions that effectively give root on the host are refused for every other user and
+for all API tokens (tokens are never `root@pam`), even with the listed privilege: `host-backup-config`,
+`host-backup-fingerprint`, `host-backup-key`, `proxy-create-lxc`, `proxy-config` with `ctid`/`port`,
+`plugin-update`, `plugin-update-channel`. Error: `Only root@pam may ...`.
+
+**Node-local endpoints** (`storage-*`, `backup-*`, `single-node-*`, `firewall-overview`) are forwarded to `{node}`
+(`proxyto`) since 0.11.2; before, they acted on the node that served the GUI.
+
 ---
 
 ## Index
@@ -161,7 +169,9 @@ List running/stuck vzdump tasks and guests left with a stale `lock: backup`.
 
 Stop, force-kill, or clean up a backup task.
 
-**Permissions:** `Sys.Modify` on `/`
+**Permissions:** `Sys.Modify` on `/`; removing a guest lock (`kill` with a VMID, `clean-locks`) also needs
+`VM.Config.Options` on `/vms/{vmid}`. A `upid` must be listed as an active vzdump task in `/var/log/pve/tasks/active`
+and its PID must be a vzdump process, otherwise the call fails (nothing is killed).
 
 **Parameters:**
 
@@ -249,6 +259,8 @@ the NPMplus CT (or the CT given as `ctid`), so the tab works on every node where
 ### `POST /nodes/{node}/homelab-tools/proxy-config`
 
 Use an existing NPMplus container and/or store the login. The login is verified against NPMplus before it is saved.
+Changing `ctid` or `port` is **root@pam only**; when the container changes, the stored login is deleted (it is never
+sent into another container).
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -291,6 +303,7 @@ Requesting a certificate can take up to a few minutes; DNS of the domain must al
 ### `POST /nodes/{node}/homelab-tools/proxy-create-lxc`
 
 Creates a new container with NPMplus as a PVE worker task (`homelabnpm`) and **returns the task UPID**.
+**root@pam only** (the installer from GitHub runs as root on the host).
 Downloads `install/proxmox.sh` and `install/install.sh` from `raw.githubusercontent.com/Hotte512/NPMplus/<ref>/` and
 runs `proxmox.sh` with `NONINTERACTIVE=1`. Afterwards the CTID is stored; the admin account is created once in the
 NPMplus web UI (`https://<ct-ip>:81`), then the login is entered with `proxy-config`.
@@ -442,7 +455,7 @@ Per node. All endpoints use `proxyto => 'node'`; the status/snapshot calls are `
 `{ configured, client_installed, client_version, config, repository, backup_id, secret_set, key_present, archives[],
 suggested_paths[], default_excludes[], timer_active, next_run, last_trigger, last }` (times as epoch seconds).
 
-### `POST host-backup-config` — `Sys.Modify`
+### `POST host-backup-config` — root@pam only (decides which host files go to which server)
 
 Full replace of the settings; optional values that are omitted are cleared, `secret` is kept if omitted.
 
@@ -467,7 +480,7 @@ Full replace of the settings; optional values that are omitted are cleared, `sec
 
 Runs `proxmox-backup-client status`. **Response:** `{ success, message, total, used, avail }`
 
-### `GET host-backup-fingerprint` — `Sys.Modify`
+### `GET host-backup-fingerprint` — root@pam only
 
 Parameters `server`, `port`. Reads the certificate fingerprint without verifying it: `{ fingerprint }`.
 
@@ -488,7 +501,7 @@ Afterwards a notification is sent through the PVE notification system (`PVE::Not
 Parameters `snapshot` (`host/<id>/<RFC3339 time>`), `archive` (`<name>.pxar`). Worker task `homelabhostrestore`,
 restores into `/root/host-backup-restore/<time>-<name>` (must not exist).
 
-### `GET host-backup-key` — `Sys.Modify`, protected
+### `GET host-backup-key` — root@pam only, protected
 
 `{ key, paperkey }`.
 
@@ -622,7 +635,9 @@ Parameter `id`: stops the timer and runs `revert.sh` now (`systemd-run --wait`, 
 `{ guests: [{ vmid, name, type, running, net, bridge, vlan, mac, config_ip, live_ips[], duplicate, firewall }],
 host: [{ name, ips[], default_route }] }`. Live IPs come from the QEMU guest agent (only if `agent` is enabled) and
 `nsenter` (network namespace of the CT init process, mapped to the NIC by MAC). `duplicate` lists addresses that are
-used by more than one guest/host interface.
+used by more than one guest/host interface. Only guests with `VM.Audit` for the caller are listed (like the
+PVE resource tree). Live queries share a time budget (60 s, `guest-ips` 20 s); guests after that get
+`live_error` "skipped: time limit of this overview reached". Agent output is read up to 1 MiB, max 64 addresses per NIC.
 
 Per row also: `live_status` (`agent` | `agent-off` = agent not enabled in the VM config | `agent-error` | `lxc` |
 `stopped`), `live_error` (reason, empty if none; also set for `lxc` if the CT lookup failed), `effective_ip` (the
