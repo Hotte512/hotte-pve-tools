@@ -4,7 +4,7 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 
 **HomeLab convenience tools for Proxmox VE 9.x** — a GUI plugin collection for single-node and small-cluster setups.
 
-> **Version 0.10.0** · PVE 9.x (code checked against pve-manager 9.3.1; host test pending, see [docs/TESTING.md](docs/TESTING.md)) · [What's new](WHATS-NEW.md) · [CHANGELOG](CHANGELOG.md)
+> **Version 0.11.0** · PVE 9.x (code checked against pve-manager 9.3.1; host test pending, see [docs/TESTING.md](docs/TESTING.md)) · [What's new](WHATS-NEW.md) · [CHANGELOG](CHANGELOG.md)
 
 > [!WARNING]
 > **Alpha software.** This is an early version. Features, API and stored data may change without notice, and most

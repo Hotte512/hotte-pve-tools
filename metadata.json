@@ -2,7 +2,7 @@
     "name": "hotte-pve-tools",
     "display_name": "Hotte Lab Tools for Proxmox VE",
     "internal_id": "pve-homelab-tools",
-    "version": "0.10.1",
+    "version": "0.11.0",
     "description": "HomeLab convenience tools for Proxmox VE single-node and small cluster setups",
     "author": "HomeLab Community",
     "license": "AGPL-3.0-or-later",

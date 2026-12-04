@@ -9,6 +9,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-04
+
 ### Added
 - **Anonymous usage count (opt-out):** every release carries a 1-byte asset `ping` (workflow). The automatic daily
   update check (not *Check now*, not the update task) downloads `ping` of the installed version's release

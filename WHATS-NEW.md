@@ -7,6 +7,8 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-04
+
 - **Anonymous installation count (you can switch it off).** Once a day the update check also downloads a tiny file
   from GitHub, so the author can see roughly how many installations exist. Nothing about you or your host is sent.
   Switch it off with *Count this installation* on the overview page.
