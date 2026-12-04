@@ -146,8 +146,14 @@ Notfall ohne GUI (an der Konsole): `ls /var/lib/pve-homelab-tools/rollback/` und
 
 Oben auf der Seite **Hotte Lab Tools** steht die installierte Version und der Update-Status. Das Plugin fragt dafür
 höchstens einmal pro Tag die GitHub-Releases (`Hotte512/hotte-pve-tools`) ab; **Check now** erzwingt eine
-sofortige Prüfung. Angeboten werden nur fertige Releases: Vorabversionen zum Testen (z. B. `v0.11.0-rc1`, auf
-GitHub als *Pre-release* markiert) erscheinen hier nicht und lassen sich nur von Hand installieren.
+sofortige Prüfung.
+
+**Channel** (Kanal, gilt für alle Knoten, ändern kann ihn nur `root@pam`):
+- **Stable** (Standard) – nur fertige Releases. Vorabversionen (z. B. `v0.11.0-rc1`, auf GitHub als *Pre-release*
+  markiert) erscheinen nicht.
+- **Beta (pre-releases)** – auch Vorabversionen werden als Update angeboten („Update 0.11.0-rc1 available
+  (pre-release)“). Nur für Testsysteme gedacht. Zurück auf *Stable* stuft eine installierte Vorabversion nicht
+  zurück; das nächste fertige Release ersetzt sie.
 
 - **Grün „Up to date“** – aktuelle Version.
 - **Orange „Update x.y.z available“** – neue Version, daneben ein Link zu den Release Notes.
@@ -160,7 +166,6 @@ GitHub als *Pre-release* markiert) erscheinen hier nicht und lassen sich nur von
   erscheint als Task-Fenster; `pvedaemon` und `pveproxy` werden dabei kurz neu gestartet. Der Neustart beendet
   meist auch den Task: er endet dann rot mit „TASK ERROR … received interrupt“. Das ist erwartet – die Installation
   läuft im Hintergrund fertig. Danach Browser neu laden (Strg+Shift+R) und auf der Übersicht die Version prüfen.
-  **Danach die Oberfläche mit Strg+Shift+R neu laden.**
 - **Cluster:** ein Update gilt nur für den ausgewählten Knoten (steht auch so in der Oberfläche). Auf jedem
   Knoten einzeln aktualisieren.
 
@@ -276,8 +281,10 @@ Die Schaltfläche *Port forward 80/443* leitet tcp 80 und 443 der öffentlichen 
 Wie bei jeder Weiterleitung auf der Uplink-Schnittstelle zeigt zuerst eine Vorschau die nftables-Regeln; nach dem
 Anwenden läuft ein 60-Sekunden-Countdown „Keep the port forward?“, sonst stellt der Host den alten Zustand selbst
 wieder her (automatisches Rollback). Zeigen auf dieser Schnittstelle schon Weiterleitungen für 80/443 auf
-ein anderes Ziel, werden sie aufgelistet und nur nach Bestätigung **ersetzt**. Port 81 (NPMplus-Oberfläche) wird nie
-weitergeleitet. Die Regeln erscheinen im Tab *Port Forwarding* und lassen sich dort auch wieder löschen.
+ein anderes Ziel, werden sie aufgelistet und nur nach Bestätigung **ersetzt**. Leitet eine Regel außerhalb des Plugins
+(z. B. eine `post-up iptables`-Zeile in `/etc/network/interfaces`) 80/443 schon weiter, zeigt die Vorschau sie als
+Warnung; das Plugin ändert sie nicht, und weiterleiten geht nur mit dem Haken *Forward anyway* – besser die andere
+Regel vorher entfernen. Port 81 (NPMplus-Oberfläche) wird nie weitergeleitet. Die Regeln erscheinen im Tab *Port Forwarding* und lassen sich dort auch wieder löschen.
 
 **Statuskarten** oben im Tab: Container läuft (mit privater und LAN-IP)? NPMplus läuft? Admin angelegt?
 Plugin-Login gespeichert? Port forward 80/443 (*active → IP*, *missing* oder *points elsewhere*)?
@@ -402,6 +409,14 @@ Für Gäste in einem privaten Netz hinter einer öffentlichen IP, z. B. ein Root
   (TCP 22, 8006, 3128, 5900-5999, 60000-60050 – auch als Teil eines Bereichs), werden dort abgelehnt; nur mit dem
   Haken *I know what I am doing* möglich. Tipp: SSH eines Gastes z. B. über das Preset *SSH on 2222 → 22*.
 
+**Weiterleitungen außerhalb des Plugins** (z. B. von Hand gesetzte `post-up iptables -t nat ... -j DNAT`-Zeilen in
+`/etc/network/interfaces`, andere nftables-Tabellen) erkennt das Plugin und zeigt sie in der Tabelle *Port forwards
+outside this plugin (read only)* mit einem Hinweis oben. Es ändert oder löscht sie nie. Willst du denselben Port
+(gleiche Schnittstelle, gleiches Protokoll, überlappender Port) auch hier weiterleiten, warnt die Vorschau: dann
+greift nur eine der beiden Regeln, und welche, ist nicht vorhersehbar. Anlegen geht nur mit dem Haken *Add the
+forward anyway*. Empfehlung: die manuelle Regel entfernen (Zeile in `interfaces` löschen, Regel mit
+`iptables -t nat -D ...` entfernen) und die Weiterleitung hier anlegen – oder beides nur mit verschiedenen Ports.
+
 Die Regeln liegen in einer eigenen nftables-Tabelle und gelten sofort und nach jedem Neustart. Weitergeleitete Ports
 gehen am Host vorbei direkt zum Gast – den Gast selbst schützen (Firewall im Gast oder Gast-Firewall in PVE).
 Gäste im privaten Netz brauchen als Gateway die IP des Hosts auf `vmbr1` (z. B. `10.10.10.1`).
@@ -485,9 +500,12 @@ vorher ein Backup oder einen Snapshot an.
    sind standardmäßig ausgeblendet (*Show disabled scripts*).
 2. Skript in der Liste wählen: rechts stehen Beschreibung, Hinweise (blau = Info, orange = Warnung, rot = Gefahr),
    Standard-Zugang, Port, Ressourcen und Links (Website, Dokumentation, community-scripts.org).
-3. Variante wählen (*Default* / *Alpine*, falls vorhanden), **Copy command** kopiert den Installationsbefehl.
-4. **Open Shell** öffnet die Shell des Knotens (braucht das Recht `Sys.Console`, sonst ist der Knopf grau).
-   Befehl einfügen, Enter, den Fragen des Skripts folgen.
+3. Variante wählen (*Default* / *Alpine*, falls vorhanden), **Copy command** kopiert den Installationsbefehl und
+   zeigt ihn zusätzlich markiert in einem Fenster (falls der Browser oder eine Erweiterung das Kopieren verhindert:
+   dort Strg+C drücken).
+4. **Open Shell** kopiert den Befehl ebenfalls und öffnet die Shell des Knotens (braucht das Recht `Sys.Console`,
+   sonst ist der Knopf grau). **Einfügen in der Shell:** Rechtsklick → *Einfügen*, Shift+Einfg oder Strg+Shift+V –
+   Strg+V fügt im xterm.js-Fenster meist nicht ein. Dann Enter und den Fragen des Skripts folgen.
 
 Der Katalog kommt von `db.community-scripts.org` und wird 24 Stunden auf dem Knoten zwischengespeichert
 (*Refresh catalog* lädt neu). Ist die Quelle nicht erreichbar, siehst du den letzten Stand mit einem Hinweis. Der Knoten

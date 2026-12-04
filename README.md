@@ -30,19 +30,19 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 | [Simple Firewall](#-simple-firewall) | 0.4.0 | ✅ Active | Preset-based firewall rules + overview |
 | [Reverse Proxy](#-reverse-proxy-manager) | 0.9.0 | ✅ Active | NPMplus LXC + proxy host GUI, PVE route with ACME pass-through for the node certificate |
 | [Host Backup](#-host-backup-pbs) | 0.9.0 | 🆕 New | Host paths to Proxmox Backup Server, scheduled, PVE notifications |
-| [Port Forwarding](#-port-forwarding--nat) | 0.9.0 | 🆕 New | DNAT/masquerade for guests (nftables), presets, hairpin NAT, IPv6 forwarding |
+| [Port Forwarding](#-port-forwarding--nat) | 0.9.0 | 🆕 New | DNAT/masquerade for guests (nftables), presets, hairpin NAT, IPv6 forwarding; shows forwards set up outside the plugin (iptables/nftables) and warns about overlaps |
 | [Network Wizard](#-port-forwarding--nat) | 0.9.0 | 🆕 New | Private NAT network for hosted servers (e.g. Hetzner) in one step |
 | [IP Overview](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | All guest/host IPs, duplicate detection |
 | [Disk Health](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | SMART + ZFS pool summary |
 | [Certificates](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | Expiry of PVE and NPMplus certificates |
-| Plugin update | 0.10.0 | 🆕 New | Update check against GitHub Releases + 1-click update of the .deb on the Overview page |
+| Plugin update | 0.10.0 | 🆕 New | Update check against GitHub Releases + 1-click update of the .deb on the Overview page; channel *Stable* or *Beta (pre-releases)* |
 | [Community Scripts](#-community-scripts) | 0.10.0 | 🆕 New | Catalog of community-scripts.org: copy the install command, open the node shell (nothing is run for you) |
 
 All tools are grouped under one node menu entry **Hotte Lab Tools**.
 Tabs are only shown to users with the matching privilege (`Sys.Audit` on the node, `Datastore.Audit` for storage).
 In a cluster install the plugin on **every** node: node-local endpoints are forwarded to the selected node.
 
-**Updates:** the *Hotte Lab Tools* overview page shows the installed version and checks the GitHub Releases (at most once a day; grey "check not possible" when GitHub is not reachable). Only final releases are offered; pre-releases for testing (`v0.11.0-rc1`) are skipped. *Update* (root only, .deb installation only) downloads and installs the release package on the selected node - repeat per cluster node, then reload the browser (Ctrl+Shift+R).
+**Updates:** the *Hotte Lab Tools* overview page shows the installed version and checks the GitHub Releases (at most once a day; grey "check not possible" when GitHub is not reachable). Only final releases are offered, unless the channel is set to *Beta (pre-releases)* (root@pam, for test hosts). *Update* (root only, .deb installation only) downloads and installs the release package on the selected node - repeat per cluster node, then reload the browser (Ctrl+Shift+R).
 
 ---
 

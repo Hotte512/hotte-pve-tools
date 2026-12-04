@@ -139,6 +139,7 @@ __PACKAGE__->register_method({
             { subdir => 'safe-confirm' },
             { subdir => 'safe-revert' },
             { subdir => 'plugin-update' },
+            { subdir => 'plugin-update-channel' },
             { subdir => 'community-scripts' },
         ];
     },
@@ -1126,7 +1127,8 @@ sub _proxy_forward_state {
         _proxy_problem($errs, "reading the port forwards failed: $e");
         return { state => 'unavailable', iface => $iface, to_ip => $to_ip, reason => 'Cannot read the NAT config.' };
     }
-    return { state => $plan->{state}, iface => $iface, to_ip => $to_ip, conflicts => $plan->{conflicts} };
+    my $external = eval { _nat_external_overlaps($iface, [{ proto => 'tcp', dport => '80' }, { proto => 'tcp', dport => '443' }]) } // [];
+    return { state => $plan->{state}, iface => $iface, to_ip => $to_ip, conflicts => $plan->{conflicts}, external => $external };
 }
 
 # Interface that carries the default route of this host (incoming side of the forwards).
@@ -2034,6 +2036,8 @@ __PACKAGE__->register_method({
             },
             preview => { type => 'boolean', optional => 1, default => 0,
                 description => 'Only return the nftables rules that would be added (and the forwards that would be replaced), change nothing.' },
+            ignore_external => { type => 'boolean', optional => 1, default => 0,
+                description => 'Forward although a DNAT rule outside the plugin catches tcp 80/443 on that interface (it stays; only one rule takes effect).' },
             rollback => { type => 'integer', minimum => 0, maximum => 600, optional => 1, default => 0,
                 description => 'Revert automatically after this many seconds (30-600) unless confirmed with safe-confirm (same mechanism as nat-forward on the uplink). 0 = no rollback.' },
         },
@@ -2051,6 +2055,7 @@ __PACKAGE__->register_method({
             or die "This node has no default route interface (needed as the public side of the forward).\n";
 
         my $node = PVE::INotify::nodename();
+        my $external = _nat_external_overlaps($iface, [{ proto => 'tcp', dport => '80' }, { proto => 'tcp', dport => '443' }]);
 
         if ($param->{preview}) {
             my $cfg = _nat_get_config($node);
@@ -2066,10 +2071,13 @@ __PACKAGE__->register_method({
             s/^\s+// foreach @lines;
             return {
                 success => 1, preview => 1, rules => \@lines, iface => $iface, to_ip => $to_ip,
-                added => $r->{added}, replaced => $r->{replaced},
+                added => $r->{added}, replaced => $r->{replaced}, external => $external,
                 message => "$r->{added} port forward(s) would be added, " . scalar(@{ $r->{replaced} }) . " replaced.",
             };
         }
+        die "tcp 80/443 on $iface is also forwarded by a rule outside the plugin: " . join('; ', @$external)
+            . ". Only one of the rules takes effect. Remove the other rule first or use 'ignore_external'.\n"
+            if @$external && !$param->{ignore_external};
 
         my $rb = $param->{rollback}
             ? _safe_begin('nat', $node, "NPMplus port forward 80/443 on $iface", $param->{rollback})
@@ -3420,6 +3428,177 @@ sub _nat_check_ipv4 {
     return $ip;
 }
 
+# ---- Port forwards outside the plugin (read-only) ----
+# DNAT rules of iptables (legacy and nft backend, IPv4) and of native nftables tables other than
+# ours, e.g. 'post-up iptables -t nat ...' lines in /etc/network/interfaces. Two DNAT rules for the
+# same port hook into prerouting at the same priority: only one of them takes effect and which one
+# is not predictable, so the plugin warns about overlaps. Never dies.
+# Returns { rules => [...], errors => [...] }, each rule:
+#   { source, iface ('' = any), proto ('tcp'|'udp'|'both'|'' = any), dports ([[lo, hi], ...], empty = any),
+#     dport (text), to (target), rule (original rule / location) }
+sub _nat_external_rules {
+    my (@rules, @errors, %seen);
+    my $add = sub {
+        my ($r) = @_;
+        $r->{dport} = join(',', map { $_->[0] == $_->[1] ? $_->[0] : "$_->[0]-$_->[1]" } @{ $r->{dports} });
+        return if $seen{ join('|', $r->{iface}, $r->{proto}, $r->{dport}, $r->{to}) }++;
+        push @rules, $r;
+    };
+
+    # iptables-*-save without '-t': dumps only existing tables (does not load the nat module)
+    foreach my $c (['iptables-legacy', '/usr/sbin/iptables-legacy-save'], ['iptables-nft', '/usr/sbin/iptables-nft-save']) {
+        my ($src, $bin) = @$c;
+        next if !-x $bin;
+        my $out = '';
+        eval { run_command([$bin], outfunc => sub { $out .= "$_[0]\n"; }, errfunc => sub {}, timeout => 10); };
+        if (my $e = $@) {
+            push @errors, "$src: $e";
+            next;
+        }
+        my $table = '';
+        foreach my $line (split(/\n/, $out)) {
+            if ($line =~ /^\*(\S+)/) { $table = $1; next; }
+            next if $table ne 'nat' || $line !~ /^-A (\S+) .*-j DNAT\b/;
+            next if $1 eq 'OUTPUT'; # locally generated traffic only
+            $add->(_nat_parse_iptables_dnat($line, $src));
+        }
+    }
+
+    if (-x $NFT) {
+        my $out = '';
+        eval { run_command([$NFT, '-j', 'list', 'ruleset'], outfunc => sub { $out .= $_[0]; }, errfunc => sub {}, timeout => 10); };
+        my $d = $@ ? undef : eval { decode_json($out) };
+        if (ref($d) ne 'HASH' || ref($d->{nftables}) ne 'ARRAY') {
+            push @errors, 'nftables: ruleset not readable' . ($@ ? ": $@" : '');
+        } else {
+            my %output_chain;
+            foreach my $o (@{ $d->{nftables} }) {
+                my $c = ref($o) eq 'HASH' ? $o->{chain} : undef;
+                $output_chain{"$c->{family} $c->{table} $c->{name}"} = 1 if ref($c) eq 'HASH' && ($c->{hook} // '') eq 'output';
+            }
+            foreach my $o (@{ $d->{nftables} }) {
+                my $ru = ref($o) eq 'HASH' ? $o->{rule} : undef;
+                next if ref($ru) ne 'HASH' || ref($ru->{expr}) ne 'ARRAY';
+                my ($fam, $tab, $chain) = map { $_ // '' } @$ru{qw(family table chain)};
+                next if ($fam eq 'ip' && $tab eq $NAT_TABLE) || $output_chain{"$fam $tab $chain"};
+                my @expr = grep { ref($_) eq 'HASH' } @{ $ru->{expr} };
+                my ($dnat) = map { $_->{dnat} } grep { $_->{dnat} } @expr;
+                next if ref($dnat) ne 'HASH';
+                next if grep { $_->{xt} } @expr; # iptables-nft compat rule: read via iptables-nft-save
+                my $r = { source => "nftables $fam $tab", iface => '', proto => '', dports => [], to => '' };
+                foreach my $e (@expr) {
+                    my $m = $e->{match};
+                    next if ref($m) ne 'HASH' || ref($m->{left}) ne 'HASH' || ($m->{op} // '==') !~ /^(?:==|in)$/;
+                    my ($l, $rv) = ($m->{left}, $m->{right});
+                    my $key = ref($l->{meta}) eq 'HASH' ? ($l->{meta}->{key} // '') : '';
+                    my $pl = ref($l->{payload}) eq 'HASH' ? $l->{payload} : {};
+                    if ($key eq 'iifname' && defined($rv) && !ref($rv)) {
+                        $r->{iface} = $rv;
+                    } elsif ($key eq 'l4proto' || (($pl->{protocol} // '') eq 'ip' && ($pl->{field} // '') eq 'protocol')) {
+                        $r->{proto} = _nat_nft_proto($rv);
+                    } elsif (($pl->{field} // '') eq 'dport') {
+                        $r->{proto} ||= $pl->{protocol} if ($pl->{protocol} // '') =~ /^(?:tcp|udp)$/;
+                        push @{ $r->{dports} }, _nat_nft_ports($rv);
+                    }
+                }
+                my ($addr, $port) = ($dnat->{addr}, $dnat->{port});
+                $r->{to} = (defined($addr) && !ref($addr) ? $addr : '?') . (defined($port) && !ref($port) ? ":$port" : '');
+                $r->{rule} = "$r->{source} chain $chain handle " . ($ru->{handle} // '?')
+                    . (defined($ru->{comment}) ? " comment \"$ru->{comment}\"" : '');
+                $add->($r);
+            }
+        }
+    }
+    return { rules => \@rules, errors => \@errors };
+}
+
+# One '-A ... -j DNAT' line of iptables-save. Negated matches ('! -i x') count as "any".
+sub _nat_parse_iptables_dnat {
+    my ($line, $src) = @_;
+    my $r = { source => $src, iface => '', proto => '', dports => [], to => '', rule => $line };
+    my @t = split(/\s+/, $line);
+    my $neg = 0;
+    for (my $i = 0; $i < @t; $i++) {
+        my ($o, $v) = ($t[$i], $t[$i + 1] // '');
+        if ($o eq '!') { $neg = 1; next; }
+        if ($o eq '-i' || $o eq '--in-interface') { $r->{iface} = $v if !$neg; $i++; }
+        elsif ($o eq '-p' || $o eq '--protocol') { $r->{proto} = lc($v) if !$neg && $v =~ /^(?:tcp|udp)$/i; $i++; }
+        elsif ($o eq '--dport' || $o eq '--destination-port') { push @{ $r->{dports} }, _nat_port_range($v) if !$neg; $i++; }
+        elsif ($o eq '--dports' || $o eq '--destination-ports') {
+            push @{ $r->{dports} }, map { _nat_port_range($_) } split(/,/, $v) if !$neg;
+            $i++;
+        }
+        elsif ($o eq '--to-destination') { $r->{to} = $v; $i++; }
+        $neg = 0;
+    }
+    return $r;
+}
+
+# "80" / "80:90" / "80-90" -> ([80, 90]); anything else -> ()
+sub _nat_port_range {
+    my ($v) = @_;
+    return () if ($v // '') !~ /^(\d{1,5})(?:[:-](\d{1,5}))?$/;
+    return ([int($1), int($2 // $1)]);
+}
+
+# nftables JSON values for ports: 80, {"range": [80, 90]}, {"set": [...]}
+sub _nat_nft_ports {
+    my ($v) = @_;
+    return ([int($v), int($v)]) if defined($v) && !ref($v) && $v =~ /^\d{1,5}$/;
+    return () if ref($v) ne 'HASH';
+    return ([int($v->{range}->[0]), int($v->{range}->[1])])
+        if ref($v->{range}) eq 'ARRAY' && "@{ $v->{range} }" =~ /^\d{1,5} \d{1,5}$/;
+    return map { _nat_nft_ports($_) } @{ $v->{set} } if ref($v->{set}) eq 'ARRAY';
+    return ();
+}
+
+sub _nat_nft_proto {
+    my ($v) = @_;
+    return $v if defined($v) && !ref($v) && $v =~ /^(?:tcp|udp)$/;
+    if (ref($v) eq 'HASH' && ref($v->{set}) eq 'ARRAY') {
+        my %p = map { $_ => 1 } grep { !ref($_) } @{ $v->{set} };
+        return 'both' if $p{tcp} && $p{udp};
+        return $p{tcp} ? 'tcp' : $p{udp} ? 'udp' : '';
+    }
+    return '';
+}
+
+# External rules that catch (part of) $proto/$dport ("80" or "80-90") arriving on $iface.
+sub _nat_external_conflicts {
+    my ($ext, $iface, $proto, $dport) = @_;
+    my ($lo, $hi) = split('-', $dport);
+    $hi //= $lo;
+    my @hits;
+    foreach my $r (@$ext) {
+        my $if_ok = $r->{iface} eq '' || $r->{iface} eq $iface
+            || ($r->{iface} =~ /^(.*)[+*]$/ && index($iface, $1) == 0);
+        my $pr_ok = $r->{proto} eq '' || $r->{proto} eq 'both' || $proto eq 'both' || $r->{proto} eq $proto;
+        my $po_ok = !@{ $r->{dports} } || grep { $_->[0] <= $hi && $_->[1] >= $lo } @{ $r->{dports} };
+        push @hits, $r if $if_ok && $pr_ok && $po_ok;
+    }
+    return \@hits;
+}
+
+sub _nat_external_text {
+    my ($r) = @_;
+    return "$r->{source}: " . ($r->{iface} || 'any interface') . ' ' . ($r->{proto} || 'any')
+        . '/' . ($r->{dport} || 'any port') . " -> $r->{to}";
+}
+
+# Texts of the external rules overlapping any of @$rules ({ proto, dport }) on $iface (deduplicated).
+sub _nat_external_overlaps {
+    my ($iface, $rules) = @_;
+    my $ext = _nat_external_rules()->{rules};
+    my (%seen, @list);
+    foreach my $r (@$rules) {
+        foreach my $hit (@{ _nat_external_conflicts($ext, $iface, $r->{proto}, $r->{dport}) }) {
+            my $t = _nat_external_text($hit);
+            push @list, $t if !$seen{$t}++;
+        }
+    }
+    return \@list;
+}
+
 sub _nat_ruleset {
     my ($cfg, $hairpin_ips) = @_;
     my $q = sub { my $c = shift // ''; $c =~ s/"//g; return qq("$c"); };
@@ -3613,8 +3792,11 @@ __PACKAGE__->register_method({
             };
         }
         my $fwd = PVE::Tools::file_read_firstline('/proc/sys/net/ipv4/ip_forward') // '0';
+        my $ext = _nat_external_rules();
 
         return {
+            external     => [map { my %r = %$_; delete $r{dports}; \%r } @{ $ext->{rules} }],
+            external_errors => $ext->{errors},
             forwards     => $cfg->{forwards},
             masquerade   => $cfg->{masquerade},
             applied      => $applied,
@@ -3661,6 +3843,9 @@ __PACKAGE__->register_method({
                 description => 'Only return the nftables rules that would be added, change nothing.' },
             force => { type => 'boolean', optional => 1, default => 0,
                 description => 'Allow forwarding management ports (22, 8006, 3128, 5900-5999, 60000-60050) on the uplink.' },
+            ignore_external => { type => 'boolean', optional => 1, default => 0,
+                description => 'Add the forward although a DNAT rule outside the plugin (iptables, other nftables tables) '
+                    . 'catches the same port; only one of them takes effect.' },
             rollback => { type => 'integer', minimum => 0, maximum => 600, optional => 1, default => 0,
                 description => 'Revert automatically after this many seconds (30-600) unless confirmed with safe-confirm. '
                     . '0 = no rollback.' },
@@ -3703,6 +3888,8 @@ __PACKAGE__->register_method({
             }
         }
 
+        my $external = _nat_external_overlaps($param->{iface}, \@rules);
+
         my $add = sub {
             my $cfg = shift;
             my @ids;
@@ -3735,6 +3922,7 @@ __PACKAGE__->register_method({
             s/^\s+// foreach @lines;
             return {
                 success => 1, preview => 1, rules => \@lines, uplink => $uplink ? 1 : 0, critical => \@critical,
+                external => $external,
                 message => @critical
                     ? 'Management ports of the host on the uplink: ' . join(', ', @critical) . '.'
                     : scalar(keys %new) . ' port forward(s) would be added.',
@@ -3743,6 +3931,10 @@ __PACKAGE__->register_method({
         die "Refusing to forward management ports of this host on the uplink $param->{iface}: "
             . join(', ', @critical) . ". You would lose access to the host. Use 'force' to do it anyway.\n"
             if @critical && !$param->{force};
+        die "The port is also forwarded by a rule outside the plugin: " . join('; ', @$external)
+            . ". Only one of the rules takes effect and which one is not predictable. Remove the other rule first"
+            . " or use 'ignore_external'.\n"
+            if @$external && !$param->{ignore_external};
 
         my $rb = $param->{rollback}
             ? _safe_begin('nat', $param->{node}, "port forward on $param->{iface}", $param->{rollback})
@@ -4962,6 +5154,7 @@ my $UPDATE_LOCK      = "$UPDATE_CACHE_DIR/update.lock";
 my $UPDATE_TTL_OK    = 24 * 3600;  # successful check: at most once a day
 my $UPDATE_TTL_ERR   = 3600;       # failed check (e.g. private repo): retry after an hour
 my $UPDATE_VER_RE    = qr/[0-9]+\.[0-9]+\.[0-9]+(?:[-~.][0-9A-Za-z.]+)?/;
+my $UPDATE_CHANNEL_FILE = '/etc/pve/homelab-tools/update-channel.json';
 
 # ============================================================
 # GET /api2/json/nodes/{node}/homelab-tools/plugin-update
@@ -5001,6 +5194,8 @@ __PACKAGE__->register_method({
             checked_at       => { type => 'integer', optional => 1, description => 'Epoch of the last check' },
             error            => { type => 'string', optional => 1, description => 'Why the check was not possible' },
             install_method   => { type => 'string', description => 'deb or manual (install.sh)' },
+            channel          => { type => 'string', description => 'stable or beta (pre-releases included)' },
+            prerelease       => { type => 'boolean', description => 'The latest release of the channel is a pre-release' },
         },
     },
     code => sub {
@@ -5083,8 +5278,10 @@ __PACKAGE__->register_method({
                 }
                 die "Downloaded file is not the expected package (Package: " . ($field{Package} // '?') . ").\n"
                     if ($field{Package} // '') ne $UPDATE_PACKAGE;
-                die "Downloaded package has version " . ($field{Version} // '?') . ", expected $latest.\n"
-                    if ($field{Version} // '') ne $latest;
+                # pre-release tag v1.2.3-rc1 = package version 1.2.3~rc1 (sorts below 1.2.3 in dpkg)
+                (my $want = $latest) =~ s/-/~/;
+                die "Downloaded package has version " . ($field{Version} // '?') . ", expected $want.\n"
+                    if ($field{Version} // '') ne $want;
                 die "Downloaded package has architecture " . ($field{Architecture} // '?') . ", expected all.\n"
                     if ($field{Architecture} // '') ne 'all';
                 print "verified: $field{Package} $field{Version} ($field{Architecture})\n\n";
@@ -5133,6 +5330,40 @@ __PACKAGE__->register_method({
     },
 });
 
+# ============================================================
+# POST /api2/json/nodes/{node}/homelab-tools/plugin-update-channel
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'plugin_update_channel',
+    path      => 'plugin-update-channel',
+    method    => 'POST',
+    protected => 1, # writes below /etc/pve
+    description => 'Set the update channel for all nodes: stable (final releases) or beta (pre-releases too). Root only.',
+    permissions => { check => ['perm', '/', ['Sys.Modify']] },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node    => get_standard_option('pve-node'),
+            channel => { type => 'string', enum => ['stable', 'beta'] },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        # decides which packages the 1-click update installs as root -> same restriction as the update
+        die "Only root\@pam may change the update channel.\n" if PVE::RPCEnvironment::get()->get_user() ne 'root@pam';
+        my $channel = $param->{channel};
+        mkdir($PROXY_CONFIG_DIR, 0755) if !-d $PROXY_CONFIG_DIR;
+        PVE::Tools::file_set_contents($UPDATE_CHANNEL_FILE, encode_json({ channel => $channel }));
+        return {
+            success => 1, channel => $channel,
+            message => $channel eq 'beta'
+                ? 'Update channel: beta. Pre-releases are offered as updates (for testing, all nodes of the cluster).'
+                : 'Update channel: stable. Only final releases are offered.',
+        };
+    },
+});
+
 # ---- Plugin update helpers ----
 
 # Compare the SHA-256 of $path with the entry for $file in a sha256sum-style list. Dies unless they match.
@@ -5166,7 +5397,10 @@ sub _version_cmp {
     return 0 if !defined($prea) && !defined($preb);
     return 1 if !defined($prea);
     return -1 if !defined($preb);
-    return $prea cmp $preb;
+    # alpha1 < beta1 < rc1 < rc2 < rc10
+    my ($wa, $na) = $prea =~ /^([A-Za-z.]*)(\d*)/;
+    my ($wb, $nb) = $preb =~ /^([A-Za-z.]*)(\d*)/;
+    return ($wa cmp $wb) || (($na eq '' ? 0 : $na) <=> ($nb eq '' ? 0 : $nb)) || ($prea cmp $preb);
 }
 
 sub _plugin_install_method {
@@ -5213,20 +5447,45 @@ sub _http_get {
     return ($code, $body);
 }
 
-# Ask GitHub for the latest release; returns { latest, release_url, published_at, deb_url } or { error }.
+# Update channel (cluster-wide): 'stable' = final releases only (GitHub /releases/latest skips
+# pre-releases), 'beta' = also pre-releases (v1.2.3-rc1 / -beta1 / -alpha1) for testing.
+sub _update_channel {
+    my $cfg = -f $UPDATE_CHANNEL_FILE ? eval { decode_json(file_get_contents($UPDATE_CHANNEL_FILE)) } : undef;
+    return (ref($cfg) eq 'HASH' && ($cfg->{channel} // '') eq 'beta') ? 'beta' : 'stable';
+}
+
+# Ask GitHub for the newest release of the channel; returns
+# { latest, prerelease, release_url, published_at, deb_url, sums_url } or { error }.
 sub _fetch_latest_release {
-    my ($code, $body) = eval { _http_get("https://api.github.com/repos/$UPDATE_REPO/releases/latest") };
+    my ($channel) = @_;
+    my $beta = ($channel // '') eq 'beta';
+    my $api = "https://api.github.com/repos/$UPDATE_REPO/releases" . ($beta ? '?per_page=30' : '/latest');
+    my ($code, $body) = eval { _http_get($api) };
     return { error => 'repository not reachable' } if $@ || !$code;
     # 404/403: private repository (or rate limit) - not an error of the plugin
     return { error => "repository not reachable (HTTP $code)" } if $code == 404 || $code == 403 || $code == 401;
     return { error => "unexpected answer from GitHub (HTTP $code)" } if $code != 200;
 
-    my $rel = eval { decode_json($body) };
-    return { error => 'unexpected answer from GitHub (no JSON)' } if !$rel || ref($rel) ne 'HASH';
+    my $data = eval { decode_json($body) };
+    my $rel;
+    if ($beta) {
+        return { error => 'unexpected answer from GitHub (no JSON list)' } if ref($data) ne 'ARRAY';
+        # newest version of all published releases, pre-releases included
+        foreach my $r (@$data) {
+            next if ref($r) ne 'HASH' || $r->{draft};
+            my ($v) = (($r->{tag_name} // '') =~ /^v($UPDATE_VER_RE)\z/) or next;
+            my ($best) = $rel ? (($rel->{tag_name} // '') =~ /^v(.*)\z/) : ();
+            $rel = $r if !$rel || _version_cmp($v, $best) > 0;
+        }
+        return { error => 'no release with a version tag (vX.Y.Z)' } if !$rel;
+    } else {
+        $rel = $data;
+        return { error => 'unexpected answer from GitHub (no JSON)' } if !$rel || ref($rel) ne 'HASH';
+    }
     my ($ver) = (($rel->{tag_name} // '') =~ /^v($UPDATE_VER_RE)\z/);
     return { error => 'latest release has no version tag (vX.Y.Z)' } if !$ver;
 
-    my $res = { latest => $ver };
+    my $res = { latest => $ver, prerelease => $rel->{prerelease} ? 1 : 0 };
     $res->{release_url} = $rel->{html_url} if ($rel->{html_url} // '') =~ m{^https://github\.com/};
     $res->{published_at} = $rel->{published_at} if ($rel->{published_at} // '') =~ /^[0-9TZ:+-]+\z/;
     foreach my $a (@{ $rel->{assets} // [] }) {
@@ -5245,14 +5504,16 @@ sub _plugin_update_info {
 
     my $method    = _plugin_install_method();
     my $installed = _plugin_installed_version($method);
+    my $channel   = _update_channel();
 
     my $cache = eval { decode_json(file_get_contents($UPDATE_CACHE)) };
-    $cache = undef if !$cache || ref($cache) ne 'HASH';
+    $cache = undef if !$cache || ref($cache) ne 'HASH' || ($cache->{channel} // 'stable') ne $channel;
     my $age = $cache && $cache->{checked_at} ? time() - $cache->{checked_at} : undef;
     my $ttl = ($cache && $cache->{error}) ? $UPDATE_TTL_ERR : $UPDATE_TTL_OK;
 
     if ($force || !defined($age) || $age < 0 || $age > $ttl) {
-        $cache = _fetch_latest_release();
+        $cache = _fetch_latest_release($channel);
+        $cache->{channel} = $channel;
         $cache->{checked_at} = time();
         eval {
             mkdir($UPDATE_CACHE_DIR);
@@ -5266,6 +5527,8 @@ sub _plugin_update_info {
         update_available => 0,
         install_method   => $method,
         checked_at       => int($cache->{checked_at} // 0),
+        channel          => $channel,
+        prerelease       => $cache->{prerelease} ? 1 : 0,
     };
     $res->{$_} = "$cache->{$_}" foreach grep { defined($cache->{$_}) } qw(latest release_url published_at deb_url sums_url error);
     $res->{update_available} = 1

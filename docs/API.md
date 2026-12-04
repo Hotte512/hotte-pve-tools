@@ -241,7 +241,7 @@ the NPMplus CT (or the CT given as `ctid`), so the tab works on every node where
 | `ip` | string | best address for port forwards: the IPv4 of the CT on a private bridge if it has a NIC there, otherwise `lan_ip` |
 | `lan_ip` | string | IPv4 on a non-private (LAN) bridge (eth0 preferred); empty for a private-only CT |
 | `private_ip`, `private_bridge` | string | IPv4 and bridge of the CT's NIC on a private bridge (no physical ports, or the bridge chosen at setup); empty if none |
-| `forward` | object | state of the tcp 80/443 forwards to `ip` on the default-route interface: `state` = `active` \| `missing` \| `conflict` \| `unavailable`, `iface`, `to_ip`, `conflicts[]` (`id`, `proto`, `dport`, `to_ip`, `to_port`), `reason` (unavailable) |
+| `forward` | object | state of the tcp 80/443 forwards to `ip` on the default-route interface: `state` = `active` \| `missing` \| `conflict` \| `unavailable`, `iface`, `to_ip`, `conflicts[]` (`id`, `proto`, `dport`, `to_ip`, `to_port`), `external[]` (texts of DNAT rules outside the plugin that also catch tcp 80/443 there, see `nat-status`), `reason` (unavailable) |
 | `installer_ref` | string | default git ref used by `proxy-create-lxc` |
 | `owner_node` | string | node the NPMplus CT runs on |
 | `error` | string | only if the state could not be determined (`pct status`, IP lookup, NPMplus health check); also logged to the journal |
@@ -341,6 +341,7 @@ the NPMplus CT. Needs `Sys.Modify` on `/`.
 | `replace` | boolean | no | 0 | remove existing 80/443 forwards of that interface that point elsewhere; without it they are an error listing them (`Port 80/443 on vmbr0 already forwards elsewhere: tcp/80 -> 10.0.0.5. Use replace to overwrite.`) |
 | `preview` | boolean | no | 0 | dry run: returns the nftables `rules` that would be added and the `replaced` forwards, changes nothing |
 | `rollback` | integer | no | 0 | revert automatically after 30-600 s unless confirmed with `safe-confirm` (same safety net as `nat-forward` on the uplink; the GUI uses 60) |
+| `ignore_external` | boolean | no | 0 | forward although a DNAT rule outside the plugin catches tcp 80/443 on that interface (that rule is not changed); without it this is an error. The preview returns them as `external[]` |
 
 Returns `{ success, message, iface, to_ip, added, replaced[] }`. Calling it again when everything is in place adds
 nothing (`added` = 0).
@@ -502,7 +503,15 @@ checked with `nft -c` and only saved if it applies.
 ### `GET nat-status` — `Sys.Audit`
 
 `{ forwards[], masquerade[], applied, nft_installed, ip_forward, interfaces[{ name, ips[], default_route }], presets[],
-hairpin, ipv6_forward, ipv6_uplink, ipv6_forward_active }`
+hairpin, ipv6_forward, ipv6_uplink, ipv6_forward_active, external[], external_errors[] }`
+
+`external[]` lists **DNAT rules outside the plugin** (read only, never changed): IPv4 `nat` table of
+`iptables-legacy-save` and `iptables-nft-save` (e.g. `post-up iptables -t nat ...` lines in `/etc/network/interfaces`;
+chain `OUTPUT` skipped) and native nftables tables other than `ip pve_homelab_nat` (rules with a `dnat` statement, chains
+with hook `output` skipped, iptables-nft compat rules read via iptables-nft-save only). Each entry:
+`{ source, iface, proto, dport, to, rule }`; an empty `iface`/`proto`/`dport` means "any" (also for negated matches).
+`external_errors[]` names sources that could not be read. Two DNAT rules for the same port both hook into prerouting
+at priority `dstnat`: only one takes effect, which one is not predictable.
 
 ### `POST nat-forward` — `Sys.Modify`
 
@@ -515,8 +524,9 @@ hairpin, ipv6_forward, ipv6_uplink, ipv6_forward_active }`
 | `dport` | string | without preset | port or range `60000-60010` |
 | `to_port` | integer | no | default: same port (not with a range) |
 | `comment` | string | no | |
-| `preview` | boolean | no | dry run: `{ preview: 1, rules[], uplink, critical[], message }` – the nftables lines that would be added (incl. hairpin), nothing is saved |
+| `preview` | boolean | no | dry run: `{ preview: 1, rules[], uplink, critical[], external[], message }` – the nftables lines that would be added (incl. hairpin), nothing is saved |
 | `force` | boolean | no | allow management ports on the uplink (see below) |
+| `ignore_external` | boolean | no | add the forward although a DNAT rule outside the plugin catches the same port (interface, protocol and port overlap, `+`/`*` interface wildcards honored); without it this is an error. The preview returns the overlapping rules as `external[]` |
 | `rollback` | integer | no | 0 (default) or 30-600 s: automatic rollback unless confirmed with `safe-confirm`; the response then contains `rollback: { id, node, expires, timeout, remaining }` |
 
 On the **uplink** (the interface with the IPv4 default route) a forward whose TCP port or range covers 22, 8006, 3128,
@@ -767,8 +777,12 @@ Both endpoints are protected (run in `pvedaemon`) and node-local (`proxyto: node
 ### `GET plugin-update` — `Sys.Audit` on `/nodes/{node}`
 
 Parameter `force` (boolean): ignore the cache. The latest release is cached in `/var/cache/hotte-pve-tools/update.json`
-(24 h; a failed check is retried after 1 h). GitHub is asked at `https://api.github.com/repos/Hotte512/hotte-pve-tools/releases/latest`
-with `User-Agent: hotte-pve-tools/<version>` (timeout 15 s, Datacenter `http_proxy` honored).
+(24 h; a failed check is retried after 1 h; a change of the channel invalidates it). GitHub is asked at
+`https://api.github.com/repos/Hotte512/hotte-pve-tools/releases/latest` (channel `stable`: final releases only) or
+`.../releases?per_page=30` (channel `beta`: the highest version of all non-draft releases, pre-releases included)
+with `User-Agent: hotte-pve-tools/<version>` (timeout 15 s, Datacenter `http_proxy` honored). Additional fields:
+`channel` (`stable` | `beta`), `prerelease` (the offered release is a pre-release). Versions compare as
+`1.2.0-alpha1 < -beta1 < -rc1 < -rc2 < -rc10 < 1.2.0`.
 
 ```json
 {
@@ -787,13 +801,19 @@ with `User-Agent: hotte-pve-tools/<version>` (timeout 15 s, Datacenter `http_pro
 rate limit, no network) the call still succeeds, `latest`/`update_available` stay unset and `error`
 holds e.g. `repository not reachable (HTTP 404)`.
 
+### `POST plugin-update-channel` — `root@pam` only, protected
+
+Parameter `channel`: `stable` or `beta`. Stored cluster-wide in `/etc/pve/homelab-tools/update-channel.json`
+(`{"channel": "beta"}`; missing file = stable). Switching back to stable never downgrades an installed pre-release.
+Returns `{ success, channel, message }`.
+
 ### `POST plugin-update` — `root@pam` only (installs a package as root), returns a UPID
 
 Worker task `homelabupdate`: re-checks the release, downloads the `.deb` asset (URL must match
 `https://github.com/Hotte512/hotte-pve-tools/releases/download/...`) and the release's `SHA256SUMS` asset to a temp
 directory, compares the SHA-256 of the `.deb` with its entry (refused when the release has no `SHA256SUMS`, no entry
 or a different checksum), verifies with
-`dpkg-deb -f` that `Package` = `hotte-pve-tools`, `Version` = release version and `Architecture` = `all`, then runs
+`dpkg-deb -f` that `Package` = `hotte-pve-tools`, `Version` = release version (tag `1.2.0-rc1` = package `1.2.0~rc1`) and `Architecture` = `all`, then runs
 `apt-get install -y` with `DEBIAN_FRONTEND=noninteractive` and `NONINTERACTIVE=1`. The package's `postinst` runs the
 installer and restarts `pvedaemon`/`pveproxy`. Refused (error before the task starts) when the plugin was installed
 with `install.sh`. Applies to the addressed node only. The checksum detects broken or swapped downloads; it comes from the same

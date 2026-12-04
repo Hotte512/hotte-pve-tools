@@ -286,6 +286,10 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                     } else {
                         html.push(me.card(gettext('Port forward 80/443'), gettext('unavailable'), 'fa-random', '#999'));
                     }
+                    if ((fw.external || []).length) {
+                        html.push(me.card(gettext('External forward 80/443'),
+                            gettext('outside the plugin') + ' (' + fw.external.length + ')', 'fa-exclamation-triangle', '#e67e22'));
+                    }
                 }
                 if (s.owner_node) {
                     html.push(me.card(gettext('Node'), s.owner_node, 'fa-server', '#3498db'));
@@ -396,6 +400,10 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                     if (replaced.length) {
                         warning = Ext.String.format(gettext('These existing forwards will be REPLACED: {0}.'), replaced.join(', ')) + ' ' + warning;
                     }
+                    var external = d.external || [];
+                    if (external.length) {
+                        warning = Ext.String.format(gettext('Port 80/443 is already forwarded by a rule outside this plugin: {0}. That rule is not changed; only one of the rules takes effect and which one is not predictable. Better remove it first (e.g. the post-up line in /etc/network/interfaces).'), external.join('; ')) + ' ' + warning;
+                    }
                     PVE.homelab.previewWindow({
                         title: gettext('Port forward 80/443'),
                         intro: Ext.String.format(
@@ -403,11 +411,16 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                             fw.iface, fw.to_ip, s.ctid),
                         lines: d.rules || [],
                         warning: warning,
-                        warnLevel: replaced.length ? 'warn' : 'info',
+                        warnLevel: replaced.length || external.length ? 'warn' : 'info',
+                        forceLabel: external.length ? gettext('Forward anyway (the external rule stays)') : undefined,
                         onApply: function(pwin) {
+                            var params = { rollback: 60, replace: conflict ? 1 : 0 };
+                            if (external.length) {
+                                params.ignore_external = 1;
+                            }
                             PVE.homelab.request({
                                 url: me.api('proxy-forward'),
-                                params: { rollback: 60, replace: conflict ? 1 : 0 },
+                                params: params,
                                 win: pwin,
                                 success: function(data) {
                                     me.showResult(true, data.message);

@@ -145,6 +145,18 @@ Still manual: 57, 60, 61, 63, 64 and the wizard dialog in the browser.
 | 71 | Block outbound HTTPS (or `force` right after expiry) with a cache present | Catalog still shown, status line warns "could not refresh, showing cached data" |
 | 72 | Logos | Appear lazily while scrolling (loaded by the browser from cdn.jsdelivr.net); a broken logo is hidden, no console errors from the plugin |
 
+**0.11.0 – external port forwards, update channel** (verified via the HTTPS API on the test host with probe rules on
+unused ports 18091-18110 and targets in 192.0.2.0/24, removed afterwards; GUI not yet in the browser):
+
+| # | Check | Expected |
+|---|-------|----------|
+| 73 | `iptables-legacy -t nat -A PREROUTING -i vmbr0 -p tcp --dport 18091 -j DNAT --to-destination 192.0.2.11:80`, an `iptables-nft` udp rule without interface, a native nft table with `tcp dport { 18092, 18100-18110 } dnat`; *Port Forwarding* | Table *Port forwards outside this plugin* lists the 3 rules (source, interface/any, protocol, port, target); hint on top; no duplicates |
+| 74 | *Add* tcp 18092 / 18095-18105 on vmbr0, udp 18093 on vmbr1 | Preview warns with the external rule; *Add* only with *Add the forward anyway*; tcp 18093 or 18091 on vmbr1 → no warning, applied directly. API without `ignore_external` → error |
+| 75 | Reverse Proxy with an external 80/443 DNAT on the uplink (only on a host where this is harmless) | Card *External forward 80/443*; preview warns, *Forward anyway* needed |
+| 76 | Overview → *Channel* *Beta*, confirm; *Check now* | Newest release incl. pre-releases offered, badge "(pre-release)" for an rc; orange beta hint; `/etc/pve/homelab-tools/update-channel.json` = beta. Non-root: field disabled; API token → "Only root@pam" |
+| 77 | Beta: update from a final release to `v<next>-rc1`, then channel *Stable* | Update installs package `<next>~rc1`; on Stable no downgrade is offered |
+| 78 | Community Scripts: *Copy command* / *Open Shell* | Window with the selected command and paste hints; *Open Shell* also copies and opens the shell; paste with right-click / Shift+Insert / Ctrl+Shift+V works |
+
 Optional backup stress test: start a backup, then *Force Kill* → only that
 backup's processes die, `qm config <vmid>` shows no `lock: backup` afterwards.
 
