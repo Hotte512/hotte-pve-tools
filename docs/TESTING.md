@@ -113,7 +113,7 @@ console (F12) and select the node.
 
 `bash tests/safe-apply-test.sh` runs 52-54, 56, 58, 59 (API part), 62 and 65 automatically over the HTTPS API with a
 temporary token (takes about 6 minutes, refuses to run with the datacenter firewall on). Verified on the test host
-2026-12-04: all PASS. Also verified there by hand in the browser: 52, 55 (dialog back after F5) and *Revert now*.
+2026-12-04: all PASS (also with the pre-release v0.10.1-rc1 installed as .deb). Also verified there by hand in the browser: 52, 55 (dialog back after F5) and *Revert now*.
 Still manual: 57, 60, 61, 63, 64 and the wizard dialog in the browser.
 
 | # | Check | Expected |

@@ -9,6 +9,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+- `tests/safe-apply-test.sh` no longer fails when reverted snapshots of an earlier run are still present
+  (checks only the snapshots of the current run and the state of its own rollback ID).
+
 ---
 
 ## [0.10.1] - pre-release v0.10.1-rc1 (2026-12-04), final release after the test on a real host

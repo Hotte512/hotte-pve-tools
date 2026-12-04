@@ -24,12 +24,17 @@ field() { F="$1" perl -MJSON -0ne 'my $d=eval{decode_json($_)}; my $v=$d; for my
 nft18080() { nft list table ip pve_homelab_nat 2>/dev/null | grep 'dport 18080' | grep -vc 'ip daddr'; }
 timers() { systemctl list-timers --all --no-legend 'pve-homelab-rollback-*' 2>/dev/null | wc -l; }
 dirs() { ls /var/lib/pve-homelab-tools/rollback 2>/dev/null | tr '\n' ' '; }
+# snapshots created since the start of this run (older ones from earlier runs may still exist)
+newdirs() { ls /var/lib/pve-homelab-tools/rollback 2>/dev/null | awk -v t="$T0" -F- '$1 >= t' | tr '\n' ' '; }
+# state of one rollback id in safe-pending
+state_of() { api GET homelab-tools/safe-pending | I="$1" perl -MJSON -0ne 'my $d=decode_json($_)->{data}; print join("", map { $_->{state} } grep { $_->{id} eq $ENV{I} } @$d)'; }
 fwd_id() { api GET homelab-tools/nat-status | perl -MJSON -0ne 'my $d=decode_json($_)->{data}; print join(" ", map { $_->{id} } grep { $_->{dport} eq "18080" } @{$d->{forwards}})'; }
 ok() { echo "PASS $*"; }
 bad() { echo "FAIL $*"; }
 check() { if [ "$1" = "$2" ]; then ok "$3 ($1)"; else bad "$3 (got '$1', want '$2')"; fi; }
 
 SINCE=$(date '+%Y-%m-%d %H:%M:%S')
+T0=$(date +%s)
 cp /etc/network/interfaces /root/t-interfaces.before
 cp /etc/pve/homelab-tools/nat/$N.json /root/t-nat.before
 cp /etc/pve-homelab-tools/nat.nft /root/t-nft.before
@@ -46,7 +51,7 @@ R=$(api POST homelab-tools/nat-forward -d iface=$UP -d dport=22 -d to_ip=10.10.1
 check "$(echo "$R" | field data)" "" "port 22 refused"
 R=$(api POST homelab-tools/nat-forward -d iface=$UP -d dport=8000-8010 -d to_ip=10.10.10.250 -d rollback=60); echo "$R" | head -c 300; echo
 check "$(echo "$R" | field data)" "" "8000-8010 refused"
-check "$(dirs)" "" "no snapshot left after refusals"
+check "$(newdirs)" "" "no snapshot left after refusals"
 
 echo "== 52 forward with rollback, let it expire"
 R=$(api POST homelab-tools/nat-forward -d iface=$UP -d dport=18080 -d to_ip=10.10.10.250 -d rollback=60 -d comment=safetest)
@@ -57,7 +62,7 @@ nft list table ip pve_homelab_nat | grep 18080
 check "$(nft18080)" 1 "forward active"
 check "$(timers)" 1 "one timer"
 P=$(api GET homelab-tools/safe-pending); echo "$P"
-check "$(echo "$P" | field data.0.state)" pending "safe-pending shows pending"
+check "$(state_of "$ID")" pending "safe-pending shows pending"
 
 echo "== 58 second change while pending"
 R=$(api POST homelab-tools/nat-forward -d iface=$UP -d dport=18081 -d to_ip=10.10.10.250 -d rollback=60); echo "$R" | head -c 300; echo
@@ -71,7 +76,7 @@ cmp -s /etc/pve/homelab-tools/nat/$N.json /root/t-nat.before && ok "nat json ide
 cmp -s /etc/pve-homelab-tools/nat.nft /root/t-nft.before && ok "nat.nft identical" || bad "nat.nft differs"
 check "$(timers)" 0 "no timer left"
 P=$(api GET homelab-tools/safe-pending); echo "$P"
-check "$(echo "$P" | field data.0.state)" reverted "safe-pending shows reverted"
+check "$(state_of "$ID")" reverted "safe-pending shows reverted"
 journalctl -t pve-homelab-tools --since "$SINCE" --no-pager -o cat | tail -3
 
 echo "== 54 revert now"
