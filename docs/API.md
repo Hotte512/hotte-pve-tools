@@ -187,7 +187,7 @@ Stop, force-kill, or clean up a backup task.
 2. `SIGKILL` child processes first (tar, zstd, ...), then the worker
 3. For VMs: send `backup-cancel` to QEMU (the backup job runs inside QEMU)
 4. Remove a stale `lock: backup` with `qm unlock` / `pct unlock`
-5. Clean up vzdump temp files from `/var/tmp/`
+5. Remove leftover vzdump temp files (also for multi-guest jobs). Before killing, the plugin reads storage, `--dumpdir`, `--tmpdir` and the guest list (or `--all`) from the process command line, the task log line "starting new backup job: vzdump ..." and `/etc/vzdump.conf`; the storage is resolved to its backup directory (directory storages; PBS: local tmpdir only), plus `/var/tmp`. Only these exact names are removed: `vzdump-(qemu|lxc)-<vmid>-<YYYY_MM_DD-HH_MM_SS>.tmp` (directory), `...dat` (partial archive) and `vzdumptmp<pid>_<vmid>` (directory), and only if modified after the task start. Final archives and logs are never touched. For `--all` jobs nothing is removed while another vzdump process runs.
 
 #### `clean-locks` — Lock cleanup only (no process killing)
 1. Refused while any vzdump task runs on the node (unless `force`)
@@ -199,9 +199,12 @@ Stop, force-kill, or clean up a backup task.
     "success": true,
     "message": "Killed PIDs: 4660, 4661, 4662. Cleaned locks: /run/lock/pve-backup-100.lock.",
     "killed_pids": "4660,4661,4662",
-    "cleaned_locks": "/run/lock/pve-backup-100.lock"
+    "cleaned_locks": "/run/lock/pve-backup-100.lock",
+    "cleaned_files": ["/var/lib/vz/dump/vzdump-qemu-100-2026_12_03-10_00_00.tmp", "/var/lib/vz/dump/vzdump-qemu-100-2026_12_03-10_00_00.dat"]
 }
 ```
+
+`cleaned_files` (array of paths) is only filled by `kill`.
 
 ---
 
@@ -235,9 +238,13 @@ the NPMplus CT (or the CT given as `ctid`), so the tab works on every node where
 | `npmplus_running` | boolean | `GET /api` inside the CT answers |
 | `admin_setup` | boolean | NPMplus already has an admin account |
 | `credentials_set` | boolean | plugin login is stored |
-| `ip` | string | first IPv4 of the CT |
+| `ip` | string | best address for port forwards: the IPv4 of the CT on a private bridge if it has a NIC there, otherwise `lan_ip` |
+| `lan_ip` | string | IPv4 on a non-private (LAN) bridge (eth0 preferred); empty for a private-only CT |
+| `private_ip`, `private_bridge` | string | IPv4 and bridge of the CT's NIC on a private bridge (no physical ports, or the bridge chosen at setup); empty if none |
+| `forward` | object | state of the tcp 80/443 forwards to `ip` on the default-route interface: `state` = `active` \| `missing` \| `conflict` \| `unavailable`, `iface`, `to_ip`, `conflicts[]` (`id`, `proto`, `dport`, `to_ip`, `to_port`), `reason` (unavailable) |
 | `installer_ref` | string | default git ref used by `proxy-create-lxc` |
 | `owner_node` | string | node the NPMplus CT runs on |
+| `error` | string | only if the state could not be determined (`pct status`, IP lookup, NPMplus health check); also logged to the journal |
 
 ### `POST /nodes/{node}/homelab-tools/proxy-config`
 
@@ -299,13 +306,44 @@ NPMplus web UI (`https://<ct-ip>:81`), then the login is entered with `proxy-con
 | `vlan` | integer | no | – | |
 | `ip` | string | no | `dhcp` | IPv4/CIDR or `dhcp` |
 | `gateway` | string | static IP | – | |
+| `network` | `private` \| `lan` \| `both` | no | `lan` | `lan`: one NIC from `bridge`/`vlan`/`ip`/`gateway` (old behaviour). `private`: one NIC on `private_bridge` with static `private_ip`, gateway = bridge address; `bridge`/`vlan`/`ip`/`gateway` are ignored; needs a masquerade rule for the subnet (the installer needs internet). `both`: LAN NIC as `eth0` for the install, then `pct set -net1 name=eth1,bridge=<private_bridge>,ip=<private_ip>` after the installer |
+| `private_bridge` | string | `private`/`both` | – | bridge with an IPv4 address on the node (gateway of the private network) |
+| `private_ip` | string | `private`/`both` | – | static IPv4/CIDR inside the bridge subnet, not in use (host interfaces, static `ip=` of all guest configs) |
 | `acme-email` | string | no | – | Let's Encrypt e-mail |
 | `crowdsec`, `unifi-guard` | boolean | no | 0 | optional components of the installer |
 | `auto-update` | boolean | no | 1 | daily image updates in the CT |
 | `installer-ref` | string | no | pinned commit | git commit/branch of the installer |
 
 The container is unprivileged, starts on boot, and gets the installer's default size (cores/RAM/disk).
+The call runs on `{node}` (`proxyto => node`); the CT is created there. After a successful install `npmplus.json`
+additionally stores `network`, `private_bridge`, `private_ip`.
 Permissions: `Sys.Modify` on `/` and `VM.Allocate` on `/vms/{ctid}`.
+
+### `GET /nodes/{node}/homelab-tools/proxy-network`
+
+Bridges of the node as network choices for `proxy-create-lxc`. Needs `Sys.Audit` on `/nodes/{node}`.
+
+| Field | Description |
+|---|---|
+| `bridges[]` | `name`, `ips`, `address`, `cidr` (first IPv4 of the bridge), `ports` (number of non-guest ports), `private` (no ports), `default_route`, `masquerade[]` (rules covering the bridge subnet), `internet` (a masquerade rule exists), `gateway` (= `address`), `suggested_ip` (next free `a.b.c.d/len`, private bridges only) |
+| `default_bridge` | bridge with the default route (LAN choice) |
+| `private_bridge` | suggested private bridge: first private one with masquerade, else the first private one |
+
+### `POST /nodes/{node}/homelab-tools/proxy-forward`
+
+One click: forwards **tcp 80 and 443** of the default-route interface of the node to the NPMplus CT (`ip` of
+`proxy-status`, i.e. its private IP if it has one) and enables hairpin NAT. Uses the same internal NAT functions and
+lock as `nat-forward` (comment `NPMplus (CT <id>)`); port 81 (admin UI) is never forwarded. Forwarded to the node of
+the NPMplus CT. Needs `Sys.Modify` on `/`.
+
+| Parameter | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `replace` | boolean | no | 0 | remove existing 80/443 forwards of that interface that point elsewhere; without it they are an error listing them (`Port 80/443 on vmbr0 already forwards elsewhere: tcp/80 -> 10.0.0.5. Use replace to overwrite.`) |
+| `preview` | boolean | no | 0 | dry run: returns the nftables `rules` that would be added and the `replaced` forwards, changes nothing |
+| `rollback` | integer | no | 0 | revert automatically after 30-600 s unless confirmed with `safe-confirm` (same safety net as `nat-forward` on the uplink; the GUI uses 60) |
+
+Returns `{ success, message, iface, to_ip, added, replaced[] }`. Calling it again when everything is in place adds
+nothing (`added` = 0).
 
 ### `POST /nodes/{node}/homelab-tools/proxy-pve-route`
 
@@ -356,6 +394,16 @@ The GUI then uses the native API of the node (as *Node → Certificates → ACME
 | `preset` | enum | yes | `webserver`, `ssh`, `mail`, `dns`, `database`, `monitoring`, `pveaccess`, `cluster`, `pbs`, `ping`, `wireguard`, `lockdown` |
 | `scope` | enum | no | `cluster` (default, cluster.fw) or `host` (host.fw of `{node}`); `lockdown` is always cluster |
 | `source` | string | for `cluster`, `lockdown` | IP, CIDR or `+ipset` the rules are limited to |
+| `preview` | boolean | no | change nothing, return `{ preview: 1, file, changes[] }` (lines that would be written); for `lockdown` also `client_ip`, `client_in_source` |
+| `force` | boolean | no | `lockdown` only: apply although the requesting client IP is not inside `source` |
+| `rollback` | integer | no | `lockdown` only: 0 (default) or 30-600 s – automatic rollback unless confirmed with `safe-confirm` (see *Safe apply*) |
+
+**Lockdown client check:** the request is refused (unless `force`) if the IP address of the client
+(`RPCEnvironment::get_client_ip`, pveproxy passes the browser address to pvedaemon in the `PVEClientIP` header) is not
+inside `source`. Requests without client IP (`pvesh` on the host) and from localhost are always allowed. Behind a
+reverse proxy the address of the proxy is checked – which is also the address the firewall sees.
+The endpoint has no `proxyto`: it runs on the node that received the request, the rollback snapshot is stored there
+(`rollback.node` in the response).
 
 Rules are inserted at the top of `[RULES]` under the cluster/host firewall lock, tagged
 `# <label> (homelab-preset:<id>)`; identical lines are skipped. `lockdown` writes
@@ -363,7 +411,8 @@ Rules are inserted at the top of `[RULES]` under the cluster/host firewall lock,
 `policy_in: DROP` (previous value saved in `/etc/pve/homelab-tools/firewall-state.json`). It refuses to overwrite a
 `local_network` alias not created by the plugin.
 
-**Response:** `{ success, message, rules_added }`
+**Response:** `{ success, message, rules_added, rollback? }` – `rollback` is `{ id, node, expires, timeout, remaining }`
+when `rollback` was set.
 
 ### `DELETE /nodes/{node}/homelab-tools/firewall-preset`
 
@@ -466,6 +515,13 @@ hairpin, ipv6_forward, ipv6_uplink, ipv6_forward_active }`
 | `dport` | string | without preset | port or range `60000-60010` |
 | `to_port` | integer | no | default: same port (not with a range) |
 | `comment` | string | no | |
+| `preview` | boolean | no | dry run: `{ preview: 1, rules[], uplink, critical[], message }` – the nftables lines that would be added (incl. hairpin), nothing is saved |
+| `force` | boolean | no | allow management ports on the uplink (see below) |
+| `rollback` | integer | no | 0 (default) or 30-600 s: automatic rollback unless confirmed with `safe-confirm`; the response then contains `rollback: { id, node, expires, timeout, remaining }` |
+
+On the **uplink** (the interface with the IPv4 default route) a forward whose TCP port or range covers 22, 8006, 3128,
+5900-5999 or 60000-60050 is refused unless `force=1` (UDP-only forwards are not checked). The GUI previews every
+uplink forward and applies it with `rollback=60`.
 
 ### `DELETE nat-forward` — parameter `id`
 
@@ -485,14 +541,69 @@ hairpin, ipv6_forward, ipv6_uplink, ipv6_forward_active }`
 
 ## Network Wizard
 
-GUI only, no own endpoints. It uses the native PVE network API and the NAT endpoints above:
+GUI only. It uses the native PVE network API, the NAT endpoints above and *Safe apply*:
 
 1. `POST /nodes/{node}/network` (type `bridge`, `iface`, `cidr`, optional `cidr6`, `autostart`, `comments`, no `bridge_ports`)
-2. `PUT /nodes/{node}/network` (apply, returns a UPID)
-3. `POST nat-masquerade` (source = bridge network, comment = bridge name), if enabled
-4. `POST nat-options` (`hairpin`; `ipv6_forward` + `ipv6_uplink` when an IPv6 address is set)
+2. `GET /nodes/{node}/network` → `changes` (diff `interfaces` → `interfaces.new`) is shown with the NAT rules as
+   preview; *Cancel* = `DELETE /nodes/{node}/network` (drops the pending change)
+3. `POST safe-begin` (`kind=network`, `timeout=180` as safety net while the steps run)
+4. `PUT /nodes/{node}/network` (apply, returns a UPID; the GUI polls `GET /nodes/{node}/tasks/{upid}/status`)
+5. `POST nat-masquerade` (source = bridge network, comment = bridge name), if enabled
+6. `POST nat-options` (`hairpin`; `ipv6_forward` + `ipv6_uplink` when an IPv6 address is set)
+7. `POST safe-arm` (`timeout=60`) → countdown dialog → `safe-confirm` or `safe-revert`.
+   If a step fails, the GUI calls `safe-revert` at once.
 
-The wizard refuses to start while `GET /nodes/{node}/network` reports pending changes.
+The wizard refuses to start while `GET /nodes/{node}/network` reports pending changes. Client-side checks: the new
+network must not overlap an existing interface address; a non-RFC-1918 network needs an extra confirmation.
+
+## Safe apply (automatic rollback)
+
+Per node (`proxyto => 'node'`, protected). Changes that can cut the connection are applied with a snapshot and a
+timer **outside** pvedaemon/pveproxy:
+
+- Snapshot directory `/var/lib/pve-homelab-tools/rollback/<id>/` (`<id>` = `<epoch>-<8 hex>`): `files/<n>` copies,
+  `meta.json`, generated `revert.sh` (only constant paths), marker `armed`, after a revert `reverted`.
+- Timer: `systemd-run --unit=pve-homelab-rollback-<id>-<expires> --on-active=<timeout>s /bin/sh …/revert.sh`
+  (transient unit, gone after a reboot).
+- `revert.sh` takes `flock` on `<id>/lock` (same lock as `safe-confirm`), restores/removes the files and reloads:
+
+| kind | files | reload |
+|---|---|---|
+| `network` | `/etc/network/interfaces` + everything of `nat` | `rm interfaces.new`, `ifreload -a`, then NAT |
+| `nat` | `nat/<node>.json`, `nat.nft`, `99-pve-homelab-nat.conf`, `99-pve-homelab-ipv6.conf` | `nft -f nat.nft` (or delete the table), unit removed if it did not exist, `ip_forward`/IPv6 forwarding sysctls reset |
+| `firewall` | `/etc/pve/firewall/cluster.fw`, `firewall-state.json` | none, pve-firewall reads `cluster.fw` within 10 s |
+
+Only one pending rollback per node; a second `safe-begin` (or a write with `rollback`) is refused until the first is
+kept or reverted. Finished snapshots are removed after one hour.
+
+### `GET safe-pending` — `Sys.Audit` on `/nodes/{node}`
+
+`[{ id, kind, node, description, user, created, expires, timeout, remaining, state, timer_active, reverted_at }]`,
+`state` = `pending` | `reverted` | `unknown`. `timer_active=0` with `state=pending`: the timer is gone (reboot) –
+keep or revert by hand.
+
+### `POST safe-begin` — `Sys.Modify` on `/nodes/{node}`
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `kind` | `network` \| `nat` | yes | what to snapshot |
+| `description` | string | no | shown in the dialog |
+| `timeout` | integer | no | 30-600, default 60 |
+
+**Response:** `{ id, node, expires, timeout, remaining }`
+
+### `POST safe-arm` — `Sys.Modify`
+
+Parameters `id`, `timeout` (30-600, default 60): restarts the countdown (new transient unit). Same response.
+
+### `POST safe-confirm` — `Sys.Modify`
+
+Parameter `id`: keep the change – stops the timer and deletes the snapshot. Fails with "Too late" if the revert
+already ran. Firewall rollbacks additionally need `Sys.Modify` on `/`.
+
+### `POST safe-revert` — `Sys.Modify`
+
+Parameter `id`: stops the timer and runs `revert.sh` now (`systemd-run --wait`, outside pvedaemon).
 
 ## IP Overview
 
@@ -500,7 +611,20 @@ The wizard refuses to start while `GET /nodes/{node}/network` reports pending ch
 
 `{ guests: [{ vmid, name, type, running, net, bridge, vlan, mac, config_ip, live_ips[], duplicate, firewall }],
 host: [{ name, ips[], default_route }] }`. Live IPs come from the QEMU guest agent (only if `agent` is enabled) and
-`lxc-info`. `duplicate` lists addresses that are used by more than one guest/host interface.
+`nsenter` (network namespace of the CT init process, mapped to the NIC by MAC). `duplicate` lists addresses that are
+used by more than one guest/host interface.
+
+Per row also: `live_status` (`agent` | `agent-off` = agent not enabled in the VM config | `agent-error` | `lxc` |
+`stopped`), `live_error` (reason, empty if none; also set for `lxc` if the CT lookup failed), `effective_ip` (the
+static configured IPv4, or the live IPv4 if the config says dhcp/auto/manual/empty) and `effective_source`
+(`config` | `live` | empty).
+
+### `GET guest-ips` — `Sys.Audit` on `/nodes/{node}`, protected, proxied
+
+Optional parameter `bridge` (only interfaces on this bridge). Returns
+`[{ vmid, name, type, running, live_status, live_error, ips: [{ ip, source: config|live, bridge, net }] }]`; `ip` is
+IPv4 without prefix. Used by the guest picker of the *Add port forward* dialog. The guest agent is only asked if
+`agent` is enabled (timeout 4 s per VM).
 
 ## Disk Health
 
@@ -516,6 +640,30 @@ pools: [{ name, health, size, alloc, free, frag, cap, scan, errors }], smartctl 
 
 `{ certificates: [{ source, name, domains, issuer, subject, notafter, days_left, file }], note }` — PVE certificates
 of all nodes, the cluster CA and NPMplus certificates (only on the node that runs the NPMplus CT, otherwise `note`).
+
+## Community Scripts
+
+### `GET community-scripts` — `Sys.Audit` on `/nodes/{node}`, protected, proxied
+
+Parameter: `force` (boolean, optional) refreshes the cache; ignored while the cache is younger than 60 s.
+
+Catalog of community-scripts/ProxmoxVE. Metadata comes from the public PocketBase API `https://db.community-scripts.org`
+(not versioned, so the parser is tolerant) and is cached for 24 h in `/var/cache/hotte-pve-tools/community-scripts.json`.
+If the refresh fails, the stale cache is returned with `stale: 1` and `error`; without a cache the call fails.
+Requests use the User-Agent `hotte-pve-tools/<version>` and are retried (3 tries) on 400/429/5xx.
+
+`{ scripts: [{ slug, name, description, type (lxc|vm|addon|pve|turnkey|other), categories[], logo, website, documentation,
+page, port, updateable, privileged, default_user, default_passwd, execute_in[], notes: [{type (info|warning|danger), text}],
+resources: {cpu, ram (MB), hdd (GB), os, version}, version, updated, variants: [{id (default|alpine), label, command,
+resources, config_path}], disabled, disable_message, dev }], categories: [{name, icon, sort_order, count}], total,
+skipped, fetched, source, project, license, cached, stale, error }`.
+
+Scripts with `platforms` lacking `pve` and deleted scripts are dropped; disabled ones are kept (flag `disabled`, no
+variants). `command` is built server-side from the validated slug/script path (`[a-z0-9._/-]`, no `..`) as
+`bash -c "$(curl -fsSL https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/<dir>/<file>.sh)"`
+(`dir`: lxc→`ct`, vm→`vm`, pve→`tools/pve`, addon→`tools/addon`, turnkey→`turnkey`; scripts flagged `dev` come from the
+`ProxmoxVED` repository; the Alpine variant is prefixed with `var_os=alpine ` unless it has its own script).
+The API never executes a command.
 
 ---
 
@@ -608,6 +756,45 @@ Disable or re-enable HA services.
     "message": "pve-ha-crm: disabled and stopped. pve-ha-lrm: disabled and stopped."
 }
 ```
+
+---
+
+## Plugin Update
+
+Update check against the GitHub Releases of `Hotte512/hotte-pve-tools` and 1-click update of the `.deb` package.
+Both endpoints are protected (run in `pvedaemon`) and node-local (`proxyto: node`).
+
+### `GET plugin-update` — `Sys.Audit` on `/nodes/{node}`
+
+Parameter `force` (boolean): ignore the cache. The latest release is cached in `/var/cache/hotte-pve-tools/update.json`
+(24 h; a failed check is retried after 1 h). GitHub is asked at `https://api.github.com/repos/Hotte512/hotte-pve-tools/releases/latest`
+with `User-Agent: hotte-pve-tools/<version>` (timeout 15 s, Datacenter `http_proxy` honored).
+
+```json
+{
+    "installed": "0.9.0",
+    "latest": "0.10.0",
+    "update_available": true,
+    "release_url": "https://github.com/Hotte512/hotte-pve-tools/releases/tag/v0.10.0",
+    "published_at": "2026-12-10T08:00:00Z",
+    "deb_url": "https://github.com/Hotte512/hotte-pve-tools/releases/download/v0.10.0/hotte-pve-tools_0.10.0_all.deb",
+    "checked_at": 1796000000,
+    "install_method": "deb"
+}
+```
+
+`install_method` is `deb` (dpkg package installed) or `manual` (`install.sh`). If GitHub is not reachable (private
+repository: HTTP 404/403, no network) the call still succeeds, `latest`/`update_available` stay unset and `error`
+holds e.g. `repository not reachable (HTTP 404)`.
+
+### `POST plugin-update` — `root@pam` only (installs a package as root), returns a UPID
+
+Worker task `homelabupdate`: re-checks the release, downloads the `.deb` asset (URL must match
+`https://github.com/Hotte512/hotte-pve-tools/releases/download/...`) to a temp directory, verifies with
+`dpkg-deb -f` that `Package` = `hotte-pve-tools`, `Version` = release version and `Architecture` = `all`, then runs
+`apt-get install -y` with `DEBIAN_FRONTEND=noninteractive` and `NONINTERACTIVE=1`. The package's `postinst` runs the
+installer and restarts `pvedaemon`/`pveproxy`. Refused (error before the task starts) when the plugin was installed
+with `install.sh`. Applies to the addressed node only. No signature check beyond HTTPS to github.com.
 
 ---
 

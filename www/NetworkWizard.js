@@ -7,7 +7,9 @@
  *   - network reload (native PVE API, task)
  *   - masquerading of the private network via the uplink (Port Forwarding module)
  *   - optional hairpin NAT and IPv6 forwarding
- * Existing interfaces are never changed.
+ * Existing interfaces are never changed. Before applying, the pending changes
+ * (diff of /etc/network/interfaces) and the NAT rules are shown; the change is
+ * applied with automatic rollback (safe-begin / safe-arm, 60 s countdown).
  *
  * Integrates into: Node -> Hotte Lab Tools -> "Network Wizard"
  * APIs: native /nodes/{node}/network, plugin nat-status / nat-masquerade / nat-options
@@ -24,7 +26,9 @@ Ext.define('PVE.homelab.NetworkWizardPanel', {
         xclass: 'Ext.app.ViewController',
 
         init: function() {
-            this.load();
+            var me = this;
+            me.load();
+            PVE.homelab.safeCheckPending(me.node(), function() { me.load(); });
         },
 
         node: function() {
@@ -184,54 +188,32 @@ Ext.define('PVE.homelab.NetworkWizardPanel', {
                         gettext('Part of the IPv6 prefix routed to this host (Hetzner: the /64 of the server; use a smaller part such as a /80 here and keep the main address on the uplink). Enables IPv6 forwarding.') + '</div>',
                 },
                 { xtype: 'textfield', name: 'comments', fieldLabel: gettext('Comment'), value: 'private NAT network (Hotte Lab Tools)' },
-            ], gettext('Create'), function(values, win) {
+            ], gettext('Next'), function(values, win) {
+                var clash = me.findOverlap(values.cidr);
+                if (clash) {
+                    Ext.Msg.alert(gettext('Error'), Ext.htmlEncode(Ext.String.format(
+                        gettext('The network {0} overlaps with {1}. Choose another network, e.g. 10.10.10.1/24.'),
+                        me.networkOf(values.cidr), clash)));
+                    return;
+                }
+                if (!me.isPrivate(values.cidr)) {
+                    Ext.Msg.confirm(gettext('Not a private network'), Ext.htmlEncode(Ext.String.format(
+                        gettext('{0} is not a private network (RFC 1918: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16). Addresses outside these ranges belong to someone on the internet and become unreachable for the guests. Continue anyway?'),
+                        me.networkOf(values.cidr))), function(btn) {
+                        if (btn === 'yes') {
+                            me.create(values, win);
+                        }
+                    });
+                    return;
+                }
                 me.create(values, win);
             });
         },
 
+        // Step 1: create the bridge (pending change only), then show the preview
         create: function(values, win) {
             var me = this;
             var base = '/nodes/' + encodeURIComponent(me.node()) + '/network';
-            var source = me.networkOf(values.cidr);
-            var steps = [];
-
-            var fail = function(r) {
-                win.unmask();
-                Ext.Msg.alert(gettext('Error'), r.htmlStatus);
-                me.load();
-            };
-            var natStep = function() {
-                var calls = [];
-                if (values.masquerade == 1) {
-                    calls.push({ url: me.api('nat-masquerade'), params: { source: source, oif: values.uplink, comment: values.iface } });
-                }
-                var opts = {};
-                if (values.masquerade == 1) {
-                    opts.hairpin = values.hairpin == 1 ? 1 : 0;
-                }
-                if (values.cidr6) {
-                    opts.ipv6_forward = 1;
-                    opts.ipv6_uplink = values.uplink;
-                }
-                if (Object.keys(opts).length) {
-                    calls.push({ url: me.api('nat-options'), params: opts });
-                }
-                var next = function() {
-                    var c = calls.shift();
-                    if (!c) {
-                        win.close();
-                        me.setStatus(PVE.homelab.resultHtml(true, Ext.String.format(gettext('Network {0} created.'), values.iface) + ' ' + steps.join(', ')));
-                        me.load();
-                        return;
-                    }
-                    Proxmox.Utils.API2Request({
-                        url: c.url, method: 'POST', params: c.params, failure: fail,
-                        success: function() { next(); },
-                    });
-                };
-                next();
-            };
-
             var params = {
                 type: 'bridge',
                 iface: values.iface,
@@ -250,31 +232,216 @@ Ext.define('PVE.homelab.NetworkWizardPanel', {
                 url: base,
                 method: 'POST',
                 params: params,
-                failure: fail,
+                failure: function(r) {
+                    win.unmask();
+                    Ext.Msg.alert(gettext('Error'), r.htmlStatus);
+                    me.load();
+                },
                 success: function() {
-                    steps.push(gettext('bridge created'));
+                    Proxmox.Utils.API2Request({
+                        url: base,
+                        method: 'GET',
+                        failure: function(r) {
+                            win.close();
+                            me.discard(gettext('Could not read the pending changes') + ': ' + r.htmlStatus);
+                        },
+                        success: function(r) {
+                            win.close();
+                            me.preview(values, r.result.changes || '');
+                        },
+                    });
+                },
+            });
+        },
+
+        // Cancel: drop the pending network changes (DELETE /network = "Revert" in System -> Network)
+        discard: function(errorHtml) {
+            var me = this;
+            Proxmox.Utils.API2Request({
+                url: '/nodes/' + encodeURIComponent(me.node()) + '/network',
+                method: 'DELETE',
+                callback: function() {
+                    if (errorHtml) {
+                        Ext.Msg.alert(gettext('Error'), errorHtml);
+                    }
+                    me.load();
+                },
+            });
+        },
+
+        // Step 2: show diff + NAT rules, second confirmation
+        preview: function(values, changes) {
+            var me = this;
+            var nat = me.natPreview(values);
+            var lines = [gettext('Network configuration') + ' (/etc/network/interfaces):', '', changes || gettext('(no changes)')];
+            if (nat.length) {
+                lines.push('', gettext('NAT rules') + ':', '');
+                lines = lines.concat(nat);
+            }
+            PVE.homelab.previewWindow({
+                title: Ext.String.format(gettext('Create {0}: preview'), values.iface),
+                intro: gettext('These changes will be applied. Existing interfaces stay as they are.'),
+                lines: lines,
+                warning: gettext('After applying you have 60 seconds to confirm that the host is still reachable; otherwise the previous network and NAT configuration is restored automatically.'),
+                warnLevel: 'info',
+                applyText: gettext('Apply'),
+                onCancel: function() {
+                    me.discard();
+                },
+                onApply: function(pwin) {
+                    Ext.Msg.confirm(gettext('Apply network configuration'),
+                        Ext.htmlEncode(Ext.String.format(gettext('Apply the new network {0} now? It is reverted automatically unless you confirm within 60 seconds.'), values.iface)),
+                        function(btn) {
+                            if (btn === 'yes') {
+                                me.apply(values, pwin);
+                            }
+                        });
+                },
+            });
+        },
+
+        // Step 3: snapshot + rollback timer, reload network, NAT, then restart the countdown
+        apply: function(values, win) {
+            var me = this;
+            var node = me.node();
+            var base = '/nodes/' + encodeURIComponent(node) + '/network';
+            var source = me.networkOf(values.cidr);
+            var rb = null;
+
+            var fail = function(msgHtml) {
+                var done = function(extra) {
+                    if (win && !win.destroyed) {
+                        win.close();
+                    }
+                    Ext.Msg.alert(gettext('Error'), msgHtml + (extra ? '<br><br>' + extra : ''));
+                    me.load();
+                };
+                if (!rb) {
+                    done();
+                    return;
+                }
+                win.mask(gettext('Reverting ...'));
+                Proxmox.Utils.API2Request({
+                    url: me.api('safe-revert'),
+                    method: 'POST',
+                    params: { id: rb.id },
+                    timeout: 200000,
+                    success: function() { done(Ext.htmlEncode(gettext('The previous configuration was restored.'))); },
+                    failure: function(r) { done(Ext.htmlEncode(gettext('Automatic revert failed, the rollback timer restores it')) + ': ' + r.htmlStatus); },
+                });
+            };
+
+            var natCalls = function() {
+                var calls = [];
+                if (values.masquerade == 1) {
+                    calls.push({ url: me.api('nat-masquerade'), params: { source: source, oif: values.uplink, comment: values.iface } });
+                }
+                var opts = {};
+                if (values.masquerade == 1) {
+                    opts.hairpin = values.hairpin == 1 ? 1 : 0;
+                }
+                if (values.cidr6) {
+                    opts.ipv6_forward = 1;
+                    opts.ipv6_uplink = values.uplink;
+                }
+                if (Object.keys(opts).length) {
+                    calls.push({ url: me.api('nat-options'), params: opts });
+                }
+                return calls;
+            };
+
+            var confirmStep = function() {
+                win.mask(gettext('Starting the 60 s countdown...'));
+                Proxmox.Utils.API2Request({
+                    url: me.api('safe-arm'),
+                    method: 'POST',
+                    params: { id: rb.id, timeout: 60 },
+                    failure: function(r) { fail(r.htmlStatus); },
+                    success: function(r) {
+                        win.close();
+                        PVE.homelab.safeConfirm(r.result.data, {
+                            title: gettext('Keep the new network?'),
+                            text: Ext.String.format(gettext('Network {0} was created and NAT is set up.'), values.iface),
+                            onDone: function(result) {
+                                me.setStatus(PVE.homelab.resultHtml(result === 'kept', result === 'kept'
+                                    ? Ext.String.format(gettext('Network {0} created.'), values.iface)
+                                    : Ext.String.format(gettext('Network {0} was reverted.'), values.iface)));
+                                me.load();
+                            },
+                        });
+                    },
+                });
+            };
+
+            var nextNat = function(calls) {
+                var c = calls.shift();
+                if (!c) {
+                    confirmStep();
+                    return;
+                }
+                Proxmox.Utils.API2Request({
+                    url: c.url, method: 'POST', params: c.params,
+                    failure: function(r) { fail(r.htmlStatus); },
+                    success: function() { nextNat(calls); },
+                });
+            };
+
+            // wait for the reload task (no task viewer: the rollback timer is already running)
+            var waitTask = function(upid, tries) {
+                Proxmox.Utils.API2Request({
+                    url: '/nodes/' + encodeURIComponent(node) + '/tasks/' + encodeURIComponent(upid) + '/status',
+                    method: 'GET',
+                    failure: function() {
+                        if (tries > 0) {
+                            Ext.defer(function() { waitTask(upid, tries - 1); }, 1000);
+                        } else {
+                            fail(Ext.htmlEncode(gettext('Lost the connection while applying the network configuration.')));
+                        }
+                    },
+                    success: function(r) {
+                        var st = r.result.data || {};
+                        if (st.status === 'running') {
+                            if (tries > 0) {
+                                Ext.defer(function() { waitTask(upid, tries - 1); }, 1000);
+                            } else {
+                                fail(Ext.htmlEncode(gettext('Applying the network configuration takes too long, see the task log.')));
+                            }
+                            return;
+                        }
+                        if (st.exitstatus !== 'OK') {
+                            fail(Ext.htmlEncode(gettext('Applying the network configuration failed, see the task log') + ': ' + (st.exitstatus || '')));
+                            return;
+                        }
+                        win.mask(gettext('Setting up NAT...'));
+                        nextNat(natCalls());
+                    },
+                });
+            };
+
+            win.mask(gettext('Saving the current configuration...'));
+            Proxmox.Utils.API2Request({
+                url: me.api('safe-begin'),
+                method: 'POST',
+                // generous safety net while the steps run; restarted with 60 s afterwards
+                params: { kind: 'network', timeout: 180, description: 'Network Wizard: ' + values.iface },
+                failure: function(r) {
+                    win.close();
+                    me.discard(r.htmlStatus);
+                },
+                success: function(r) {
+                    rb = r.result.data;
                     win.mask(gettext('Applying network configuration...'));
                     Proxmox.Utils.API2Request({
                         url: base,
                         method: 'PUT',
-                        failure: fail,
-                        success: function(r) {
-                            var upid = r.result.data;
-                            var cont = function(ok) {
-                                if (ok === false) {
-                                    win.unmask();
-                                    Ext.Msg.alert(gettext('Error'), gettext('Applying the network configuration failed, see the task log.'));
-                                    me.load();
-                                    return;
-                                }
-                                steps.push(gettext('network reloaded'));
-                                win.mask(gettext('Setting up NAT...'));
-                                natStep();
-                            };
+                        failure: function(r2) { fail(r2.htmlStatus); },
+                        success: function(r2) {
+                            var upid = r2.result.data;
                             if (upid) {
-                                PVE.homelab.showTask(upid, function(success) { cont(success); });
+                                waitTask(upid, 120);
                             } else {
-                                cont(true);
+                                win.mask(gettext('Setting up NAT...'));
+                                nextNat(natCalls());
                             }
                         },
                     });
@@ -285,6 +452,74 @@ Ext.define('PVE.homelab.NetworkWizardPanel', {
         onRefresh: function() {
             this.setStatus('');
             this.load();
+        },
+
+        // "10.10.10.1/24" -> { ip: <uint32>, len: 24 }
+        parseV4: function(cidr) {
+            var m = /^(\d+)\.(\d+)\.(\d+)\.(\d+)(?:\/(\d+))?$/.exec(cidr || '');
+            if (!m) {
+                return null;
+            }
+            return {
+                ip: (((+m[1]) << 24) >>> 0) + ((+m[2]) << 16) + ((+m[3]) << 8) + (+m[4]),
+                len: m[5] === undefined ? 32 : parseInt(m[5], 10),
+            };
+        },
+
+        // true if the networks of a and b overlap (compared with the shorter prefix)
+        overlaps: function(a, b) {
+            var len = Math.min(a.len, b.len);
+            var mask = len === 0 ? 0 : (0xffffffff << (32 - len)) >>> 0;
+            return ((a.ip & mask) >>> 0) === ((b.ip & mask) >>> 0);
+        },
+
+        // interface/address the new network collides with, or null
+        findOverlap: function(cidr) {
+            var me = this;
+            var n = me.parseV4(cidr);
+            if (!n) {
+                return null;
+            }
+            var used = [];
+            (me.ifaces || []).forEach(function(i) {
+                if (i.cidr) {
+                    used.push([i.iface, i.cidr]);
+                }
+            });
+            ((me.nat || {}).interfaces || []).forEach(function(i) {
+                (i.ips || []).forEach(function(ip) { used.push([i.name, ip]); });
+            });
+            var hit = used.find(function(u) {
+                var o = me.parseV4(u[1]);
+                return o && me.overlaps(n, o);
+            });
+            return hit ? hit[0] + ' (' + hit[1] + ')' : null;
+        },
+
+        // inside 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16 (RFC 1918)
+        isPrivate: function(cidr) {
+            var me = this;
+            var n = me.parseV4(cidr);
+            return !!n && ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'].some(function(p) {
+                var r = me.parseV4(p);
+                return n.len >= r.len && me.overlaps(n, r);
+            });
+        },
+
+        // NAT changes of the wizard as nftables lines (preview only)
+        natPreview: function(values) {
+            var lines = [];
+            var source = this.networkOf(values.cidr);
+            if (values.masquerade == 1) {
+                lines.push('ip saddr ' + source + ' oifname "' + values.uplink + '" masquerade comment "masq ' + values.iface + '"');
+                if (values.hairpin == 1) {
+                    lines.push('# hairpin NAT on: forwards are also reachable from the guests via the public IP');
+                }
+            }
+            if (values.cidr6) {
+                lines.push('# sysctl net.ipv6.conf.all.forwarding = 1, net.ipv6.conf.' + values.uplink + '.accept_ra = 2');
+            }
+            return lines;
         },
     },
 

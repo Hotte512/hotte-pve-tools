@@ -1,6 +1,6 @@
 # Handbuch — Hotte Lab Tools for Proxmox VE
 
-Benutzerhandbuch für das Plugin (Stand **v0.9.0**, Proxmox VE 9.x).
+Benutzerhandbuch für das Plugin (Stand **v0.10.0**, Proxmox VE 9.x).
 Technische Details: `README.md`, `docs/API.md`; Testablauf: `docs/TESTING.md`.
 
 > Noch nicht auf einem echten Host getestet. Zuerst auf einem Testhost installieren, vorher einen Snapshot machen.
@@ -25,10 +25,10 @@ die Patches automatisch wieder ein.
 2. Auf den Host kopieren und installieren:
 
 ```powershell
-scp hotte-pve-tools_0.9.0_all.deb root@192.168.1.10:/root/
+scp hotte-pve-tools_0.10.0_all.deb root@192.168.1.10:/root/
 ```
 ```bash
-apt install /root/hotte-pve-tools_0.9.0_all.deb
+apt install /root/hotte-pve-tools_0.10.0_all.deb
 ```
 
 Das Paket ruft dabei denselben Installer auf wie unten (mit allen Prüfungen). Update: neue `.deb` genauso
@@ -97,17 +97,61 @@ ebenso ein angelegter NPMplus-Container.
   eingeschaltet.
 - **Port-Weiterleitungen** bleiben aktiv, sie brauchen das Plugin nicht. Abschalten:
   `systemctl disable --now pve-homelab-nat.service`.
+- Wartet gerade eine Änderung auf *Keep changes* (automatisches Zurücksetzen, siehe 2.1), wird der Countdown
+  abgebrochen – die Änderung bleibt dann bestehen.
 
 ---
 
 ## 2. Bedienung
 
 Alle Funktionen stehen im Menü eines Knotens (*Datacenter → Knoten*) unter dem Eintrag **Hotte Lab Tools** am Ende
-der Liste. Der Eintrag selbst zeigt eine Übersicht mit Version, die einzelnen Werkzeuge stehen darunter.
+der Liste. Der Eintrag selbst zeigt eine Übersicht mit Version und Update-Status, die einzelnen Werkzeuge stehen darunter.
 Einträge erscheinen nur für Benutzer mit passenden Rechten (*Sys.Audit* auf dem Knoten, für *Network Storage*
 *Datastore.Audit*). Ändern braucht *Sys.Modify*. `root@pam` sieht alles.
 
-### 2.1 Network Storage
+### 2.1 Schutz vor dem Aussperren (automatisches Zurücksetzen)
+
+Drei Aktionen können die Verbindung zum Host kappen: der **Network Wizard**, **Lockdown** in *Simple Firewall* und
+**Port-Weiterleitungen auf dem Uplink** (die Schnittstelle mit der Standardroute, meist `vmbr0`). Für sie gilt:
+
+1. **Vorschau:** Vor dem Anwenden zeigt ein Fenster genau, was sich ändert (Netzwerk-Diff, nftables-Regeln,
+   Firewall-Zeilen). *Cancel* verwirft alles.
+2. **Zweite Bestätigung:** Rückfrage bzw. bei Lockdown das Wort `LOCKDOWN` eintippen.
+3. **60-Sekunden-Countdown „Keep these changes?“:** Nach dem Anwenden läuft ein Countdown. Funktioniert die
+   Seite noch, auf **Keep changes** klicken. Ohne Klick stellt der Host die vorherige Konfiguration nach
+   60 Sekunden **selbst** wieder her – auch wenn der Browser die Verbindung verloren hat. **Revert now** setzt
+   sofort zurück.
+
+Lädt man die Seite während des Countdowns neu, erscheint das Fenster beim Öffnen des Tabs wieder. Es kann immer nur
+eine Änderung pro Knoten auf Bestätigung warten. Startet der Host während des Countdowns neu, wird nicht
+zurückgesetzt; der Tab zeigt die Änderung dann ohne Countdown an (*Keep* oder *Revert now* wählen).
+
+Notfall ohne GUI (an der Konsole): `ls /var/lib/pve-homelab-tools/rollback/` und
+`sh /var/lib/pve-homelab-tools/rollback/<id>/revert.sh` setzt die wartende Änderung sofort zurück.
+
+### 2.2 Version prüfen und aktualisieren (Übersicht)
+
+![Übersicht mit Version und Update-Status](screenshots/overview.png)
+
+Oben auf der Seite **Hotte Lab Tools** steht die installierte Version und der Update-Status. Das Plugin fragt dafür
+höchstens einmal pro Tag die GitHub-Releases (`Hotte512/hotte-pve-tools`) ab; **Check now** erzwingt eine
+sofortige Prüfung.
+
+- **Grün „Up to date“** – aktuelle Version.
+- **Orange „Update x.y.z available“** – neue Version, daneben ein Link zu den Release Notes.
+- **Grau „Check not possible (repository not reachable)“** – GitHub war nicht erreichbar oder das Repository ist
+  (noch) privat. Das ist kein Fehler, es erscheint kein Dialog.
+- **Update** – lädt die neue `.deb` herunter, prüft Paketname, Version und Architektur und installiert sie
+  (`apt-get install`). Nur für `root@pam` und nur, wenn das Plugin als **Paket** installiert wurde (bei Installation mit
+  `install.sh` bitte die neue Version herunterladen und `bash install.sh install` ausführen). Der Fortschritt
+  erscheint als Task-Fenster; `pvedaemon` und `pveproxy` werden dabei kurz neu gestartet.
+  **Danach die Oberfläche mit Strg+Shift+R neu laden.**
+- **Cluster:** ein Update gilt nur für den ausgewählten Knoten (steht auch so in der Oberfläche). Auf jedem
+  Knoten einzeln aktualisieren.
+
+### 2.3 Network Storage
+
+![Network Storage](screenshots/storage-reconnect.png)
 
 Zeigt alle NFS-/CIFS-Speicher mit Server, Freigabe und Status.
 
@@ -115,17 +159,25 @@ Zeigt alle NFS-/CIFS-Speicher mit Server, Freigabe und Status.
   Läuft gerade ein Backup auf diesen Speicher, verweigert das Plugin den Reconnect.
 - **Force Reconnect** – wie Reconnect, auch wenn gerade ein Backup darauf läuft (das Backup bricht dann ab).
 
-### 2.2 Backup Tasks
+### 2.4 Backup Tasks
+
+![Backup Tasks](screenshots/backup-tasks.png)
 
 Zeigt laufende Backup-Jobs und Gäste, die noch eine Backup-Sperre haben.
 
 - **Stop Task** – beendet den gewählten Backup-Task sauber.
 - **Force Kill** – beendet hängende Backup-Prozesse des gewählten Gastes hart und räumt danach auf.
+  Dabei werden auch übrig gebliebene Temp-Dateien des Backups gelöscht (`vzdump-…-<vmid>-<Zeitstempel>.tmp`-Ordner und
+  unvollständige `.dat`-Archive im Backup-Verzeichnis des Ziel-Speichers bzw. im `tmpdir`, auch bei Jobs mit mehreren
+  Gästen). Fertige Archive und Logs bleiben unberührt; die gelöschten Pfade werden unter der Statuszeile angezeigt.
+  Läuft bei einem „alle Gäste“-Job gleichzeitig ein anderes Backup, wird nichts gelöscht.
 - **Clean Locks** – entfernt nur übrig gebliebene Backup-Sperren (`lock: backup`), ohne Prozesse zu beenden.
 
 Alle Aktionen fragen vorher nach. Es werden nur Prozesse des gewählten Tasks bzw. Gastes beendet.
 
-### 2.3 Single Node
+### 2.5 Single Node
+
+![Single Node](screenshots/single-node.png)
 
 Für Einzelknoten ohne Cluster: zeigt Cluster-/Quorum-Status und die HA-Dienste.
 
@@ -133,7 +185,9 @@ Für Einzelknoten ohne Cluster: zeigt Cluster-/Quorum-Status und die HA-Dienste.
   unnötigen Schreibzugriffe).
 - **Enable HA Services** – macht das rückgängig.
 
-### 2.4 Simple Firewall
+### 2.6 Simple Firewall
+
+![Simple Firewall](screenshots/simple-firewall.png)
 
 Übersicht über den Firewall-Status (Datacenter, dieser Knoten, Eingangs-Policy, Verwaltungsnetz, Backend) und
 die Gäste, dazu Vorlagen (Presets) per Klick:
@@ -156,31 +210,64 @@ Migration automatisch aus dem „lokalen Netz“. Lockdown legt dieses Netz fest
 z. B. auf `192.168.1.0/24` oder nur auf die IP deines Admin-PCs (`192.168.1.20/32`), und stellt die Eingangs-Policy
 auf `DROP`. Danach kommt man nur noch aus diesem Netz an die Verwaltung.
 
+Sicherungen (siehe 2.1): Die Vorschau zeigt die Zeilen für `cluster.fw` und deine IP-Adresse, wie der Host sie
+sieht. Liegt sie **nicht** im angegebenen Netz, lehnt das Plugin Lockdown ab – außer du setzt ausdrücklich den Haken
+*Apply anyway*. Zum Anwenden `LOCKDOWN` eintippen, danach 60 Sekunden Zeit für *Keep changes*, sonst wird die
+vorherige Firewall-Konfiguration wiederhergestellt.
+
 > **Achtung, Aussperr-Gefahr:** Der Rechner, an dem du sitzt, muss in diesem Netz liegen. Wirksam wird Lockdown
-> erst, wenn die Datacenter-Firewall eingeschaltet ist. Vorher testen: Lockdown anwenden, Firewall einschalten,
+> erst, wenn die Datacenter-Firewall eingeschaltet ist (der Countdown schützt also nur, wenn sie schon an ist). Vorher testen: Lockdown anwenden, Firewall einschalten,
 > in einem **zweiten** Browserfenster neu anmelden. Notfalls an der Konsole des Hosts: `pve-firewall stop`.
 > Presets wie *SSH* oder *PVE Access* ohne Quelle öffnen 22/8006 wieder für alle und heben Lockdown damit auf.
 
 Entfernen von Lockdown stellt die vorherige Policy wieder her. Ein schon vorhandener, selbst angelegter Alias
 `local_network` wird nie überschrieben (dann Fehlermeldung).
 
-### 2.5 Reverse Proxy (NPMplus)
+### 2.7 Reverse Proxy (NPMplus)
+
+![Reverse Proxy (NPMplus)](screenshots/reverse-proxy.png)
 
 Steuert **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in einem eigenen LXC-Container.
 
 **Einrichtung (einmalig)**
 
-1. *Setup → Create NPMplus LXC*: freie CT-ID, Speicher, Bridge und IP (DHCP oder fest) wählen. Das Plugin startet
+1. *Setup → Create NPMplus LXC*: freie CT-ID, Speicher und **Netzwerk** wählen. Das Plugin startet
    den NPMplus-Installer als PVE-Task. Das Task-Fenster zeigt den Fortschritt, das dauert einige Minuten.
    Alternativ *Setup → Use existing NPMplus LXC*, wenn NPMplus schon in einem Container läuft.
-2. *Open NPMplus* öffnet `https://<CT-IP>:81`. Dort einmal das Admin-Konto anlegen.
+   Die **Netzwerk**-Auswahl:
+   - *Private only* (Voreinstellung): der CT hängt nur an einer privaten NAT-Bridge (Bridge ohne physische
+     Ports, z. B. aus dem Network Wizard). Bridge, feste IP (nächste freie Adresse im Subnetz) und Gateway
+     (= Adresse der Bridge) werden vorbelegt. Der Installer braucht Internet: gibt es für das Subnetz keine
+     Masquerade-Regel, sperrt der Dialog mit einem Hinweis – zuerst unter *Port Forwarding* bzw. im *Network Wizard*
+     den Internetzugang anlegen. Erreichbar wird NPMplus von außen über *Port forward 80/443* (siehe unten).
+   - *LAN only*: Bridge mit der Default-Route, DHCP oder feste IP (wie bisher).
+   - *Both*: LAN-Karte (`eth0`) für die Installation, danach wird zusätzlich eine zweite Karte (`eth1`) mit fester
+     IP an der privaten Bridge ergänzt.
+
+   Warnung im Dialog: „dhcp“ auf einer Bridge ohne Ports (kein DHCP-Server) lässt den Installer 120 s warten und
+   scheitern – dort eine feste IP verwenden.
+2. *Open NPMplus* öffnet `https://<LAN-IP>:81`. Dort einmal das Admin-Konto anlegen. Bei einem rein privaten CT
+   ist die Oberfläche (Port 81) absichtlich nicht von außen erreichbar; der Button zeigt dann den passenden
+   SSH-Tunnel (`ssh -L 8081:<private IP>:81 root@<Host>`, dann `https://localhost:8081/`).
 3. *Setup → NPMplus Login*: E-Mail und Passwort eines NPMplus-Kontos eintragen. Das Plugin prüft den Login
    sofort. Das Konto darf **keine 2FA** haben, sonst kann das Plugin die API nicht nutzen.
 
 Der Login wird nur für root lesbar auf dem Host gespeichert und nie an den Browser geschickt.
 
-**Statuskarten** oben im Tab: Container läuft? NPMplus läuft? Admin angelegt? Plugin-Login gespeichert?
-Hinweise darunter sagen, was als Nächstes zu tun ist.
+**Port forward 80/443 (ein Klick)**
+
+Die Schaltfläche *Port forward 80/443* leitet tcp 80 und 443 der öffentlichen Schnittstelle des Knotens
+(Default-Route) an den NPMplus-CT weiter (bei privatem Netz an dessen private IP) und schaltet Hairpin-NAT ein.
+Wie bei jeder Weiterleitung auf der Uplink-Schnittstelle zeigt zuerst eine Vorschau die nftables-Regeln; nach dem
+Anwenden läuft ein 60-Sekunden-Countdown „Keep the port forward?“, sonst stellt der Host den alten Zustand selbst
+wieder her (automatisches Rollback). Zeigen auf dieser Schnittstelle schon Weiterleitungen für 80/443 auf
+ein anderes Ziel, werden sie aufgelistet und nur nach Bestätigung **ersetzt**. Port 81 (NPMplus-Oberfläche) wird nie
+weitergeleitet. Die Regeln erscheinen im Tab *Port Forwarding* und lassen sich dort auch wieder löschen.
+
+**Statuskarten** oben im Tab: Container läuft (mit privater und LAN-IP)? NPMplus läuft? Admin angelegt?
+Plugin-Login gespeichert? Port forward 80/443 (*active → IP*, *missing* oder *points elsewhere*)?
+Hinweise darunter sagen, was als Nächstes zu tun ist. Kann das Plugin den Zustand nicht ermitteln (z. B. `pct`-Fehler),
+erscheint ein rotes Feld „Status problem“ mit der Ursache; dieselbe Meldung steht im Journal von `pvedaemon`.
 
 **Proxy-Hosts**
 
@@ -214,7 +301,9 @@ Voraussetzungen:
 
 Im Cluster: für jeden Knoten eine eigene Route mit eigener Domain anlegen, jeweils im Menü dieses Knotens.
 
-### 2.6 Host Backup (Proxmox Backup Server)
+### 2.8 Host Backup (Proxmox Backup Server)
+
+![Host Backup](screenshots/host-backup.png)
 
 Sichert Dateien des Hosts selbst (nicht die VMs) auf einen Proxmox Backup Server. Gut für den Fall, dass der Host
 neu installiert werden muss: Netzwerk-Konfiguration, VM-/CT-Konfigurationen, Skripte usw. sind dann gesichert.
@@ -276,19 +365,27 @@ proxmox-backup-client restore host/<knoten>/<zeit> etc.pxar /root/restore-etc   
 eingerichteten Ziele (z. B. E-Mail an root). Wer nur diese Meldungen gezielt umleiten will, legt dort einen
 Matcher mit dem Feld `type` = `homelab-host-backup` an.
 
-### 2.7 Port Forwarding
+### 2.9 Port Forwarding
+
+![Port Forwarding](screenshots/port-forwarding.png)
 
 Für Gäste in einem privaten Netz hinter einer öffentlichen IP, z. B. ein Root-Server mit `vmbr0` (öffentlich) und
-`vmbr1` (privat, `10.10.10.1/24`). Die Bridge `vmbr1` legst du vorher unter *System → Network* oder mit dem *Network Wizard* (2.8) an.
+`vmbr1` (privat, `10.10.10.1/24`). Die Bridge `vmbr1` legst du vorher unter *System → Network* oder mit dem *Network Wizard* (2.10) an.
 
 - Oben: Status (Regeln aktiv, IP-Forwarding) und die IP-Adressen des Hosts.
 - **Port forwards → Add**: eingehende Schnittstelle (öffentlich, vorausgewählt die mit der Standardroute), Protokoll
   (TCP, UDP, beides), öffentlicher Port oder Bereich (`60000-60010`), Ziel-IP des Gastes und optional Ziel-Port.
+  Die Ziel-IP wählst du über *Guest* (VM/CT dieses Knotens) und *Guest address* aus – bevorzugt Adressen im privaten
+  Netz, nicht an der Uplink-Bridge – oder trägst sie von Hand ein.
   **Presets**: Web (80 + 443), SSH auf 2222 → 22, WireGuard (51820/udp), Plex (32400), Minecraft (25565) – dann nur
   noch Schnittstelle und Ziel-IP angeben.
 - **Masquerading → Add**: privates Netz (`10.10.10.0/24`) und ausgehende Schnittstelle (`vmbr0`). Damit kommen die
   Gäste ins Internet.
 - **Delete** entfernt die gewählte Regel sofort.
+- **Weiterleitung auf dem Uplink** (Schnittstelle mit der Standardroute): Vorschau der nftables-Regeln, Rückfrage,
+  danach 60 Sekunden Countdown *Keep changes* (siehe 2.1). Ports, über die du den Host selbst verwaltest
+  (TCP 22, 8006, 3128, 5900-5999, 60000-60050 – auch als Teil eines Bereichs), werden dort abgelehnt; nur mit dem
+  Haken *I know what I am doing* möglich. Tipp: SSH eines Gastes z. B. über das Preset *SSH on 2222 → 22*.
 
 Die Regeln liegen in einer eigenen nftables-Tabelle und gelten sofort und nach jedem Neustart. Weitergeleitete Ports
 gehen am Host vorbei direkt zum Gast – den Gast selbst schützen (Firewall im Gast oder Gast-Firewall in PVE).
@@ -301,14 +398,25 @@ Gäste im privaten Netz brauchen als Gateway die IP des Hosts auf `vmbr1` (z. B.
 - **IPv6 forwarding**: Gäste bekommen IPv6-Adressen aus einem an den Host gerouteten Netz, ohne NAT. Die gewählte
   Uplink-Schnittstelle behält dabei ihre automatische IPv6-Konfiguration (`accept_ra=2`).
 
-### 2.8 Network Wizard (privates Netz, z. B. Hetzner)
+### 2.10 Network Wizard (privates Netz, z. B. Hetzner)
+
+![Network Wizard](screenshots/network-wizard.png)
 
 Für gemietete Server mit einer öffentlichen IP. *Create private NAT network* richtet in einem Schritt ein:
 
 1. eine neue Bridge ohne Netzwerkkarte (Vorschlag: nächste freie `vmbrN`, `10.10.10.1/24`, optional IPv6),
-2. lädt die Netzwerkkonfiguration neu (Task-Fenster),
+2. lädt die Netzwerkkonfiguration neu,
 3. Masquerading des Netzes über die Uplink-Schnittstelle und auf Wunsch Hairpin NAT,
 4. bei einer IPv6-Adresse auch IPv6-Forwarding.
+
+Ablauf: Formular ausfüllen → *Next* → **Vorschau** (Änderung an `/etc/network/interfaces` und die NAT-Regeln) →
+*Apply* und Rückfrage bestätigen → 60 Sekunden Countdown *Keep changes* (siehe 2.1). *Cancel* in der Vorschau
+verwirft die vorbereitete Änderung. Ohne *Keep* werden Netzwerk und NAT automatisch auf den vorherigen Stand
+zurückgesetzt.
+
+Prüfungen: Ein Netz, das sich mit einer vorhandenen Schnittstelle überschneidet, wird abgelehnt. Liegt es nicht in
+einem privaten Bereich (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), fragt der Assistent nach – z. B. ist
+`172.10.10.0/24` **kein** privates Netz, sondern gehört jemandem im Internet.
 
 Bestehende Schnittstellen werden nicht verändert. Gibt es unter *System → Network* noch nicht angewendete
 Änderungen, bricht der Assistent ab, weil er sonst auch diese anwenden würde.
@@ -319,22 +427,58 @@ Danach: Gäste mit `vmbr1`, IP z. B. `10.10.10.10/24` und Gateway `10.10.10.1` a
 > Hetzner: Gäste mit eigener öffentlicher Zusatz-IP direkt an der Uplink-Bridge brauchen die virtuelle MAC aus dem
 > Robot, sonst sperrt Hetzner den Verkehr. Für das private Netz ist das nicht nötig.
 
-### 2.9 IP Overview
+### 2.11 IP Overview
+
+![IP Overview](screenshots/ip-overview.png)
 
 Alle Netzwerkkarten aller Gäste dieses Knotens: Bridge, VLAN, MAC, eingestellte IP (bei CTs `ip=`, bei VMs
 Cloud-Init) und die tatsächlich genutzte IP (bei VMs nur mit installiertem und aktiviertem QEMU Guest Agent). Oben
 die IPs des Hosts. **Doppelt vergebene Adressen** werden rot markiert.
 
-### 2.10 Disk Health
+Steht bei *Configured* `dhcp` (oder nichts), zeigt die Spalte `dhcp → 10.0.0.42/24`, also die Adresse, die der Gast
+wirklich benutzt. In der Spalte *Live* steht bei fehlenden Werten der Grund: *QEMU Guest Agent is disabled* (in den
+VM-Optionen *QEMU Guest Agent* aktivieren und den Agent im Gast installieren), *guest agent not reachable* (mit
+Fehlertext) oder *stopped*. Der Agent wird nur gefragt, wenn er in der VM-Konfiguration aktiviert ist. CT-Adressen
+werden je Netzwerkkarte über die MAC zugeordnet.
+
+### 2.12 Disk Health
+
+![Disk Health](screenshots/disk-health.png)
 
 SMART-Werte aller Platten auf einen Blick: Zustand, Temperatur, Betriebsstunden, Verschleiß (SSD/NVMe),
 defekte/ausstehende Sektoren, NVMe-Medienfehler. Auffällige Werte stehen in der Spalte *Warnings*. Platten im
 Standby werden nicht aufgeweckt (*standby*). Darunter ZFS-Pools mit Zustand, Belegung und letztem Scrub.
 
-### 2.11 Certificates
+### 2.13 Certificates
+
+![Certificates](screenshots/certificates.png)
 
 Ablaufdaten der Zertifikate: PVE-Zertifikate aller Cluster-Knoten (selbstsigniert und eigenes/ACME), die Cluster-CA
 und alle Zertifikate in NPMplus. Weniger als 30 Tage Restlaufzeit werden orange, weniger als 14 Tage rot angezeigt.
+
+### 2.14 Community Scripts
+
+![Community Scripts](screenshots/community-scripts.png)
+
+Katalog des Projekts [community-scripts/ProxmoxVE](https://community-scripts.org) (LXC, VMs, Add-ons, PVE-Tools).
+
+**Wichtig:** Das sind Skripte von Dritten, die **als root auf dem Proxmox-Host** laufen. Das Plugin führt nie selbst
+ein Skript aus und ist nicht mit dem Projekt verbunden. Lies das Skript vor dem Start (Link *Review script*) und lege
+vorher ein Backup oder einen Snapshot an.
+
+1. Links filtern: Suchfeld, Typ (LXC, VM, Add-on, PVE tool, TurnKey), Kategorie (mit Anzahl). Deaktivierte Skripte
+   sind standardmäßig ausgeblendet (*Show disabled scripts*).
+2. Skript in der Liste wählen: rechts stehen Beschreibung, Hinweise (blau = Info, orange = Warnung, rot = Gefahr),
+   Standard-Zugang, Port, Ressourcen und Links (Website, Dokumentation, community-scripts.org).
+3. Variante wählen (*Default* / *Alpine*, falls vorhanden), **Copy command** kopiert den Installationsbefehl.
+4. **Open Shell** öffnet die Shell des Knotens (braucht das Recht `Sys.Console`, sonst ist der Knopf grau).
+   Befehl einfügen, Enter, den Fragen des Skripts folgen.
+
+Der Katalog kommt von `db.community-scripts.org` und wird 24 Stunden auf dem Knoten zwischengespeichert
+(*Refresh catalog* lädt neu). Ist die Quelle nicht erreichbar, siehst du den letzten Stand mit einem Hinweis. Der Knoten
+braucht dafür ausgehendes HTTPS. Die Logos lädt dein Browser direkt von `cdn.jsdelivr.net` (nur Anzeige, nichts wird
+gespeichert). Skripte mit Entwicklungs-Kennzeichen (Kolben-Symbol) stammen aus dem Entwicklungs-Repository und können
+fehlen oder instabil sein.
 
 ---
 
@@ -375,6 +519,8 @@ und alle Zertifikate in NPMplus. Weniger als 30 Tage Restlaufzeit werden orange,
 | `/etc/systemd/system/pve-homelab-host-backup.timer` | Zeitplan der Host-Backups (pro Knoten) |
 | `/etc/pve/homelab-tools/nat/<knoten>.json` | Port-Weiterleitungen und Masquerading |
 | `/etc/pve-homelab-tools/nat.nft`, `pve-homelab-nat.service` | erzeugte nftables-Regeln, Laden beim Start (pro Knoten) |
+| `/var/lib/pve-homelab-tools/rollback/<id>/` | Sicherung einer Änderung, die auf *Keep changes* wartet, mit `revert.sh` (pro Knoten, wird nach Bestätigung gelöscht) |
+| `/var/cache/hotte-pve-tools/community-scripts.json` | Zwischenspeicher des Community-Scripts-Katalogs (24 h, kann gelöscht werden; pro Knoten) |
 
 `/etc/pve` wird im Cluster automatisch auf alle Knoten verteilt.
 
@@ -394,4 +540,6 @@ und alle Zertifikate in NPMplus. Weniger als 30 Tage Restlaufzeit werden orange,
 | Host-Backup: Prune schlägt fehl | Token braucht *Datastore.Prune* oder Aufbewahrung leer lassen |
 | Zeitplan läuft nicht | `systemctl status pve-homelab-host-backup.timer`, `systemctl list-timers` |
 | Port-Weiterleitung geht nicht | Gateway des Gastes = Host-IP auf der privaten Bridge? Firewall im Gast? `nft list table ip pve_homelab_nat` |
-| Lockdown hat ausgesperrt | An der Host-Konsole: `pve-firewall stop`, dann Lockdown im Tab entfernen |
+| Lockdown hat ausgesperrt | 60 Sekunden warten (automatisches Zurücksetzen); sonst an der Host-Konsole: `pve-firewall stop`, dann Lockdown im Tab entfernen |
+| „Another change … is still waiting for confirmation“ | Erst die wartende Änderung bestätigen oder zurücksetzen (Tab neu öffnen zeigt das Fenster) |
+| Countdown abgelaufen, Seite reagiert nicht | 1 Minute warten, Seite neu laden – der Host hat zurückgesetzt; Protokoll: `journalctl -t pve-homelab-tools` |

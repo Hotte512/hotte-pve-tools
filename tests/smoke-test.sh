@@ -3,18 +3,27 @@
 # Hotte Lab Tools for Proxmox VE - smoke test - run as root ON A PVE TEST HOST
 #
 #   ./tests/smoke-test.sh            read-only checks (safe)
+#   ./tests/smoke-test.sh --no-https  skip the HTTPS (perl -T) endpoint checks
 #   ./tests/smoke-test.sh --write    additionally exercises write endpoints
 #                                    that are easy to undo: firewall presets
 #                                    (cluster + host), a port forward
 #
-# No credentials needed: pvesh runs as root@pam locally.
+# No credentials needed: pvesh runs as root@pam locally; the HTTPS checks create a
+# temporary API token (root@pam, removed again on exit).
 # ============================================================
 
 set -uo pipefail
 
 NODE="$(hostname)"
 WRITE=0
-[[ "${1:-}" == "--write" ]] && WRITE=1
+HTTPS=1
+for arg in "$@"; do
+    case "$arg" in
+        --write) WRITE=1 ;;
+        --no-https) HTTPS=0 ;;
+        *) echo "unknown option: $arg"; exit 2 ;;
+    esac
+done
 
 PASS=0; FAIL=0
 ok()   { echo -e "\033[0;32m[PASS]\033[0m $1"; PASS=$((PASS+1)); }
@@ -79,6 +88,7 @@ api_get "/nat-status"
 api_get "/ip-overview"
 api_get "/disk-health"
 api_get "/certificates"
+api_get "/community-scripts"   # not in the https_compare list: the cached/fetched fields differ between calls
 if [[ -f "/etc/pve/homelab-tools/host-backup/${NODE}.json" ]]; then
     api_get "/host-backup-snapshots"
 else
@@ -93,6 +103,93 @@ if [[ -s /etc/pve/priv/homelab-tools/npmplus-credentials.json ]]; then
     api_get "/proxy-access-lists"
 else
     info "no NPMplus login stored: skipping proxy-routes / proxy-access-lists"
+fi
+
+# ---- 3b. same GET endpoints through the HTTPS API (taint mode!) ------------
+# pvedaemon/pveproxy run with 'perl -T', pvesh does not: values read from files are
+# tainted and make exec/kill/unlink die only in the daemon. So every GET endpoint is
+# also called via https://127.0.0.1:8006 with a temporary API token (created here,
+# always removed by the EXIT trap) and compared with the pvesh result.
+TOKEN_ID="smoke-$$"
+TOKEN_CREATED=0
+cleanup_token() {
+    if [[ $TOKEN_CREATED -eq 1 ]]; then
+        pveum user token remove root@pam "$TOKEN_ID" >/dev/null 2>&1 || true
+        TOKEN_CREATED=0
+    fi
+}
+trap cleanup_token EXIT INT TERM
+
+https_compare() {
+    # $1 = endpoint path ("" for the index), compares HTTPS (daemon, -T) with pvesh (no -T)
+    local ep="$1" code hf pf
+    hf="$(mktemp)"; pf="$(mktemp)"
+    code="$(curl -sk -m 120 -o "$hf" -w '%{http_code}' \
+        -H "Authorization: PVEAPIToken=root@pam!${TOKEN_ID}=${TOKEN_SECRET}" \
+        "https://127.0.0.1:8006/api2/json/nodes/${NODE}/homelab-tools${ep}")"
+    pvesh get "/nodes/${NODE}/homelab-tools${ep}" --output-format json >"$pf" 2>&1
+    local pvesh_rc=$?
+    local res
+    res="$(HTTP_CODE="$code" PVESH_RC="$pvesh_rc" perl -MJSON::PP -e '
+        sub slurp { local $/; open my $f, "<", shift or return ""; return <$f>; }
+        my $h = eval { decode_json(slurp($ARGV[0])) };
+        my ($code, $prc) = ($ENV{HTTP_CODE}, $ENV{PVESH_RC});
+        if ($prc != 0) {   # pvesh failed: HTTPS must fail as well (same class of error)
+            print(($code eq "200") ? "DIFF pvesh failed but HTTPS returned 200\n" : "OK both fail (HTTP $code)\n");
+            exit 0;
+        }
+        if ($code ne "200" || ref($h) ne "HASH" || !exists $h->{data}) {
+            my $m = ref($h) eq "HASH" ? ($h->{message} // "") : "no JSON";
+            $m =~ s/\s+$//;
+            print "DIFF HTTPS failed (HTTP $code) but pvesh works: $m\n";
+            exit 0;
+        }
+        my $p = eval { decode_json(slurp($ARGV[1])) };
+        my $js = JSON::PP->new->canonical;
+        if ($js->encode($h->{data}) ne $js->encode($p)) {
+            my ($hd, $pd) = ($h->{data}, $p);
+            my @keys;
+            if (ref($hd) eq "HASH" && ref($pd) eq "HASH") {
+                my %k = map { $_ => 1 } (keys %$hd, keys %$pd);
+                @keys = grep { $js->encode($hd->{$_}) ne $js->encode($pd->{$_}) } sort keys %k;
+            }
+            print "DIFF HTTPS and pvesh differ" . (@keys ? " in: @keys" : "") . "\n";
+            exit 0;
+        }
+        if (ref($h->{data}) eq "HASH" && length($h->{data}->{error} // "")) {
+            print "DIFF endpoint reports an error: $h->{data}->{error}\n";
+            exit 0;
+        }
+        print "OK\n";
+    ' "$hf" "$pf" 2>&1)"
+    rm -f "$hf" "$pf"
+    if [[ "$res" == OK* ]]; then ok "HTTPS == pvesh: homelab-tools${ep:-/}${res#OK}"
+    else bad "HTTPS vs pvesh: homelab-tools${ep:-/}: ${res#DIFF }"; fi
+}
+
+if [[ $HTTPS -eq 1 ]]; then
+    info "HTTPS checks (daemon runs with perl -T) with temporary token ${TOKEN_ID}"
+    pveum user token remove root@pam "$TOKEN_ID" >/dev/null 2>&1 || true
+    if TOKEN_SECRET="$(pveum user token add root@pam "$TOKEN_ID" --privsep 0 --output-format json 2>/dev/null \
+            | perl -MJSON::PP -e 'local $/; print decode_json(<STDIN>)->{value}')" && [[ -n "$TOKEN_SECRET" ]]; then
+        TOKEN_CREATED=1
+        for ep in "" /storage-status /backup-status /single-node-status /firewall-overview /proxy-status \
+                /host-backup-status /host-backup-key /nat-status /ip-overview /disk-health /certificates; do
+            https_compare "$ep"
+        done
+        [[ -f "/etc/pve/homelab-tools/host-backup/${NODE}.json" ]] && https_compare "/host-backup-snapshots"
+        if [[ -s /etc/pve/priv/homelab-tools/npmplus-credentials.json ]]; then
+            https_compare "/proxy-routes"
+            https_compare "/proxy-access-lists"
+        fi
+        cleanup_token
+        pveum user token list root@pam 2>/dev/null | grep -q "$TOKEN_ID" \
+            && bad "temporary token ${TOKEN_ID} was not removed" || ok "temporary token removed"
+    else
+        bad "could not create a temporary API token (HTTPS checks skipped)"
+    fi
+else
+    info "HTTPS checks skipped (--no-https)"
 fi
 
 # ---- 4. optional write tests ---------------------------------------------
@@ -151,7 +248,7 @@ else
 fi
 
 # ---- 5. errors in the service logs since start ----------------------------
-errs="$(journalctl -u pveproxy -u pvedaemon --since "$START_TS" --no-pager 2>/dev/null | grep -iE 'homelab|HomelabTools|error' || true)"
+errs="$(journalctl -u pveproxy -u pvedaemon --since "$START_TS" --no-pager 2>/dev/null | grep -iE 'homelab|HomelabTools|error|Insecure dependency' || true)"
 if [[ -z "$errs" ]]; then
     ok "no errors in pveproxy/pvedaemon log"
 else

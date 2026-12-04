@@ -6,7 +6,7 @@
  */
 Ext.ns('PVE.homelab');
 
-PVE.homelab.version = '0.9.0'; // keep in sync with install.sh PLUGIN_VERSION
+PVE.homelab.version = '0.10.0'; // keep in sync with install.sh PLUGIN_VERSION
 PVE.homelab.groupId = 'homelab';
 
 /*
@@ -33,18 +33,150 @@ Ext.define('PVE.homelab.Overview', {
             ['fa-list', gettext('IP Overview'), gettext('IPs of all guests and of the host')],
             ['fa-heartbeat', gettext('Disk Health'), gettext('SMART and ZFS status')],
             ['fa-certificate', gettext('Certificates'), gettext('Expiry of node and NPMplus certificates')],
+            ['fa-download', gettext('Community Scripts'), gettext('Catalog of community-scripts.org: copy the install command, open the node shell')],
         ];
         var rows = tabs.map(function(t) {
             return '<tr><td style="padding: 4px 10px 4px 0;"><i class="fa fa-fw ' + t[0] + '"></i> <b>' +
                 Ext.htmlEncode(t[1]) + '</b></td><td style="padding: 4px 0;">' + Ext.htmlEncode(t[2]) + '</td></tr>';
         });
-        me.html = '<h2 style="margin-top: 0;">Hotte Lab Tools for Proxmox VE</h2>' +
-            '<p>' + gettext('Version') + ' ' + PVE.homelab.version + ' &middot; ' +
-            gettext('The tools are listed below this entry in the menu.') + '</p>' +
-            '<table>' + rows.join('') + '</table>' +
-            '<p style="margin-top: 15px; color: #888;">' +
-            gettext('Independent project, not affiliated with Proxmox Server Solutions GmbH.') + '</p>';
+        me.items = [
+            {
+                xtype: 'component',
+                html: '<h2 style="margin-top: 0;">Hotte Lab Tools for Proxmox VE</h2>' +
+                    '<p>' + gettext('The tools are listed below this entry in the menu.') + '</p>',
+            },
+            {
+                xtype: 'container',
+                itemId: 'update',
+                layout: { type: 'hbox', align: 'middle' },
+                style: 'background: #f8f9fa; border-radius: 8px; padding: 10px; margin-bottom: 15px;',
+                items: [
+                    { xtype: 'component', itemId: 'updateStatus', flex: 1, html: '' },
+                    {
+                        xtype: 'button',
+                        itemId: 'checkBtn',
+                        text: gettext('Check now'),
+                        iconCls: 'fa fa-refresh',
+                        margin: '0 5 0 10',
+                        handler: function() { me.loadUpdate(true); },
+                    },
+                    {
+                        xtype: 'button',
+                        itemId: 'updateBtn',
+                        text: gettext('Update'),
+                        iconCls: 'fa fa-download',
+                        disabled: true,
+                        handler: function() { me.runUpdate(); },
+                    },
+                ],
+            },
+            {
+                xtype: 'component',
+                html: '<table>' + rows.join('') + '</table>' +
+                    '<p style="margin-top: 15px; color: #888;">' +
+                    gettext('Independent project, not affiliated with Proxmox Server Solutions GmbH.') + '</p>',
+            },
+        ];
         me.callParent();
+        me.on('afterrender', function() { me.loadUpdate(false); });
+    },
+
+    // Show the update state (data = result of GET plugin-update, or null if the call failed)
+    showUpdate: function(data) {
+        var me = this;
+        var node = PVE.homelab.getNode(me);
+        var installed = data?.installed || PVE.homelab.version;
+        var badge, canUpdate = false;
+        var extra = '';
+
+        if (!data || data.error || !data.latest) {
+            badge = '<span style="color: #888;"><i class="fa fa-question-circle"></i> ' +
+                gettext('Check not possible (repository not reachable)') + '</span>';
+        } else if (data.update_available) {
+            canUpdate = data.install_method === 'deb' && Proxmox.UserName === 'root@pam';
+            badge = '<span style="color: #e67e22; font-weight: bold;"><i class="fa fa-arrow-circle-up"></i> ' +
+                Ext.String.format(gettext('Update {0} available'), Ext.htmlEncode(data.latest)) + '</span>';
+            if (/^https:\/\/github\.com\//.test(data.release_url || '')) {
+                badge += ' &middot; <a href="' + Ext.htmlEncode(data.release_url) +
+                    '" target="_blank" rel="noopener noreferrer">' + gettext('Release notes') + '</a>';
+            }
+            if (data.install_method !== 'deb') {
+                extra = gettext('Installed with install.sh: automatic update is only available for the .deb package. Download the new version and run install.sh again.');
+            } else if (Proxmox.UserName !== 'root@pam') {
+                extra = gettext('Only root@pam can install the update.');
+            }
+        } else {
+            badge = '<span style="color: #27ae60;"><i class="fa fa-check-circle"></i> ' +
+                gettext('Up to date') + '</span>';
+        }
+
+        var html = '<b>' + gettext('Installed version') + ':</b> ' + Ext.htmlEncode(installed) + ' &nbsp; ' + badge;
+        if (data && data.checked_at) {
+            html += ' <span style="color: #888;">(' + gettext('checked') + ' ' +
+                Ext.htmlEncode(PVE.homelab.formatTime(data.checked_at)) + ')</span>';
+        }
+        if (extra) {
+            html += '<br><span style="color: #888;">' + Ext.htmlEncode(extra) + '</span>';
+        }
+        html += '<br><span style="color: #888;">' + Ext.htmlEncode(Ext.String.format(
+            gettext('An update applies only to node {0}. In a cluster, update every node separately.'), node)) + '</span>';
+
+        me.down('#updateStatus').setHtml(html);
+        me.down('#updateBtn').setDisabled(!canUpdate);
+        me.latestVersion = data?.latest;
+    },
+
+    loadUpdate: function(force) {
+        var me = this;
+        var checkBtn = me.down('#checkBtn');
+        me.down('#updateStatus').setHtml('<i class="fa fa-spinner fa-spin"></i> ' + gettext('Checking for updates...'));
+        checkBtn.setDisabled(true);
+        Proxmox.Utils.API2Request({
+            url: PVE.homelab.api(me, 'plugin-update'),
+            method: 'GET',
+            params: force ? { force: 1 } : {},
+            timeout: 45000,
+            // no error popups: an unreachable repository is a normal state
+            success: function(response) {
+                if (me.destroyed) { return; }
+                checkBtn.setDisabled(false);
+                me.showUpdate(response.result.data);
+            },
+            failure: function() {
+                if (me.destroyed) { return; }
+                checkBtn.setDisabled(false);
+                me.showUpdate(null);
+            },
+        });
+    },
+
+    runUpdate: function() {
+        var me = this;
+        var node = PVE.homelab.getNode(me);
+        Ext.Msg.confirm(
+            gettext('Update'),
+            Ext.String.format(
+                gettext('Install Hotte Lab Tools {0} on node {1}? pvedaemon and pveproxy are restarted briefly. Other cluster nodes are not changed.'),
+                Ext.htmlEncode(me.latestVersion || ''), Ext.htmlEncode(node)),
+            function(btn) {
+                if (btn !== 'yes') {
+                    return;
+                }
+                PVE.homelab.request({
+                    url: PVE.homelab.api(me, 'plugin-update'),
+                    method: 'POST',
+                    timeout: 60000,
+                    success: function(upid) {
+                        PVE.homelab.showTask(upid, function() {
+                            if (me.destroyed) { return; }
+                            me.loadUpdate(false);
+                            Ext.Msg.alert(gettext('Update'),
+                                gettext('If the task finished successfully, reload the browser now (Ctrl+Shift+R) to load the new GUI.'));
+                        });
+                    },
+                });
+            }
+        );
     },
 });
 
@@ -180,6 +312,7 @@ if (Proxmox.Utils.override_task_descriptions) {
         homelabnpm: ['CT', gettext('Create NPMplus LXC')],
         homelabhostbackup: ['', gettext('Host backup')],
         homelabhostrestore: ['', gettext('Host backup restore')],
+        homelabupdate: ['', gettext('Update Hotte Lab Tools')],
     });
 }
 
@@ -291,4 +424,279 @@ PVE.homelab.formatTime = function(epoch) {
         return '-';
     }
     return Ext.Date.format(new Date(epoch * 1000), 'Y-m-d H:i');
+};
+
+/*
+ * Safe apply (automatic rollback, see "MODULE: Safe Apply" in HomelabTools.pm)
+ *
+ * PVE.homelab.previewWindow(opts): shows the changes before they are applied.
+ *   opts: title, intro, lines (array) or text, warning, warnLevel, forceLabel (checkbox that
+ *   must be ticked), confirmWord (must be typed), applyText, onApply(win, force), onCancel()
+ * PVE.homelab.safeConfirm(rb, opts): countdown dialog "Keep these changes?".
+ *   rb: { id, node, remaining|timeout, timer_active } from the API,
+ *   opts: title, text, onDone(result) with result 'kept' | 'reverted' | 'unknown'.
+ *   Without a click the host reverts by itself (systemd timer), also if the browser
+ *   lost the connection.
+ * PVE.homelab.safeCheckPending(node, onDone): reopens the dialog for changes that still
+ *   wait for confirmation (e.g. after a page reload).
+ */
+PVE.homelab.previewWindow = function(opts) {
+    var items = [];
+    if (opts.intro) {
+        items.push({ xtype: 'component', html: '<p style="margin-top: 0;">' + Ext.htmlEncode(opts.intro) + '</p>' });
+    }
+    var text = opts.lines ? opts.lines.join('\n') : (opts.text || '');
+    items.push({
+        xtype: 'component',
+        html: '<pre style="font-family: monospace; font-size: 12px; background: #f5f5f5; border: 1px solid #ddd; ' +
+            'padding: 8px; max-height: 300px; overflow: auto; white-space: pre-wrap; margin: 0;">' +
+            Ext.htmlEncode(text || gettext('(no changes)')) + '</pre>',
+    });
+    if (opts.warning) {
+        items.push({ xtype: 'component', html: PVE.homelab.hint(opts.warning, opts.warnLevel || 'warn') });
+    }
+    var check = function() {
+        var ok = true;
+        var force = win.down('#force');
+        var word = win.down('#confirmWord');
+        if (force && !force.getValue()) {
+            ok = false;
+        }
+        if (word && word.getValue() !== opts.confirmWord) {
+            ok = false;
+        }
+        win.down('#applyBtn').setDisabled(!ok);
+    };
+    if (opts.forceLabel) {
+        items.push({
+            xtype: 'checkbox', itemId: 'force', boxLabel: opts.forceLabel, margin: '10 0 0 0',
+            listeners: { change: function() { check(); } },
+        });
+    }
+    if (opts.confirmWord) {
+        items.push({
+            xtype: 'textfield', itemId: 'confirmWord', margin: '10 0 0 0', labelWidth: 250, width: '100%',
+            fieldLabel: Ext.String.format(gettext('Type {0} to confirm'), opts.confirmWord),
+            listeners: { change: function() { check(); } },
+        });
+    }
+    var cancelled = false;
+    var win = Ext.create('Ext.window.Window', {
+        title: opts.title,
+        modal: true,
+        closable: false,
+        width: opts.width || 700,
+        bodyPadding: 15,
+        scrollable: true,
+        items: items,
+        buttons: [
+            {
+                text: gettext('Cancel'),
+                handler: function() {
+                    cancelled = true;
+                    win.close();
+                    if (opts.onCancel) {
+                        opts.onCancel();
+                    }
+                },
+            },
+            {
+                text: opts.applyText || gettext('Apply'),
+                itemId: 'applyBtn',
+                iconCls: 'fa fa-check',
+                handler: function() {
+                    var force = win.down('#force');
+                    opts.onApply(win, force ? !!force.getValue() : false);
+                },
+            },
+        ],
+    });
+    win.show();
+    check();
+    return win;
+};
+
+PVE.homelab.safeDialogs = {};
+
+PVE.homelab.safeConfirm = function(rb, opts) {
+    opts = opts || {};
+    if (!rb || !rb.id || !rb.node) {
+        return null;
+    }
+    if (PVE.homelab.safeDialogs[rb.id]) {
+        return PVE.homelab.safeDialogs[rb.id];
+    }
+    var base = '/nodes/' + encodeURIComponent(rb.node) + '/homelab-tools/';
+    var noTimer = rb.timer_active === 0;
+    var seconds = rb.remaining !== undefined ? rb.remaining : (rb.timeout || 60);
+    var deadline = Date.now() + seconds * 1000;
+    var finished = false;
+    var task = null;
+    var win;
+
+    var setInfo = function(html) {
+        if (win && !win.destroyed) {
+            win.down('#countdown').setHtml(html);
+        }
+    };
+    var stopTask = function() {
+        if (task) {
+            Ext.TaskManager.stop(task);
+            task = null;
+        }
+    };
+    var finish = function(result) {
+        if (finished) {
+            return;
+        }
+        finished = true;
+        stopTask();
+        delete PVE.homelab.safeDialogs[rb.id];
+        if (win && !win.destroyed) {
+            win.close();
+        }
+        if (opts.onDone) {
+            opts.onDone(result);
+        }
+    };
+    var showClose = function() {
+        win.down('#keepBtn').setDisabled(true);
+        win.down('#revertBtn').setDisabled(true);
+        win.down('#closeBtn').setHidden(false);
+    };
+    // countdown over: the host reverts by itself, find out whether that worked
+    var watch = function(tries) {
+        Proxmox.Utils.API2Request({
+            url: base + 'safe-pending',
+            method: 'GET',
+            timeout: 10000,
+            success: function(r) {
+                var e = (r.result.data || []).find(function(x) { return x.id === rb.id; });
+                if (!e || e.state === 'reverted') {
+                    setInfo(PVE.homelab.hint(e
+                        ? gettext('The changes were reverted automatically.')
+                        : gettext('The change is no longer pending.'), 'info'));
+                    showClose();
+                    win.result = e ? 'reverted' : 'unknown';
+                } else if (tries > 0) {
+                    Ext.defer(function() { watch(tries - 1); }, 3000);
+                } else {
+                    setInfo(PVE.homelab.hint(gettext('The rollback has not finished yet. Check the state later (reload this tab).'), 'warn'));
+                    showClose();
+                }
+            },
+            failure: function() {
+                if (tries > 0) {
+                    Ext.defer(function() { watch(tries - 1); }, 3000);
+                    return;
+                }
+                setInfo(PVE.homelab.hint(gettext('No connection to the host. It reverts the changes by itself - reload the page in a minute.'), 'warn'));
+                showClose();
+            },
+        });
+    };
+    var tick = function() {
+        var left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
+        if (left > 0) {
+            setInfo('<div style="font-size: 1.3em; margin: 10px 0;"><i class="fa fa-clock-o"></i> ' +
+                Ext.String.format(gettext('Automatic rollback in {0} s'), '<b>' + left + '</b>') + '</div>');
+            return true;
+        }
+        stopTask();
+        win.down('#keepBtn').setDisabled(true);
+        setInfo(PVE.homelab.hint(gettext('Time is up: the host reverts the changes now ...'), 'warn'));
+        Ext.defer(function() { watch(10); }, 4000);
+        return false;
+    };
+    var keep = function() {
+        win.mask(gettext('Please wait...'));
+        Proxmox.Utils.API2Request({
+            url: base + 'safe-confirm',
+            method: 'POST',
+            params: { id: rb.id },
+            timeout: 15000,
+            success: function() {
+                finish('kept');
+            },
+            failure: function(r) {
+                win.unmask();
+                setInfo(PVE.homelab.hint(gettext('Could not confirm the change') + ': ' + (r.result?.message || r.statusText || ''), 'error'));
+            },
+        });
+    };
+    var revert = function() {
+        Ext.Msg.confirm(gettext('Revert now'), gettext('Restore the previous configuration now?'), function(btn) {
+            if (btn !== 'yes') {
+                return;
+            }
+            stopTask();
+            win.mask(gettext('Reverting ...'));
+            Proxmox.Utils.API2Request({
+                url: base + 'safe-revert',
+                method: 'POST',
+                params: { id: rb.id },
+                timeout: 200000,
+                success: function() {
+                    finish('reverted');
+                },
+                failure: function(r) {
+                    win.unmask();
+                    setInfo(PVE.homelab.hint(gettext('Revert failed or the connection was lost') + ': ' + (r.result?.message || r.statusText || ''), 'error'));
+                    showClose();
+                },
+            });
+        });
+    };
+
+    win = Ext.create('Ext.window.Window', {
+        title: opts.title || gettext('Keep these changes?'),
+        modal: true,
+        closable: false,
+        width: 520,
+        bodyPadding: 15,
+        items: [
+            {
+                xtype: 'component',
+                html: '<p style="margin-top: 0;">' + Ext.htmlEncode(opts.text || rb.description ||
+                    gettext('The change has been applied.')) + '</p><p>' +
+                    Ext.htmlEncode(noTimer
+                        ? gettext('The rollback timer is not running (was the host rebooted?). Keep the change or revert it.')
+                        : gettext('If this page still works, click "Keep changes". Without confirmation the host restores the previous configuration automatically - also if you lost the connection.')) + '</p>',
+            },
+            { xtype: 'component', itemId: 'countdown', html: '' },
+        ],
+        buttons: [
+            { text: gettext('Revert now'), itemId: 'revertBtn', iconCls: 'fa fa-undo', handler: revert },
+            { text: gettext('Close'), itemId: 'closeBtn', hidden: true, handler: function() { finish(win.result || 'unknown'); } },
+            { text: gettext('Keep changes'), itemId: 'keepBtn', iconCls: 'fa fa-check', handler: keep },
+        ],
+    });
+    PVE.homelab.safeDialogs[rb.id] = win;
+    win.show();
+    if (!noTimer) {
+        task = Ext.TaskManager.start({ run: tick, interval: 1000 });
+    }
+    return win;
+};
+
+PVE.homelab.safeCheckPending = function(node, onDone) {
+    if (!node) {
+        return;
+    }
+    Proxmox.Utils.API2Request({
+        url: '/nodes/' + encodeURIComponent(node) + '/homelab-tools/safe-pending',
+        method: 'GET',
+        success: function(r) {
+            (r.result.data || []).forEach(function(p) {
+                if (p.state === 'pending' && !PVE.homelab.safeDialogs[p.id]) {
+                    p.node = p.node || node;
+                    PVE.homelab.safeConfirm(p, {
+                        text: Ext.String.format(gettext('A change waits for confirmation: {0}'), p.description || p.kind),
+                        onDone: onDone,
+                    });
+                }
+            });
+        },
+        failure: function() { /* older backend or no permission: nothing to show */ },
+    });
 };

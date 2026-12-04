@@ -5,11 +5,20 @@ Name gewählt 2026-11-27. Interne Kennungen bleiben bewusst `homelab`/`pve-homel
 „Proxmox“ nur als „for Proxmox VE“ verwenden (Marke).
 
 GUI-Plugin für **Proxmox VE 9.x**, das HomeLab-Funktionen als zusätzliche Tabs in der Node-Ansicht einbaut.
-Stand: **v0.9.0** — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
+Stand: **v0.10.0** — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
 **noch nicht auf einem echten PVE-Host getestet** → `docs/TESTING.md`, `tests/smoke-test.sh`.
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
 **Ausnahme: Benutzerhandbuch `docs/HANDBUCH.md` (Deutsch)** – bei jeder Änderung an Bedienung, GUI oder Installation mitpflegen.
+
+**Doku-Pflicht (Wunsch des Nutzers, 2026-12-03):** Jede Änderung pflegt im selben Commit `CHANGELOG.md`
+(Abschnitt `[Unreleased]` bzw. die neue Version), diese `CLAUDE.md` (Architektur, Regeln, offene Punkte) und
+je nach Thema `docs/HANDBUCH.md`, `docs/API.md`, `docs/TESTING.md`, `README.md`.
+
+**Testhost:** PVE 9.3.1 mit dem Plugin als .deb; Zugangsdaten nur lokal beim Betreuer (nicht im Repo).
+Nur ungefährliche Tests (kein echtes Aussperren); Rollback nur mit harmlosen Änderungen prüfen.
+GUI-Pfad testen über die HTTPS-API mit temporärem Token (`pveum user token add root@pam <name> --privsep 0`,
+danach wieder löschen) – **nicht nur `pvesh`**, siehe Taint-Regel.
 
 ## Architektur
 
@@ -43,7 +52,7 @@ Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und 
 metadata.json                 Modul-Registry + Version
 install.sh                    install | uninstall | status (Marker-Blöcke, Ladeprüfung, Rollback)
 PVE/API2/HomelabTools.pm      alle API-Endpunkte (~3300 Zeilen)
-www/00-HomelabCommon.js       gemeinsame Helfer (addNodeTab inkl. Rechteprüfung, formWindow, request, showTask, card) – muss zuerst laden
+www/00-HomelabCommon.js       gemeinsame Helfer (addNodeTab inkl. Rechteprüfung, formWindow, request, showTask, card, previewWindow, safeConfirm/safeCheckPending) – muss zuerst laden
 www/StorageReconnect.js       Tab "Network Storage"
 www/BackupForceStop.js        Tab "Backup Tasks"
 www/SingleNodeMode.js         Tab "Single Node" (Status + HA-Dienste an/aus)
@@ -52,11 +61,12 @@ www/ReverseProxy.js           Tab "Reverse Proxy"
 www/HostBackup.js             Tab "Host Backup" (proxmox-backup-client -> PBS)
 www/PortForwarding.js         Tab "Port Forwarding" (nftables DNAT/masquerade, Hairpin, IPv6)
 www/NetworkWizard.js          Tab "Network Wizard" (nur GUI: native /network-API + nat-masquerade/nat-options)
-templates/                    PVE-Notification-Templates (homelab-host-backup-*.hbs)
-packaging/debian/, build-deb.sh, .github/workflows/build.yml   .deb-Paket
 www/IpOverview.js             Tab "IP Overview"
 www/DiskHealth.js             Tab "Disk Health"
 www/Certificates.js           Tab "Certificates"
+www/CommunityScripts.js       Tab "Community Scripts" (Katalog, Befehl kopieren, Node-Shell öffnen)
+templates/                    PVE-Notification-Templates (homelab-host-backup-*.hbs)
+packaging/debian/, build-deb.sh, .github/workflows/build.yml   .deb-Paket
 docs/API.md                   REST-Referenz
 docs/TESTING.md               Testanleitung für PVE-Testhost
 docs/HANDBUCH.md              Benutzerhandbuch (Deutsch, Installation + Bedienung)
@@ -72,13 +82,16 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Modul | Endpunkte | Rechte |
 |---|---|---|
 | Storage Reconnect | `GET storage-status`, `POST storage-reconnect` | Datastore.Audit / .Allocate |
-| Backup Force Stop | `GET backup-status`, `POST backup-kill` (stop\|kill\|clean-locks) | Sys.Audit / Sys.Modify |
+| Backup Force Stop | `GET backup-status`, `POST backup-kill` (stop\|kill\|clean-locks; `kill` liefert `cleaned_files`) | Sys.Audit / Sys.Modify |
 | Single Node Mode | `GET single-node-status`, `POST single-node-apply` (disable-ha\|enable-ha) | Sys.Audit / Sys.Modify |
 | Simple Firewall | `GET firewall-overview`, `POST/DELETE firewall-preset` (scope cluster\|host, source) | Sys.Audit / Sys.Modify |
 | Host Backup | `GET host-backup-status/-snapshots/-fingerprint/-key`, `POST host-backup-config/-test/-run/-restore` (run/restore = Worker-Task) | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
 | Port Forwarding | `GET nat-status`, `POST/DELETE nat-forward`, `POST/DELETE nat-masquerade`, `POST nat-options` | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
-| IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET disk-health`, `GET certificates` | Sys.Audit |
-| Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück) | Sys.Audit / Sys.Modify (+VM.Allocate) |
+| Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück), `GET proxy-network`, `POST proxy-forward` | Sys.Audit / Sys.Modify (+VM.Allocate) |
+| IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET guest-ips`, `GET disk-health`, `GET certificates` | Sys.Audit |
+| Safe Apply (Rollback) | `GET safe-pending`, `POST safe-begin/-arm/-confirm/-revert` | Sys.Audit / Sys.Modify auf `/nodes/{node}` (+ `/` bei kind `firewall`) |
+| Plugin Update | `GET plugin-update` (Version + Cache, `force=1`), `POST plugin-update` (Worker-Task `homelabupdate`, UPID) | Sys.Audit / **nur root@pam** |
+| Community Scripts | `GET community-scripts[?force=1]` (protected, proxyto node, Cache 24 h) | Sys.Audit auf `/nodes/{node}` (Shell-Knopf im GUI: Sys.Console) |
 
 Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in eigenem LXC, Caddy komplett entfernt.
 - Config `/etc/pve/homelab-tools/npmplus.json` `{ctid, port}` (Lock `cfs_lock_domain('homelab-tools')`),
@@ -89,12 +102,70 @@ Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) i
   Letzte Ausgabezeile = HTTP-Code, `LOGIN<code>` = Login fehlgeschlagen.
 - LXC-Erstellung: Worker lädt `install/proxmox.sh` + `install/install.sh` vom gepinnten Commit
   (`$NPMPLUS_INSTALLER_REF`) und startet `proxmox.sh` mit `NONINTERACTIVE=1` + Env-Variablen.
+- **Netzwerkwahl beim Erstellen** (`network` = `private` (GUI-Default) | `lan` (API-Default, altes Verhalten) | `both`):
+  der Installer legt genau eine NIC an (`net0`, `BRIDGE/IP/GATEWAY/VLAN`, kein Nameserver). `private`: `BRIDGE` =
+  `private_bridge`, `IP` = `private_ip` (statisch, Subnetz der Bridge, frei laut `_used_ipv4` = Host-IPs + alle
+  statischen `ip=` der LXC/QEMU-Configs aller Knoten), `GATEWAY` = Bridge-Adresse; ohne Masquerade-Regel für das Subnetz
+  bricht die API ab (Installer braucht Internet; DHCP auf einer Bridge ohne Ports → Installer wartet 120 s und stirbt).
+  `both`: LAN-NIC als `eth0` für den Installer, danach im Worker `pct set <ctid> -net1 name=eth1,bridge=..,ip=..`.
+  Private Bridge = Bridge mit IPv4 und ohne Nicht-Gast-Ports (`_host_bridges`, `/sys/class/net/<br>/brif` ohne
+  tap/veth/fw*) oder die in `npmplus.json` gespeicherte `private_bridge`. `npmplus.json` enthält zusätzlich
+  `network`, `private_bridge`, `private_ip`. `GET proxy-network` liefert Bridges + `suggested_ip` für den Dialog.
+- `_proxy_ct_ips` (ersetzt `_proxy_ct_ip`): liest `pct config` (netN bridge/ip, statisch genügt, sonst Live-Abfrage
+  je Interface) → `private_ip`/`lan_ip`; `ip` = private bevorzugt (Ziel für Forwards). Der Button „Open NPMplus“ nutzt
+  `lan_ip`; bei rein privatem CT erklärt er den SSH-Tunnel (Port 81 wird **nie** automatisch weitergeleitet).
+- **`proxy-forward`** (protected, `proxyto_callback` → CT-Knoten, Sys.Modify): Interface = Default-Route-Interface,
+  Ziel = `ip` des CT; ruft `_proxy_forward_apply` (ein `_nat_update`-Lock: Konflikte prüfen/ersetzen, tcp 80+443
+  anlegen, Hairpin an). Konflikt (80/443 auf dem Interface zeigen woanders hin) → Fehler mit Liste, `replace=1`
+  ersetzt. `preview=1` liefert die nftables-Regeln (Trockenlauf über `_proxy_forward_modify` auf einer Kopie der
+  Config), `rollback=N` ruft wie `nat-forward` `_safe_begin('nat', ...)`/`_safe_discard` (Safe-Apply-Modul); die GUI
+  nutzt `PVE.homelab.previewWindow` + `safeConfirm` (60 s). `_proxy_forward_apply` = ein `_nat_update`-Lock. NAT-Config ist je Knoten → immer
+  `PVE::INotify::nodename()` des CT-Knotens. `proxy-status.forward` = `_proxy_forward_plan` (active/missing/conflict).
 - NPMplus hat keinen Default-Admin: Admin wird einmal im NPMplus-UI angelegt, dann Login im Tab eintragen.
 - **Proxmox VE Route** (`proxy-pve-route`): Proxy-Host → `https://<node-ip>:8006` mit `npmplus_acme_passthrough`
   (Port 80) und `npmplus_disable_proxy_request_buffering`. Die GUI setzt danach über die **native** API die Domain
   (`PUT /nodes/{node}/config`, `acme=account=..,domains=a;b`, Standalone/http-01 – nicht `acmedomainN`, das ist
   nur für DNS-Plugins) und bestellt (`POST .../certificates/acme/certificate`). ACME-Konto legt der Nutzer selbst
   an (ToS-Bestätigung).
+
+**Taint-Modus (gefunden 2026-12-03 auf dem Testhost):** `pvedaemon` und `pveproxy` laufen mit `perl -T`.
+Werte aus Dateien (JSON-Configs, `/proc`, Befehlsausgaben) und deren Hash-*Werte* sind tainted; als Argument an
+`run_command`/`exec` → `Insecure dependency in exec`. `pvesh` läuft ohne `-T` und sieht den Fehler nicht.
+Daher: jeden solchen Wert vor `run_command` per Regex untainten (`($x) = $x =~ /^(\d+)$/`), Fehler nie still
+schlucken (mindestens loggen / im Ergebnis melden). Hash-Schlüssel sind nie tainted.
+Audit 2026-12-03 (auf dem Testhost mit `perl -T` gemessen): **tainted** sind `file_get_contents`, `file_read_firstline`
+(`/proc`), damit auch alle JSON-Werte aus Dateien, `readdir()`-Einträge und `%ENV`. **Clean** sind API-Parameter
+(`PVE::RESTHandler` untaintet validierte Params), Befehlsausgaben (`outfunc`), `get_vmlist`, `PVE::Storage::config`,
+LXC-/QEMU-Configs. Regex-Captures (`$1`) sind clean, `int($x)` bleibt tainted. Senken: `exec`/`system`
+(`run_command`-Argumente), `kill`, `unlink`/`mkdir`/`rename`/`rmdir`, Schreib-`open`; Datei-*Inhalt* und Lesen
+mit tainted Pfad sind erlaubt. Zentral: `run_command` in `HomelabTools.pm` ist ein Wrapper um `PVE::Tools::run_command`
+(nicht mehr importiert!) und untaintet tainted Argumente per Zeichen-Allowlist; für typisierte Werte zusätzlich
+`_untaint_re` / `_untaint_vmid` / `_untaint_int` am Ursprung (z. B. `_proxy_get_ctid`, `_proxy_port`). Neuer Code, der
+Dateiwerte an `kill`/`unlink`/`mkdir` gibt, muss selbst untainten. `tests/smoke-test.sh` ruft alle GET-Endpunkte per
+HTTPS mit Temp-Token auf und vergleicht mit `pvesh` (fängt Taint-Fehler); Schreib-Endpunkte unter Taint nur per
+`perl -T`-Snippet gegen die Helfer testen (`-I<dir>` mit dem geänderten Modul, `$ENV{PATH}` setzen).
+Weitere Fallen: `lxc-info -H` behält die Labels (`State:`, `IP:`); `PVE::Storage::storage_path` gibt es nicht
+(Mountpoint = `$scfg->{path} // "/mnt/pve/$sid"`).
+
+Community Scripts (seit 0.10.0, nur Katalog – **führt nie etwas aus**):
+- Nutzerentscheidung: Katalog + Befehl kopieren + Node-Shell öffnen, **keine unbeaufsichtigte Ausführung** (kein
+  Worker, kein `qm`/`pct`/`bash`-Aufruf mit Skript-Inhalt). PVE-termproxy kann keinen eigenen Befehl starten
+  (`cmd` nur login|upgrade|ceph_install) → GUI öffnet nur `PVE.Utils.openDefaultConsoleWindow(true, 'shell', undefined, node)`.
+- Datenquelle: öffentliche PocketBase-API `https://db.community-scripts.org` (`script_scripts`, `script_categories`,
+  nicht versioniert → tolerant parsen, jedes Feld längenbegrenzt/zeichengeprüft, Unbekanntes verwerfen). Das GitHub-Repo
+  hat keine JSON-Metadaten mehr. Fehlerhafte Antworten (sporadisch 400/500) → 3 Versuche. Abruf per LWP im Prozess
+  (kein exec, kein Taint-Problem, Datacenter-`http_proxy` wie beim Update); `fields=` hält die Antwort klein (~1,3 MB für ~890 Skripte, 2 Seiten à 500).
+- Cache `/var/cache/hotte-pve-tools/community-scripts.json` (24 h, atomar per rename, knotenlokal → deshalb `protected`).
+  `force=1` wird bei Cache < 60 s ignoriert (Rate-Limit). Bei Abruffehler: alter Cache mit `stale`+`error`.
+  `PVE::Tools::file_get_contents` hat Standard-Limit 32 KB → für den Cache explizit 32 MB übergeben.
+- Befehl wird serverseitig gebaut (`_cs_command`): `bash -c "$(curl -fsSL <raw-base>/<dir>/<datei>.sh)"`; dir je Typ
+  lxc→ct, vm→vm, pve→tools/pve, addon→tools/addon, turnkey→turnkey; Datei = `install_methods[].script` (kann schon
+  `ct/…`/`vm/…`/`tools/…` enthalten) sonst `<slug>.sh`; Alpine ohne eigenes Skript → Präfix `var_os=alpine `.
+  Slug/Pfad nur `[a-z0-9._/-]`, kein `..`. `is_dev`-Skripte liegen im Repo `ProxmoxVED` (geprüft 2026-12-03: ~860 von
+  865 URLs 200; 4 dev-Skripte + `alpine-openbao` sind upstream inkonsistent/404). Deleted und `platforms` ohne `pve`
+  werden verworfen, `is_disabled` bleibt (Flag, keine Befehle).
+- Lizenz MIT (Katalogdaten/Skripte), Hinweis „nicht verbunden mit community-scripts“ und Root-Warnung im Tab Pflicht.
+  Logos nur per Hotlink (jsdelivr/selfh.st) aus dem Browser, lazy, nicht gebündelt.
 
 Weitere Regeln (seit 0.8.0):
 - **protected vs. pveproxy:** nicht-protected Calls laufen in pveproxy als `www-data`. Alles, was root braucht
@@ -117,9 +188,60 @@ Weitere Regeln (seit 0.8.0):
   Templates in `/usr/share/pve-manager/templates/default/` (Installer kopiert sie).
 - **NAT:** eigene Tabelle `ip pve_homelab_nat`, Datei `/etc/pve-homelab-tools/nat.nft`, `pve-homelab-nat.service`;
   Änderung wird erst mit `nft -c` geprüft, Config nur bei Erfolg gespeichert. Bleibt nach Uninstall aktiv.
+- **Safe Apply (seit 0.10.0, Block `# MODULE: Safe Apply` in HomelabTools.pm):** Schutz vor Aussperren für
+  Network Wizard, Firewall-Lockdown und Port-Forwards auf dem Uplink (Schnittstelle mit Default-Route) – **nicht** für
+  harmlose Presets, Masquerade, Optionen. Ablauf: Vorschau → zweite Bestätigung → `_safe_begin(kind, node, ...)`
+  kopiert die Dateien nach `/var/lib/pve-homelab-tools/rollback/<id>/files/`, schreibt `meta.json` + generiertes
+  `revert.sh` (nur konstante Pfade, id/node untainted, `_safe_sh_quote`) und startet einen transienten Timer
+  `systemd-run --unit=pve-homelab-rollback-<id>-<expires> --on-active=60s /bin/sh revert.sh` **außerhalb** von
+  pvedaemon/pveproxy. GUI-Dialog `PVE.homelab.safeConfirm` (00-HomelabCommon.js, Countdown) → `safe-confirm`
+  (Timer stoppen, Snapshot löschen) oder `safe-revert` (`systemd-run --wait`). Regeln:
+  - Nur **ein** wartender Rollback pro Knoten (`_safe_lock`), sonst Fehler – sonst würde ein Revert einen
+    veralteten Stand zurückspielen.
+  - `revert.sh` und `safe-confirm` nutzen dieselbe `flock`-Datei `<id>/lock`; Marker `armed` entscheidet, wer
+    gewinnt (Confirm löscht ihn, Revert löscht ihn vor dem Restore). Ohne `files/` beendet sich `revert.sh`.
+  - Schreibende Endpunkte bekommen `rollback` (Sekunden, 0 = aus, Default 0 für API-Kompatibilität) und `preview`;
+    die GUI sendet immer `rollback=60`. Fehler nach `_safe_begin` → `_safe_discard` (Snapshot weg, Timer aus).
+  - Wizard: `safe-begin kind=network timeout=180` als Sicherheitsnetz vor `PUT /network`, nach allen Schritten
+    `safe-arm timeout=60` (neue Unit je Arm) → Dialog. Fehler eines Schritts → sofort `safe-revert`.
+  - Lockdown läuft **ohne proxyto** auf dem Knoten, der die Anfrage bekommt; Snapshot liegt dort
+    (`rollback.node` = `PVE::INotify::nodename()`), cluster.fw wird dort zurückgeschrieben (pmxcfs verteilt).
+    Client-IP: `PVE::RPCEnvironment::get()->get_client_ip()` – pveproxy setzt Header `PVEClientIP`, pvedaemon
+    (trusted_env) übernimmt ihn. Mit `proxyto` sähe der Zielknoten nur die IP des ersten Knotens → nie für
+    Lockdown `proxyto` setzen. Lockdown-Dialog prüft `safe-pending` auf `Proxmox.NodeName`.
+  - Uplink-Forwards: TCP-Ports 22, 8006, 3128, 5900-5999, 60000-60050 (`$NAT_CRITICAL_PORTS`, Bereiche per Überlappung)
+    nur mit `force`.
+  - Transiente Timer überleben keinen Reboot: Snapshot bleibt `pending` mit `timer_active=0`, GUI zeigt ihn ohne
+    Countdown. Uninstall stoppt Timer und löscht `/var/lib/pve-homelab-tools/rollback` (Änderung bleibt).
+- **Nur ASCII in `HomelabTools.pm`** (kein `use utf8`): Nicht-ASCII-Literale (z. B. Gedankenstrich) kommen in der GUI doppelt
+  kodiert an („â□□“). Texte an die GUI mit `-` statt `—`. JS-Dateien dürfen UTF-8 enthalten.
+- **Screenshots** (`docs/screenshots/*.png`, 1600x1000, im README + HANDBUCH): bei sichtbaren GUI-Änderungen neu aufnehmen
+  (Testhost, Browser-Viewport 1600x1000; Seriennummern o. Ä. schwärzen).
 - **Lokaler Test ohne PVE:** echte `pve-common`-Quellen (`git clone github.com/proxmox/pve-common`) + Stubs für
-  `PVE::Cluster`/`PVE::RPCEnvironment`/`PVE::Storage`, dann `PVE::RESTHandler::validate_method_schemas()` und die
-  Methoden direkt aufrufen (`PVE::API2::HomelabTools->firewall_preset({...})`). JS: `node --check www/*.js`.
+  `PVE::Cluster`/`PVE::RPCEnvironment`/`PVE::Storage`, dann `PVE::RESTHandler::validate_method_schemas()` und die Methoden direkt aufrufen (`PVE::API2::HomelabTools->firewall_preset({...})`). JS: `node --check www/*.js`.
+
+Backup-Kill-Aufräumen (seit 0.10.0): vzdump legt `vzdump-<qemu|lxc>-<vmid>-<ts>.tmp` (Verzeichnis) und `.dat`
+(Teilarchiv; komprimiert `<ts>.vma.dat`/`.tar.dat`, vzdump ersetzt nur die letzte Endung) im Dump-Verzeichnis des Ziel-Storage an (`PVE::Storage::get_backup_dir`, nur Storages mit `path`; PBS nur
+lokales tmpdir), bei `--tmpdir`/PBS/Nicht-POSIX `<tmpdir|/var/tmp>/vzdumptmp<pid>_<vmid>`. `_vzdump_tmp_context` liest
+**vor dem Kill** Storage/`--dumpdir`/`--tmpdir`/VMIDs/`--all` aus `/proc/<pid>/cmdline`, der Task-Log-Zeile
+`starting new backup job: vzdump ...` (GUI-/Zeitplan-Jobs: der Worker-cmdline sagt nur `task UPID:...`; Log-Pfad aus
+`upid_decode` im List-Kontext) und `/etc/vzdump.conf`; `_cleanup_vzdump_tmp` löscht nur exakt diese Namen, nie Archive/Logs,
+nur mtime >= Task-Start, keine Symlinks, Pfade per `_safe_dir`/Regex-Capture untaintet. Bei `--all` wird nichts gelöscht,
+solange ein fremder vzdump-Prozess läuft. `backup-status` listet bewusst **keine** Reste (Scan von ggf. hängenden
+NFS-Verzeichnissen in pveproxy ist nicht billig).
+
+Plugin-Update (seit 0.10.0): `GET plugin-update` (protected wegen Cache-Schreiben, `proxyto node`) fragt
+`https://api.github.com/repos/Hotte512/hotte-pve-tools/releases/latest` per `curl` (UA `hotte-pve-tools/<ver>`, Timeout 15 s,
+Datacenter-`http_proxy`), Cache `/var/cache/hotte-pve-tools/update.json` (OK 24 h, Fehler 1 h; `force=1` ignoriert ihn).
+404/403/Netzfehler → `error` gesetzt, Aufruf bleibt erfolgreich, GUI zeigt grau (so lange das Repo privat ist).
+Installierte Version: `dpkg-query` (install_method `deb`) sonst die Konstante `$PLUGIN_VERSION` in `HomelabTools.pm` —
+**bei jedem Release mit `install.sh` PLUGIN_VERSION, `metadata.json` und `PVE.homelab.version` synchron halten.**
+`POST plugin-update` ist auf **root@pam** beschränkt (installiert als root ein Paket aus dem Internet; ohne Signatur,
+nur HTTPS zu github.com + Prüfung der Download-URL per Regex), Worker `homelabupdate`: `.deb` nach
+`/var/tmp/hotte-pve-tools-update-*`, `dpkg-deb -f` (Package/Version/Architecture), `apt-get install -y` mit
+`DEBIAN_FRONTEND=noninteractive` + `NONINTERACTIVE=1`. Ohne dpkg-Paket (`install.sh`) → Fehler mit Hinweis. Gilt nur für
+den angesprochenen Knoten (Cluster: je Knoten wiederholen). Das Paket-`postinst` startet `pvedaemon`/`pveproxy` neu,
+während der Worker läuft (siehe offene Punkte).
 
 ## Neues Modul hinzufügen
 
@@ -163,12 +285,19 @@ Tabs nach Rechten, Reverse Proxy im Cluster (`proxyto_callback`), fehlendes `pro
 - Host Backup gegen echten PBS: Archive (`/etc/pve` als pxar auf FUSE), Prune-Rechte, Verschlüsselung,
   `snapshot list`-JSON (Feld `files`), Timer → `pvesh` → Task im Log, Restore.
 - NAT: Zusammenspiel mit aktiver PVE-Firewall (iptables/nftables) bei weitergeleitetem Verkehr; kein Hairpin-NAT.
-- IP Overview: `qm guest cmd` braucht laufenden Agent (Timeout 8 s je VM), `lxc-info` je CT.
+- IP Overview: `qm guest cmd` nur bei `agent: 1` und laufender VM (Timeout 8 s, in `guest-ips` 4 s); Fehler landen als
+  `live_status=agent-error` + `live_error` je Zeile. QEMU-Agent und `lxc-info` liefern keine NIC-Zuordnung für CTs:
+  CT-Adressen kommen per `nsenter --net=/proc/<initpid>/ns/net ip -j addr` (PID aus `lxc-info -p -H`) und werden
+  über die MAC der NIC zugeordnet (auf dem Testhost verifiziert, auch bei Alpine/busybox-CTs, da `ip` vom Host
+  läuft). `_ip_guest_rows` ist die gemeinsame Quelle für `ip-overview` und `guest-ips` (Picker im
+  Port-Forward-Dialog, `effective_ip` = statische IPv4 aus der Config, sonst Live-IPv4).
 - Disk Health: `smartctl -j` Felder bei SAS/USB-Platten.
 - GUI aller neuen Tabs nur per `node --check` geprüft, nicht im Browser.
 
 **Erledigt in 0.9.0:** .deb mit Re-Patch-Trigger, Menü-Gruppe, Hetzner/Network Wizard, Hairpin-NAT,
 IPv6-Forwarding, Host-Backup-Benachrichtigung, Proxmox-VE-Route mit ACME-Weiterleitung.
+
+**Erledigt in 0.10.0:** Taint-Audit, Safe Apply (Vorschau + 60-s-Rollback), NPMplus-Netzwahl + 1-Klick-Weiterleitung, IP Overview effektive IPs + Gast-Auswahl, Backup-Kill-Aufräumen, Plugin-Update, Community Scripts.
 
 **Offen aus 0.9.0 – auf dem Testhost verifizieren**
 - dpkg-Trigger (`apt install --reinstall pve-manager`), `prerm` beim Entfernen, Installer ohne TTY.
@@ -177,8 +306,35 @@ IPv6-Forwarding, Host-Backup-Benachrichtigung, Proxmox-VE-Route mit ACME-Weiterl
 - Network Wizard: `POST /nodes/{node}/network` ohne `bridge_ports`, Reload-Task, `result.changes`-Erkennung.
 - PVE::Notify-Template-Suche (`/usr/share/pve-manager/templates/default/`) und Matcher-Feld `type`.
 
-**Wichtig (noch nicht umgesetzt)**
-- Backup-Kill: Temp-Dateien liegen meist im Dump-Verzeichnis des Ziel-Storage, nicht in `/var/tmp`.
+**Offen aus 0.10.0 – auf dem Testhost verifizieren**
+- **Reverse Proxy, Netzwerk** (nur lokal/`perl -T` geprüft):
+  - `proxy-create-lxc` mit `network=private` (Installer läuft auf der NAT-Bridge mit statischer IP und Masquerade
+    durch), `both` (`pct set -net1` im Worker, Hotplug im laufenden CT), `lan` unverändert.
+  - GUI-Dialog im Browser: Moduswechsel, Vorbelegung (Bridge/IP/Gateway), Warnung bei DHCP ohne Ports, Sperre ohne Masquerade.
+  - `proxy-forward` über die HTTPS-API (Taint): Anlegen, Idempotenz (`active`), Konflikt + `replace=1`, Hairpin;
+    Zusammenspiel mit dem Sicherheitsnetz für Uplink-Forwards (anderer Agent) nach dem Merge.
+  - Testhost-Stand: CT 101 hat `net1` auf vmbr1; Forwards 80/443 auf vmbr0 → 172.10.10.20 (Konflikt-Fall vorhanden).
+- **Community Scripts** (im Browser prüfen):
+  - GUI nur per `node --check` geprüft: Segmented-Button der Varianten, `Ext.toast`, Open Shell (xterm.js-Fenster),
+    Clipboard-API, Logo-Lazy-Loading, Kategorie-Auswahl/Filter. Erstladen dauert bis ~1 Min (API langsam/flaky).
+- **Safe Apply** (`docs/TESTING.md` 52-65):
+  - Kompletter Ablauf über die HTTPS-API (Taint!): `systemd-run` aus pvedaemon, `revert.sh` in pmxcfs (`cat` + `mv`
+    in `/etc/pve/firewall/`), `flock` zwischen Timer und `safe-confirm`, `systemd-run --wait` bei `safe-revert`.
+  - `get_client_ip()` liefert in pvedaemon wirklich die Browser-IP (auch IPv4-in-IPv6 `::ffff:`); hinter NPMplus die
+    Proxy-IP.
+  - Wizard-Revert: entfernt `ifreload -a` die neue Bridge wieder vollständig? Dauer von `PUT /network` < 180 s.
+  - `GET /network` liefert `changes` als Diff-Text (Vorschau), `DELETE /network` verwirft nur den Wizard-Entwurf.
+  - GUI: Countdown-Dialog, erneutes Öffnen nach F5, Dialog bei Verbindungsverlust.
+  - Bekannte Grenzen: Reboot während des Countdowns → kein Revert; Revert von cluster.fw braucht Quorum
+    (pmxcfs schreibbar); Lockdown wirkt erst mit eingeschalteter Datacenter-Firewall.
+- **Backup Force Stop:**
+  - Backup-Kill-Aufräumen (TESTING 39-40): echtes Backup auf Dir-Storage, Multi-Gast-Job aus der GUI, `tmpdir`; Format der Task-Log-Zeile `starting new backup job`.
+  - Nicht umgesetzt: Reste-Liste in `backup-status`.
+- **Plugin Update:**
+  - Plugin-Update (TESTING 41-45): GitHub-API erst nach Veröffentlichung des Repos testbar (privat = 404 → grauer Status);
+    `apt-get` läuft per `systemd-run --wait` in eigener Unit, **ohne `--pipe`** (Ausgabe ins Journal, danach `journalctl -u` ins Task-Log; mit `--pipe` bekäme dpkg beim Tod des Workers SIGPIPE) (pvedaemon hat `KillMode=control-group`, der `postinst`-Neustart würde sonst dpkg abbrechen) – prüfen, dass die Installation auch bei abgebrochenem Task fertig wird;
+    `apt-get install ./datei.deb` als root mit `_apt`-Hinweis; Release muss das Asset `hotte-pve-tools_<ver>_all.deb` enthalten
+    (Workflow `build.yml` bei Tag `v*`). Kein Signatur-Check (Idee: Release mit SHA256SUMS-Asset prüfen).
 
 **Später**
 - Ideen: IPv6-Portweiterleitung (ip6-Tabelle), Hetzner-Zusatz-IPs/-Subnetze geroutet (statt NAT), Paket-Repo

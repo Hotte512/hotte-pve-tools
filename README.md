@@ -4,7 +4,9 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 
 **HomeLab convenience tools for Proxmox VE 9.x** — a GUI plugin collection for single-node and small-cluster setups.
 
-> **Version 0.9.0** · PVE 9.x (code checked against pve-manager 9.3.1; host test pending, see [docs/TESTING.md](docs/TESTING.md)) · [CHANGELOG](CHANGELOG.md)
+> **Version 0.10.0** · PVE 9.x (code checked against pve-manager 9.3.1; host test pending, see [docs/TESTING.md](docs/TESTING.md)) · [CHANGELOG](CHANGELOG.md)
+
+![Hotte Lab Tools overview in the Proxmox VE node menu](docs/screenshots/overview.png)
 
 ---
 
@@ -23,10 +25,28 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 | [IP Overview](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | All guest/host IPs, duplicate detection |
 | [Disk Health](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | SMART + ZFS pool summary |
 | [Certificates](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | Expiry of PVE and NPMplus certificates |
+| Plugin update | 0.10.0 | 🆕 New | Update check against GitHub Releases + 1-click update of the .deb on the Overview page |
+| [Community Scripts](#-community-scripts) | 0.10.0 | 🆕 New | Catalog of community-scripts.org: copy the install command, open the node shell (nothing is run for you) |
 
 All tools are grouped under one node menu entry **Hotte Lab Tools**.
 Tabs are only shown to users with the matching privilege (`Sys.Audit` on the node, `Datastore.Audit` for storage).
 In a cluster install the plugin on **every** node: node-local endpoints are forwarded to the selected node.
+
+**Updates:** the *Hotte Lab Tools* overview page shows the installed version and checks the GitHub Releases (at most once a day; grey "check not possible" while the repository is private). *Update* (root only, .deb installation only) downloads and installs the release package on the selected node - repeat per cluster node, then reload the browser (Ctrl+Shift+R).
+
+---
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Reverse Proxy](docs/screenshots/reverse-proxy.png)<br>Reverse Proxy (NPMplus) | ![Port Forwarding](docs/screenshots/port-forwarding.png)<br>Port Forwarding |
+| ![IP Overview](docs/screenshots/ip-overview.png)<br>IP Overview | ![Community Scripts](docs/screenshots/community-scripts.png)<br>Community Scripts |
+| ![Simple Firewall](docs/screenshots/simple-firewall.png)<br>Simple Firewall | ![Network Wizard](docs/screenshots/network-wizard.png)<br>Network Wizard |
+| ![Single Node](docs/screenshots/single-node.png)<br>Single Node | ![Disk Health](docs/screenshots/disk-health.png)<br>Disk Health |
+| ![Host Backup](docs/screenshots/host-backup.png)<br>Host Backup | ![Certificates](docs/screenshots/certificates.png)<br>Certificates |
+
+More pictures and a description of every tab: [docs/HANDBUCH.md](docs/HANDBUCH.md) (German).
 
 ---
 
@@ -36,7 +56,7 @@ In a cluster install the plugin on **every** node: node-local endpoints are forw
 
 ```bash
 # hotte-pve-tools_<version>_all.deb from GitHub Actions (artifact) / Releases, or ./build-deb.sh
-apt install ./hotte-pve-tools_0.9.0_all.deb
+apt install ./hotte-pve-tools_0.10.0_all.deb
 # Reload browser (Ctrl+Shift+R)
 ```
 
@@ -114,7 +134,7 @@ Adds a **"Backup Tasks"** tab to the node view.
 - **Stop Task** — graceful SIGTERM with 10-second wait
 - **Force Kill** — SIGKILL the process tree (parent + children like tar, zstd), then:
   - Cancels the QEMU backup job and removes a stale `lock: backup` (`qm/pct unlock`)
-  - Cleans up vzdump temporary files (`.tmp`, `.dat`, `.log.tmp`) from `/var/tmp/`
+  - Removes leftover vzdump temp files (`vzdump-*-<vmid>-*.tmp` directories, partial `.dat` archives) from the target storage's dump directory, `--tmpdir` and `/var/tmp` - also for multi-guest jobs; never final archives or logs
 - **Clean Locks** — remove a stale `lock: backup` without killing any process
 - **Color-coded runtime**: normal (<10m), orange (>10m), red (>1h)
 - **Auto-refresh** every 10 seconds
@@ -250,6 +270,10 @@ comment) and sets `policy_in: DROP` if it was `ACCEPT` (the previous value is re
 `local_network` alias that was not created by the plugin is never overwritten. Presets that open 22/8006 to everyone
 (*SSH*, *PVE Access* without source) undo the effect — remove them or give them a source.
 
+**Safety net (0.10.0):** the GUI shows the resulting `cluster.fw` lines and your IP address as seen by the host,
+refuses a network that does not contain it (unless forced), requires typing `LOCKDOWN` and applies it with a
+60-second automatic rollback (see *Port Forwarding / NAT → Safety net*).
+
 ### API Endpoints
 
 | Method | Path | Description |
@@ -309,6 +333,12 @@ For guests on a private bridge (e.g. `vmbr1` with `10.10.10.1/24`) behind one pu
   `/etc/pve-homelab-tools/nat.nft`, checked with `nft -c` before they are loaded, and loaded at boot by
   `pve-homelab-nat.service`. `net.ipv4.ip_forward=1` is set via `/etc/sysctl.d/99-pve-homelab-nat.conf`.
 - Config per node: `/etc/pve/homelab-tools/nat/<node>.json`.
+- **Safety net (0.10.0)** for the Network Wizard, firewall Lockdown and port forwards on the uplink (default route):
+  preview of the changes, second confirmation, then a 60-second countdown "Keep these changes?". Without *Keep* the
+  host restores the snapshot itself (`/var/lib/pve-homelab-tools/rollback/<id>/`, transient systemd timer outside
+  pvedaemon/pveproxy) – also when the browser lost the connection. Management ports of the host (TCP 22, 8006, 3128,
+  5900-5999, 60000-60050) are not forwarded on the uplink without `force`. The wizard rejects networks overlapping an
+  existing interface and warns about non-private (non-RFC-1918) networks.
 
 | Method | Path | Description |
 |--------|------|-------------|
@@ -327,6 +357,22 @@ For guests on a private bridge (e.g. `vmbr1` with `10.10.10.1/24`) behind one pu
   errors (`smartctl -n standby`, sleeping disks are not woken up) and ZFS pool health/scrub. `GET disk-health`
 - **Certificates** — expiry of `pve-ssl.pem` / `pveproxy-ssl.pem` of all cluster nodes, the cluster CA and all
   NPMplus certificates. `GET certificates`
+
+---
+
+## 📚 Community Scripts
+
+Adds a **"Community Scripts"** tab: a searchable catalog of the [community-scripts/ProxmoxVE](https://community-scripts.org)
+project (LXC, VM, add-on and PVE-tool scripts). Filter by text, type and category, see description, notes, default
+login, port and resources, pick the variant (default/Alpine) and **copy the install command**. *Open Shell* opens the
+node shell (needs `Sys.Console`) so you can paste and run it.
+
+- **The plugin never runs a script.** Third-party scripts run as root on the host: read them first (the tab links the
+  script), take a backup. Not affiliated with the community-scripts project.
+- Catalog data comes from the public API `db.community-scripts.org` (MIT), cached for 24 hours on the node
+  (`/var/cache/hotte-pve-tools/`); the node needs outbound HTTPS. Your browser loads the small logos directly from
+  `cdn.jsdelivr.net` (hotlinked, lazy).
+- `GET community-scripts[?force=1]`
 
 ---
 
@@ -422,7 +468,8 @@ hotte-pve-tools/
     ├── NetworkWizard.js        # ExtJS panel: Network Wizard (private NAT network)
     ├── IpOverview.js           # ExtJS panel: IP Overview
     ├── DiskHealth.js           # ExtJS panel: Disk Health
-    └── Certificates.js         # ExtJS panel: Certificates
+    ├── Certificates.js         # ExtJS panel: Certificates
+    └── CommunityScripts.js     # ExtJS panel: Community Scripts catalog
 ```
 
 ### How It Works

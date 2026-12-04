@@ -7,6 +7,113 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [0.10.0] - 2026-12-03
+
+Not yet fully tested on a real host (see `docs/TESTING.md`).
+
+### Added
+- **Plugin update check and 1-click update** (Overview page *Hotte Lab Tools*): shows the installed version and asks
+  the GitHub Releases of `Hotte512/hotte-pve-tools` for the latest release (cached 24 h in
+  `/var/cache/hotte-pve-tools/update.json`, *Check now* forces a refresh). Badge: green "Up to date", orange
+  "Update x.y.z available" (with link to the release notes), grey "Check not possible (repository not reachable)"
+  - the grey state is normal while the repository is private (HTTP 404/403) and never shows an error popup.
+  *Update* (root@pam only) downloads the `.deb` asset in a worker task, verifies package name, version and
+  architecture with `dpkg-deb -f` and installs it with `apt-get install -y` (non-interactive). Only works for the
+  .deb installation (not `install.sh`); applies to the selected node only. New endpoints `GET/POST plugin-update`,
+  task type `homelabupdate`. Honors the Datacenter `http_proxy` setting. `apt-get` runs in its own transient
+  systemd unit (output via the journal, shown in the task log), so the pvedaemon restart of the package cannot abort it.
+- **Reverse Proxy: choose the network of the NPMplus LXC.** The *Create NPMplus LXC* dialog has a *Network* choice:
+  **private only** (default; static IP on a NAT bridge without physical ports, pre-selected and pre-filled with the
+  next free address, gateway = bridge address), **LAN only** (bridge with the default route, DHCP or static) or
+  **both** (LAN NIC `eth0` for the installer, then the private NIC `eth1` is added with `pct set -net1` after the
+  installer finished). Private-only needs a masquerade rule for the subnet (the installer downloads from the
+  internet), otherwise the dialog is blocked with a hint to create it in Port Forwarding / Network Wizard.
+  A warning appears for `dhcp` on a bridge without ports (the installer would wait 120 s and fail).
+  API: `proxy-create-lxc` got `network`, `private_bridge`, `private_ip` (old parameters unchanged, default
+  `network=lan`); new `GET proxy-network` (bridges, private/LAN role, masquerade state, free IP suggestion).
+- **Reverse Proxy: one-click "Port forward 80/443".** New endpoint `POST proxy-forward` (+ toolbar button with
+  confirmation) forwards tcp 80+443 of the default-route interface to the NPMplus CT (its private IP if it has one)
+  and enables hairpin NAT, in one NAT apply. Existing 80/443 forwards that point elsewhere are reported as a conflict
+  and only replaced with `replace=1` (the GUI lists them in the confirmation). Port 81 is never forwarded.
+- `proxy-status`: `ip` is the best address for forwarding (private IP if present), plus `lan_ip`, `private_ip`,
+  `private_bridge` and `forward` (`active` / `missing` / `conflict`); the status cards show the forward state.
+  *Open NPMplus* uses the LAN IP; for a private-only CT it explains the SSH tunnel to the admin UI.
+- **Port Forwarding:** the *Add port forward* dialog has a guest picker (ID, name, type) and an address picker
+  (prefers addresses on private bridges, not the uplink); the choice fills *Guest IP*, which stays editable.
+- New endpoint `GET guest-ips` (guests with their IPv4 addresses, optional `bridge` filter).
+- **Safety net against locking yourself out (automatic rollback).** The Network Wizard, the firewall *Lockdown* and
+  port forwards on the uplink (interface with the default route) show a preview, ask a second time and are applied
+  with a 60-second countdown "Keep these changes?". Without a click on *Keep changes* the host restores the previous
+  configuration by itself (snapshot in `/var/lib/pve-homelab-tools/rollback/<id>/`, transient systemd timer outside
+  pvedaemon/pveproxy) – also when the browser lost the connection. *Revert now* restores immediately. A pending
+  change is shown again when the tab is reopened.
+- New endpoints `GET safe-pending`, `POST safe-begin`, `POST safe-arm`, `POST safe-confirm`, `POST safe-revert`.
+- **Community Scripts** tab: searchable catalog of the community-scripts/ProxmoxVE project (~870 scripts for LXC, VMs,
+  add-ons and PVE tools) with filters (search, type, category), details (description, notes, default login, port,
+  resources, links) and the install command as shown on the project website, with variants (default/Alpine).
+  **Nothing is run by the plugin:** *Copy command* and *Open Shell* (node shell, needs `Sys.Console`) - you review
+  the script and paste the command yourself. Prominent warning: third-party scripts run as root on the host.
+  Backend `GET community-scripts` (protected, `Sys.Audit`): metadata from the public API `db.community-scripts.org`,
+  cached 24 h in `/var/cache/hotte-pve-tools/community-scripts.json`, stale cache on errors, tolerant parser,
+  uses the Datacenter `http_proxy`.
+  Not affiliated with the community-scripts project (MIT licensed catalog data).
+- **Screenshots** of every tab in `docs/screenshots/`, shown in the README and in the user manual (`docs/HANDBUCH.md`).
+
+### Changed
+- `proxy-create-lxc` now runs on the node selected in the GUI (`proxyto => node`) instead of the node that happened
+  to answer the request.
+- **IP Overview:** shows the address that is actually in use. The *Configured* column reads `dhcp -> 10.0.0.42/24`
+  when the config says dhcp/auto/empty; new fields `live_status` (`agent`, `agent-off`, `agent-error`, `lxc`,
+  `stopped`), `live_error` and `effective_ip` per row. The *Live* column explains why nothing is shown (agent
+  disabled in the VM options, agent not reachable with the reason, CT address lookup failed).
+- **IP Overview:** CT addresses are now assigned to the right interface by MAC (read from the CT network namespace
+  with `nsenter ... ip -j addr`; before, all addresses landed on the first NIC). Errors are reported per row instead
+  of being swallowed.
+- `POST nat-forward`: parameters `preview` (dry run, returns the nftables rules), `force`, `rollback`.
+- `POST firewall-preset`: parameters `preview`, `force`, `rollback`.
+- **Network Wizard:** preview of the pending `/etc/network/interfaces` diff and of the NAT rules before applying
+  (*Cancel* discards the pending change); refuses a network that overlaps an existing interface; warns if the
+  network is not private (RFC 1918).
+- **Firewall Lockdown** is refused if the IP address of the requesting browser is not inside the new management
+  network (override with `force`); the GUI shows the resulting `cluster.fw` lines and your IP and requires typing
+  `LOCKDOWN`.
+- **Port forwards on the uplink** for the management ports of the host (TCP 22, 8006, 3128, 5900-5999,
+  60000-60050; also when a range covers them) are refused unless `force` is set.
+- Network Wizard waits for the network reload task itself instead of opening the task viewer.
+- `install.sh uninstall` cancels pending automatic rollbacks (the changes stay applied), `status` lists them.
+- `tests/smoke-test.sh` calls every GET endpoint additionally through `https://127.0.0.1:8006` (daemon, taint mode)
+  with a temporary API token and compares the result with `pvesh`; `--no-https` skips it.
+
+### Fixed
+- **Single Node showed garbled characters instead of a dash** in the recommendations: `HomelabTools.pm` has no `use utf8`,
+  so non-ASCII literals were sent as double-encoded UTF-8. The module is now plain ASCII.
+- `install.sh` no longer warns "run this installer again after pve-manager updates" when it runs from the .deb
+  `postinst` (dpkg reports the package as half-configured at that point).
+- **Backup Tasks - Force Kill left temp files behind:** vzdump writes `vzdump-<type>-<vmid>-<timestamp>.tmp`
+  (a directory) and partial `.dat` archives (`.vma.dat`/`.tar.dat` when compressed) into the *dump directory of the target storage* (or `--tmpdir`, or
+  `/var/tmp/vzdumptmp<pid>_<vmid>`), not only `/var/tmp`, and the old cleanup ignored multi-guest jobs (no VMID in the
+  UPID). Force Kill now reads storage/`--dumpdir`/`--tmpdir`/guest list from the process command line, the
+  "starting new backup job" line of the task log and `/etc/vzdump.conf` *before* killing, resolves the storage to its
+  backup directory (directory storages; PBS only has the local tmpdir) and removes only those exact temp
+  entries of the job's guests (all guests for `--all`) that were modified after the task started - never final
+  archives or logs. The API returns `cleaned_files`, the GUI lists them. With `--all` nothing is removed while another
+  backup is running (modification time alone would be ambiguous).
+- **Reverse Proxy showed the NPMplus LXC as "Stopped"** although it was running. `pvedaemon` runs Perl in taint
+  mode; the CT ID read from the config file was passed to `pct` unchecked and the call failed silently.
+- **Taint-mode audit of the whole backend** (the daemons run `perl -T`, `pvesh` does not and hid all of this):
+  - All command arguments now go through a central `run_command` wrapper that untaints values read from files
+    (strict character allow-list, dies with a clear message otherwise). Affects Host Backup (paths, excludes,
+    namespace, schedule), NPMplus and the IPv6 `sysctl` call of Port Forwarding.
+  - Backup Tasks: PIDs read from `/proc` and the temp files in `/var/tmp` are untainted before `kill`/`unlink`
+    (stop/force-kill would have failed in the GUI).
+  - Port Forwarding: the IPv6 uplink name from the config is validated before it reaches `sysctl`.
+- **No more silent failures in Reverse Proxy:** `proxy-status` returns an `error` field (shown in the status area of the
+  tab) and logs the reason to the journal when `pct status`, the IP lookup or the NPMplus health check fail.
+- **Network Storage:** called the non-existing `PVE::Storage::storage_path()`, so NFS/CIFS storages could not be
+  listed or reconnected. The mount point now comes from the storage config (`path`, default `/mnt/pve/<id>`).
+- **IP Overview:** containers always showed as stopped without live IPs (`lxc-info -H` keeps its `State:`/`IP:` labels).
+- NPMplus IP in `proxy-status`: eth0, otherwise the first global IPv4 address of the container.
+
 ## [0.9.0] - 2026-12-02
 
 Not yet tested on a real host (see `docs/TESTING.md`, items 27-38).
