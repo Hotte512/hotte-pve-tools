@@ -7,6 +7,9 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 
 ## [Unreleased]
 
+- **Anonymous installation count (you can switch it off).** Once a day the update check also downloads a tiny file
+  from GitHub, so the author can see roughly how many installations exist. Nothing about you or your host is sent.
+  Switch it off with *Count this installation* on the overview page.
 - **Port forwards you set up by hand are shown.** If you forward ports yourself (for example with `iptables` lines in
   `/etc/network/interfaces`), the *Port Forwarding* tab now lists them. They are never changed. If you try to forward
   the same port again, you get a warning, because only one of the two rules would work.

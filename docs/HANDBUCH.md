@@ -155,6 +155,12 @@ sofortige Prüfung.
   (pre-release)“). Nur für Testsysteme gedacht. Zurück auf *Stable* stuft eine installierte Vorabversion nicht
   zurück; das nächste fertige Release ersetzt sie.
 
+**Count this installation (anonymous)** (gilt für alle Knoten, ändern kann es nur `root@pam`, Standard: an):
+Einmal am Tag lädt die automatische Update-Prüfung zusätzlich eine 1-Byte-Datei (`ping`) aus dem GitHub-Release
+herunter. GitHub zählt diese Downloads; so sieht der Autor ungefähr, wie viele Installationen es gibt. Es wird **keine**
+Kennung, kein Hostname und keine Konfiguration übertragen – GitHub sieht nur, was jeder Download zeigt (IP-Adresse,
+Uhrzeit, Programmkennung `hotte-pve-tools/<Version>`). *Check now* zählt nicht mit. Häkchen entfernen schaltet es ab.
+
 - **What's new** – zeigt die Änderungen der neuesten Version in einem Fenster: Reiter *What's new* (kurz, in
   einfacher Sprache) und *Technical changes* (technische Details), dazu der Link zum Release auf GitHub.
 - **Grün „Up to date“** – aktuelle Version.

@@ -94,6 +94,22 @@ Ext.define('PVE.homelab.Overview', {
                 ],
             },
             {
+                xtype: 'checkbox',
+                itemId: 'usagePing',
+                boxLabel: Ext.htmlEncode(gettext('Count this installation (anonymous)')) +
+                    ' <i class="fa fa-info-circle" style="color: #888;" data-qtip="' +
+                    Ext.htmlEncode(gettext('Once a day, the automatic update check downloads a 1-byte file from the GitHub release. GitHub counts these downloads, so the author sees roughly how many installations exist. No ID, host name or configuration is sent. Applies to all nodes of the cluster. Only root@pam can change it.')) +
+                    '"></i>',
+                value: true,
+                margin: '-8 0 10 10',
+                disabled: Proxmox.UserName !== 'root@pam',
+                listeners: {
+                    change: function(f, value) {
+                        if (!me.settingUsage) { me.setUsagePing(value); }
+                    },
+                },
+            },
+            {
                 xtype: 'component',
                 html: '<table>' + rows.join('') + '</table>' +
                     '<p style="margin-top: 15px; color: #888;">' +
@@ -154,6 +170,11 @@ Ext.define('PVE.homelab.Overview', {
         if (data && data.channel) {
             me.down('#channel').setValue(data.channel);
         }
+        if (data && data.usage_ping !== undefined) {
+            me.settingUsage = true;
+            me.down('#usagePing').setValue(!!data.usage_ping);
+            me.settingUsage = false;
+        }
         me.latestVersion = data?.latest;
     },
 
@@ -197,6 +218,18 @@ Ext.define('PVE.homelab.Overview', {
             buttons: [{ text: gettext('Close'), handler: function() { win.close(); } }],
         });
         win.show();
+    },
+
+    setUsagePing: function(value) {
+        var me = this;
+        PVE.homelab.request({
+            url: PVE.homelab.api(me, 'plugin-update-channel'),
+            params: { usage_ping: value ? 1 : 0 },
+            failure: function() {
+                if (me.destroyed) { return; }
+                me.loadUpdate(false);
+            },
+        });
     },
 
     setChannel: function(channel) {
