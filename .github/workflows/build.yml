@@ -52,6 +52,10 @@ jobs:
             dist/*.deb
             dist/SHA256SUMS
 
+      - name: Usage-count asset
+        # 1-byte asset "ping": the plugin downloads it once a day (opt-out), GitHub counts the downloads (tools/usage.sh)
+        run: printf "1" > dist/ping
+
       - name: Release (tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -60,4 +64,4 @@ jobs:
           # release notes = WHATS-NEW.md + CHANGELOG.md section of this version (the plugin shows them before an update)
           bash packaging/release-notes.sh "${GITHUB_REF_NAME#v}" > release-notes.md
           cat release-notes.md
-          gh release create "$GITHUB_REF_NAME" dist/*.deb dist/SHA256SUMS --title "$GITHUB_REF_NAME" --notes-file release-notes.md --repo "$GITHUB_REPOSITORY" ${PRERELEASE:+--prerelease}
+          gh release create "$GITHUB_REF_NAME" dist/*.deb dist/SHA256SUMS dist/ping --title "$GITHUB_REF_NAME" --notes-file release-notes.md --repo "$GITHUB_REPOSITORY" ${PRERELEASE:+--prerelease}

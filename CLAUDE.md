@@ -59,6 +59,15 @@ danach wieder löschen) – **nicht nur `pvesh`**, siehe Taint-Regel.
   `/releases?per_page=30` und nimmt die höchste Version (ohne Drafts), `_version_cmp`: alpha < beta < rc, Nummer numerisch,
   Vorabversion < Release. Cache enthält `channel`, Kanalwechsel = neuer Abruf. Worker vergleicht `dpkg-deb` Version
   mit Tag-Version, `-` → `~`. Zurück auf stable stuft nicht herunter.
+- **Anonyme Nutzungszählung (seit 2026-12-04, Nutzerentscheidung, Opt-out):** Workflow hängt an jedes Release
+  (auch Vorabversionen) das 1-Byte-Asset `ping`. `_usage_ping` lädt es nur beim **automatischen** Abruf in
+  `_plugin_update_info` (Cache abgelaufen, kein `force`, kein Fehler): erst `releases/download/v<installiert>/ping`
+  (`~rcN` → `-rcN`), sonst `releases/latest/download/ping`; curl 5 s, Fehler ignoriert, **nie** ID/Hostname/Config
+  mitschicken. Schalter = `usage_ping` in `update-channel.json` (fehlt = an), `POST plugin-update-channel usage_ping=`
+  (root@pam, Datei wird unter `cfs_lock_domain` aus bekannten Schlüsseln neu geschrieben). Auswertung
+  `tools/usage.sh`. Grenzen: Schätzung, Cluster-Knoten zählen einzeln, Offline-Hosts fehlen; GitHub aktualisiert
+  `download_count` verzögert. Offenlegung in README/HANDBUCH/WHATS-NEW Pflicht; Änderungen daran mit dem Nutzer klären.
+  Später optional: geplanter Workflow, der täglich eine Zeile mit den Zählern schreibt.
 - **Menü (seit 0.9.0):** alle Tabs unter Gruppen-Eintrag `homelab` („Hotte Lab Tools“, `PVE.homelab.Overview`),
   `addNodeTab` setzt `groups: ['homelab']`. Neue Tabs zusätzlich in die Übersichtsliste in `00-HomelabCommon.js`.
 - **Persistente Daten** liegen in `/etc/pve/homelab-tools/` (pmxcfs, clusterweit synchron).
@@ -91,6 +100,7 @@ tests/smoke-test.sh           automatischer Smoke-Test (auf dem PVE-Host als roo
 tests/safe-apply-test.sh      Safe-Apply-Test über HTTPS (harmlose Änderungen, ~6 Min, als root auf dem Host)
 README.md, CHANGELOG.md
 WHATS-NEW.md                  Nutzer-Changelog (einfache Sprache), gleiche Abschnitte wie CHANGELOG
+tools/usage.sh                Nutzungszählung: Downloads des Release-Assets `ping` je Release (gh api), optional Delta per State-Datei
 packaging/release-notes.sh    Release-Text = WHATS-NEW + CHANGELOG der Version (Workflow, Plugin zeigt ihn an)
 ```
 
@@ -110,7 +120,7 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück), `GET proxy-network`, `POST proxy-forward` | Sys.Audit / Sys.Modify (+VM.Allocate) |
 | IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET guest-ips`, `GET disk-health`, `GET certificates` | Sys.Audit |
 | Safe Apply (Rollback) | `GET safe-pending`, `POST safe-begin/-arm/-confirm/-revert` | Sys.Audit / Sys.Modify auf `/nodes/{node}` (+ `/` bei kind `firewall`) |
-| Plugin Update | `GET plugin-update` (Version + Cache, `force=1`, `channel`), `POST plugin-update` (Worker-Task `homelabupdate`, UPID), `POST plugin-update-channel` (stable\|beta) | Sys.Audit / **nur root@pam** |
+| Plugin Update | `GET plugin-update` (Version + Cache, `force=1`, `channel`, `usage_ping`), `POST plugin-update` (Worker-Task `homelabupdate`, UPID), `POST plugin-update-channel` (`channel` stable\|beta, `usage_ping`) | Sys.Audit / **nur root@pam** |
 | Community Scripts | `GET community-scripts[?force=1]` (protected, proxyto node, Cache 24 h) | Sys.Audit auf `/nodes/{node}` (Shell-Knopf im GUI: Sys.Console) |
 
 Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in eigenem LXC, Caddy komplett entfernt.

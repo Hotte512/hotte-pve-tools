@@ -798,7 +798,8 @@ release, markdown, max. 30000 characters, built by `packaging/release-notes.sh`:
 }
 ```
 
-`install_method` is `deb` (dpkg package installed) or `manual` (`install.sh`). If GitHub is not reachable (HTTP 404/403,
+`install_method` is `deb` (dpkg package installed) or `manual` (`install.sh`). `usage_ping` (boolean): anonymous
+usage count is on (see `POST plugin-update-channel`). If GitHub is not reachable (HTTP 404/403,
 rate limit, no network) the call still succeeds, `latest`/`update_available` stay unset and `error`
 holds e.g. `repository not reachable (HTTP 404)`.
 
@@ -806,7 +807,13 @@ holds e.g. `repository not reachable (HTTP 404)`.
 
 Parameter `channel`: `stable` or `beta`. Stored cluster-wide in `/etc/pve/homelab-tools/update-channel.json`
 (`{"channel": "beta"}`; missing file = stable). Switching back to stable never downgrades an installed pre-release.
-Returns `{ success, channel, message }`.
+Parameter `usage_ping` (boolean, optional): anonymous usage count on/off, stored in the same file
+(`{"channel": "stable", "usage_ping": false}`; missing = on). At least one of the two parameters is required.
+Returns `{ success, channel, usage_ping, message }`.
+
+**Usage count:** with `usage_ping` on, the automatic check of `GET plugin-update` (cache expired, no `force`)
+downloads the 1-byte release asset `ping` of the installed version (`.../releases/download/v<ver>/ping`, fallback
+`.../releases/latest/download/ping`). GitHub counts the downloads (`tools/usage.sh`). Nothing else is sent.
 
 ### `POST plugin-update` — `root@pam` only (installs a package as root), returns a UPID
 

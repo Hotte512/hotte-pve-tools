@@ -5197,6 +5197,7 @@ __PACKAGE__->register_method({
             channel          => { type => 'string', description => 'stable or beta (pre-releases included)' },
             prerelease       => { type => 'boolean', description => 'The latest release of the channel is a pre-release' },
             notes            => { type => 'string', optional => 1, description => 'Release notes of the latest release (markdown, max. 30000 characters)' },
+            usage_ping       => { type => 'boolean', description => 'Anonymous usage count is on (download of the release asset "ping" with the daily check)' },
         },
     },
     code => sub {
@@ -5339,28 +5340,50 @@ __PACKAGE__->register_method({
     path      => 'plugin-update-channel',
     method    => 'POST',
     protected => 1, # writes below /etc/pve
-    description => 'Set the update channel for all nodes: stable (final releases) or beta (pre-releases too). Root only.',
+    description => 'Update settings for all nodes: channel stable (final releases) or beta (pre-releases too), '
+        . 'anonymous usage count on/off. Root only.',
     permissions => { check => ['perm', '/', ['Sys.Modify']] },
     parameters => {
         additionalProperties => 0,
         properties => {
             node    => get_standard_option('pve-node'),
-            channel => { type => 'string', enum => ['stable', 'beta'] },
+            channel => { type => 'string', enum => ['stable', 'beta'], optional => 1 },
+            usage_ping => {
+                type => 'boolean', optional => 1,
+                description => 'Count this installation anonymously (download of the release asset "ping" with the daily check).',
+            },
         },
     },
     returns => { type => 'object' },
     code => sub {
         my ($param) = @_;
         # decides which packages the 1-click update installs as root -> same restriction as the update
-        die "Only root\@pam may change the update channel.\n" if PVE::RPCEnvironment::get()->get_user() ne 'root@pam';
-        my $channel = $param->{channel};
+        die "Only root\@pam may change the update settings.\n" if PVE::RPCEnvironment::get()->get_user() ne 'root@pam';
+        die "Nothing to change (channel or usage_ping).\n" if !defined($param->{channel}) && !defined($param->{usage_ping});
         mkdir($PROXY_CONFIG_DIR, 0755) if !-d $PROXY_CONFIG_DIR;
-        PVE::Tools::file_set_contents($UPDATE_CHANNEL_FILE, encode_json({ channel => $channel }));
+        my $cfg;
+        PVE::Cluster::cfs_lock_domain($PROXY_LOCK_DOMAIN, 10, sub {
+            # rebuild from known keys only (values from the file are tainted and not trusted)
+            my $old = _update_settings();
+            $cfg = {
+                channel    => (($old->{channel} // '') eq 'beta' ? 'beta' : 'stable'),
+                usage_ping => (defined($old->{usage_ping}) && !$old->{usage_ping}) ? JSON::false : JSON::true,
+            };
+            $cfg->{channel} = $param->{channel} if defined($param->{channel});
+            $cfg->{usage_ping} = $param->{usage_ping} ? JSON::true : JSON::false if defined($param->{usage_ping});
+            PVE::Tools::file_set_contents($UPDATE_CHANNEL_FILE, encode_json($cfg));
+        });
+        die $@ if $@;
+        my @msg;
+        push @msg, $cfg->{channel} eq 'beta'
+            ? 'Update channel: beta. Pre-releases are offered as updates (for testing, all nodes of the cluster).'
+            : 'Update channel: stable. Only final releases are offered.' if defined($param->{channel});
+        push @msg, $cfg->{usage_ping}
+            ? 'Anonymous usage count: on (all nodes of the cluster).'
+            : 'Anonymous usage count: off (all nodes of the cluster).' if defined($param->{usage_ping});
         return {
-            success => 1, channel => $channel,
-            message => $channel eq 'beta'
-                ? 'Update channel: beta. Pre-releases are offered as updates (for testing, all nodes of the cluster).'
-                : 'Update channel: stable. Only final releases are offered.',
+            success => 1, channel => $cfg->{channel}, usage_ping => $cfg->{usage_ping} ? 1 : 0,
+            message => join(' ', @msg),
         };
     },
 });
@@ -5448,11 +5471,46 @@ sub _http_get {
     return ($code, $body);
 }
 
+# Settings in update-channel.json (cluster-wide): { channel, usage_ping }
+sub _update_settings {
+    my $cfg = -f $UPDATE_CHANNEL_FILE ? eval { decode_json(file_get_contents($UPDATE_CHANNEL_FILE)) } : undef;
+    return ref($cfg) eq "HASH" ? $cfg : {};
+}
+
+# Anonymous usage count (opt-out, default on): GitHub counts downloads of release assets. The daily
+# automatic check downloads the 1-byte asset "ping" of the installed version's release (fallback: latest
+# release). Nothing else is sent: no ID, hostname or configuration; only what every HTTPS request shows.
+sub _usage_ping_enabled {
+    my $v = _update_settings()->{usage_ping};
+    return (defined($v) && !$v) ? 0 : 1;
+}
+
+sub _usage_ping {
+    my ($installed) = @_;
+    return if !_usage_ping_enabled();
+    my @urls;
+    # dpkg version 1.2.3~rc1 = tag v1.2.3-rc1
+    if (($installed // "") =~ /^([0-9]+\.[0-9]+\.[0-9]+)(?:[~-]((?:alpha|beta|rc)[0-9]+))?\z/) {
+        push @urls, "https://github.com/$UPDATE_REPO/releases/download/v$1" . ($2 ? "-$2" : "") . "/ping";
+    }
+    push @urls, "https://github.com/$UPDATE_REPO/releases/latest/download/ping";
+    my $proxy = eval { PVE::Cluster::cfs_read_file("datacenter.cfg")->{http_proxy} };
+    foreach my $url (@urls) {
+        my $ok = eval {
+            my @cmd = ("curl", "-sS", "-L", "-f", "--max-time", 5, "--connect-timeout", 5,
+                "-A", "hotte-pve-tools/$PLUGIN_VERSION", "-o", "/dev/null");
+            push @cmd, "--proxy", $proxy if $proxy;
+            run_command([@cmd, $url], outfunc => sub {}, errfunc => sub {}, timeout => 10);
+            1;
+        };
+        return if $ok; # errors (offline, no asset) are ignored
+    }
+}
+
 # Update channel (cluster-wide): 'stable' = final releases only (GitHub /releases/latest skips
 # pre-releases), 'beta' = also pre-releases (v1.2.3-rc1 / -beta1 / -alpha1) for testing.
 sub _update_channel {
-    my $cfg = -f $UPDATE_CHANNEL_FILE ? eval { decode_json(file_get_contents($UPDATE_CHANNEL_FILE)) } : undef;
-    return (ref($cfg) eq 'HASH' && ($cfg->{channel} // '') eq 'beta') ? 'beta' : 'stable';
+    return (_update_settings()->{channel} // '') eq 'beta' ? 'beta' : 'stable';
 }
 
 # Ask GitHub for the newest release of the channel; returns
@@ -5523,6 +5581,9 @@ sub _plugin_update_info {
             PVE::Tools::file_set_contents($UPDATE_CACHE, encode_json($cache), 0644);
         };
         warn "pve-homelab-tools: cannot write $UPDATE_CACHE: $@" if $@;
+        # usage count only with the automatic daily check (not with "Check now" or the update task),
+        # so each node counts at most about once a day
+        eval { _usage_ping($installed) } if !$force && !$cache->{error};
     }
 
     my $res = {
@@ -5532,6 +5593,7 @@ sub _plugin_update_info {
         checked_at       => int($cache->{checked_at} // 0),
         channel          => $channel,
         prerelease       => $cache->{prerelease} ? 1 : 0,
+        usage_ping       => _usage_ping_enabled(),
     };
     $res->{$_} = "$cache->{$_}" foreach grep { defined($cache->{$_}) } qw(latest release_url published_at deb_url sums_url notes error);
     $res->{update_available} = 1

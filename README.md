@@ -87,6 +87,13 @@ bash install.sh uninstall       # manual install
 Removes only the marked plugin blocks from the PVE files and the plugin files; data in `/etc/pve/homelab-tools/` is kept.
 User manual (German): [docs/HANDBUCH.md](docs/HANDBUCH.md).
 
+### Anonymous usage count
+
+Once a day the automatic update check downloads a 1-byte file (`ping`) from the GitHub release of the installed
+version, so the author can roughly see how many installations exist (GitHub counts asset downloads). No ID, host name
+or configuration is sent. Switch it off on the overview page (*Count this installation*, root@pam, applies to the
+whole cluster). It is an estimate: every cluster node counts, offline hosts don't.
+
 ### After PVE updates
 
 pve-manager updates replace the patched files. The package patches them again automatically (dpkg trigger);
@@ -464,6 +471,8 @@ hotte-pve-tools/
 │   └── TESTING.md              # Test guide for a PVE test host
 ├── tests/
 │   └── smoke-test.sh           # Automated smoke test (run on the host)
+├── tools/
+│   └── usage.sh                # Download counts of the release asset "ping" (rough usage count)
 ├── PVE/
 │   └── API2/
 │       └── HomelabTools.pm     # Perl REST API (all endpoints)

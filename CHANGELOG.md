@@ -10,6 +10,14 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Anonymous usage count (opt-out):** every release carries a 1-byte asset `ping` (workflow). The automatic daily
+  update check (not *Check now*, not the update task) downloads `ping` of the installed version's release
+  (`v1.2.3-rc1` for package `1.2.3~rc1`), falling back to `releases/latest/download/ping`; curl with the plugin's
+  User-Agent and the Datacenter proxy, 5 s timeout, errors ignored. No ID, host name or configuration is sent.
+  Switch *Count this installation* on the overview page = `usage_ping` in `update-channel.json` (cluster-wide, missing =
+  on), set via `POST plugin-update-channel usage_ping=0|1` (root@pam; `channel` is optional now, the file is
+  rewritten from known keys under the cluster lock). `GET plugin-update` returns `usage_ping`. `tools/usage.sh` shows
+  the download counts per release (optionally the change since the last run). Asset added to v0.10.1 by hand.
 - **Port forwards outside the plugin are detected** (read only): DNAT rules of iptables (legacy and nft backend, e.g.
   `post-up iptables -t nat` lines in `/etc/network/interfaces`) and of other nftables tables. *Port Forwarding* lists
   them in an own table; adding a forward that overlaps one (interface, protocol, port) shows a warning in the preview
