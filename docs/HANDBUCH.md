@@ -615,6 +615,8 @@ fehlen oder instabil sein.
 
 ### 2.16 Login Protection (fail2ban)
 
+![Login Protection](screenshots/login-protection.png)
+
 Sperrt Adressen, die immer wieder falsche Passwörter probieren – für die Anmeldung an Proxmox VE (GUI und API,
 Port 8006) und für SSH. Wichtig für Knoten, die aus dem Internet erreichbar sind.
 

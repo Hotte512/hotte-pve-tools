@@ -9,6 +9,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-05
+
 ### Added
 - **Backup Coverage** tab (`www/BackupCoverage.js`, GUI only, native API): per guest whether it is in an *enabled*
   backup job (`/cluster/backup` + `included_volumes`; PVE's `not-backed-up` counts disabled jobs as covered),

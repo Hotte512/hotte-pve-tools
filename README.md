@@ -4,7 +4,7 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 
 **HomeLab convenience tools for Proxmox VE 9.x** — a GUI plugin collection for single-node and small-cluster setups.
 
-> **Version 0.11.2** · PVE 9.x (code checked against pve-manager 9.3.1; partly tested on a PVE 9.3.1 test host, see [docs/TESTING.md](docs/TESTING.md)) · [What's new](WHATS-NEW.md) · [CHANGELOG](CHANGELOG.md)
+> **Version 0.12.0** · PVE 9.x (code checked against pve-manager 9.3.1; partly tested on a PVE 9.3.1 test host, see [docs/TESTING.md](docs/TESTING.md)) · [What's new](WHATS-NEW.md) · [CHANGELOG](CHANGELOG.md)
 
 > [!WARNING]
 > **Alpha software.** This is an early version. Features, API and stored data may change without notice, and most
@@ -57,6 +57,7 @@ In a cluster install the plugin on **every** node: node-local endpoints are forw
 | ![Simple Firewall](docs/screenshots/simple-firewall.png)<br>Simple Firewall | ![Network Wizard](docs/screenshots/network-wizard.png)<br>Network Wizard |
 | ![Single Node](docs/screenshots/single-node.png)<br>Single Node | ![Disk Health](docs/screenshots/disk-health.png)<br>Disk Health |
 | ![Host Backup](docs/screenshots/host-backup.png)<br>Host Backup | ![Certificates](docs/screenshots/certificates.png)<br>Certificates |
+| ![Login Protection](docs/screenshots/login-protection.png)<br>Login Protection | ![Disk Health](docs/screenshots/disk-health.png)<br>Disk Health |
 
 More pictures and a description of every tab: [docs/HANDBUCH.md](docs/HANDBUCH.md) (German).
 

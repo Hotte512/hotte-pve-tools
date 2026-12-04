@@ -7,6 +7,8 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-05
+
 - **New tab "Backup Coverage".** Shows at a glance which guests are not really backed up: not in any backup job, only
   in a job that is switched off, never backed up, or whose last backup is too old. Everything else is green.
 
