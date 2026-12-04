@@ -27,20 +27,31 @@ Ext.define('PVE.homelab.LoginProtectionPanel', {
             var me = this;
             var view = me.getView();
             view.down('#statusBar').setHtml('<i class="fa fa-spinner fa-spin"></i> ' + gettext('Loading...'));
+            var fetch = function(client) {
+                Proxmox.Utils.API2Request({
+                    url: PVE.homelab.api(view, 'login-protection'),
+                    method: 'GET',
+                    params: client ? { client: client } : {},
+                    timeout: 60000,
+                    success: function(response) {
+                        if (view.destroyed) return;
+                        me.data = response.result.data;
+                        me.render(me.data);
+                        view.down('#statusBar').setHtml('');
+                    },
+                    failure: function(response) {
+                        if (view.destroyed) return;
+                        view.down('#statusBar').setHtml(PVE.homelab.resultHtml(false, response.htmlStatus));
+                    },
+                });
+            };
+            // The browser's address as seen by the node the GUI is connected to: a request forwarded
+            // to another node (proxyto) would only show the address of this node there.
             Proxmox.Utils.API2Request({
-                url: PVE.homelab.api(view, 'login-protection'),
+                url: '/nodes/' + encodeURIComponent(Proxmox.NodeName) + '/homelab-tools/my-addresses',
                 method: 'GET',
-                timeout: 60000,
-                success: function(response) {
-                    if (view.destroyed) return;
-                    me.data = response.result.data;
-                    me.render(me.data);
-                    view.down('#statusBar').setHtml('');
-                },
-                failure: function(response) {
-                    if (view.destroyed) return;
-                    view.down('#statusBar').setHtml(PVE.homelab.resultHtml(false, response.htmlStatus));
-                },
+                success: function(r) { fetch((r.result.data || {}).client_ip || ''); },
+                failure: function() { fetch(''); },
             });
         },
 
@@ -102,6 +113,10 @@ Ext.define('PVE.homelab.LoginProtectionPanel', {
             view.down('#failGrid').getStore().loadData((d.recent_failures || []).map(function(f) {
                 return Ext.apply({ banned: !!bannedIps[f.ip] }, f);
             }));
+            view.down('#failGrid').getView().emptyText = d.recent_failures_hidden
+                ? '<div class="x-grid-empty">' + gettext('Needs the privilege Sys.Syslog (like the system log).') + '</div>'
+                : '<div class="x-grid-empty">' + gettext('No failed logins.') + '</div>';
+            view.down('#failGrid').getView().refresh();
 
             view.down('#installBtn').setHidden(!!d.installed);
             view.down('#settingsBtn').setDisabled(!d.installed);

@@ -944,6 +944,9 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                 me.accessListCombo(accessStore),
                 { xtype: 'textfield', fieldLabel: gettext('Description'), name: 'description' },
             ], gettext('Add'), function(values, w) {
+                if (!values.access_list_id) {
+                    delete values.access_list_id; // "none" = 0, the API wants no value then
+                }
                 if (values.access_list_id && !(values.ssl == 1 && values.ssl_forced == 1)) {
                     Ext.Msg.alert(gettext('Error'), gettext('An access list needs "Let\'s Encrypt" and "Force SSL", otherwise the password is sent in clear text.'));
                     return;

@@ -43,6 +43,14 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 - **Fix:** After logging in from the login page, *root@pam* could see *Configure* (Host Backup) and the NPMplus setup
   entries (Reverse Proxy) greyed out until the page was reloaded. Fixed.
 
+- **Login protection, fixed after the first test version:** a specially crafted user name could get any address
+  banned, even yours - closed. The SSH protection now really counts failed SSH logins (before it saw none). In a
+  cluster, saving *my addresses* updates every node, and the "you could lock yourself out" warning checks the right
+  address. The list of failed logins needs the same right as the system log. Very large "never ban" ranges are
+  refused.
+
+- **Fix:** *Add Host* with access list "none" was refused.
+
 ## [0.11.2] - 2026-12-04
 
 - **Security update.** A code review found several ways in which PVE users with limited rights (not `root@pam`) could

@@ -382,7 +382,7 @@ the NPMplus CT. Needs `Sys.Modify` on `/`.
 | `preview` | boolean | no | 0 | dry run: returns the nftables `rules` that would be added and the `replaced` forwards, changes nothing |
 | `rollback` | integer | no | 0 | revert automatically after 30-600 s unless confirmed with `safe-confirm` (same safety net as `nat-forward` on the uplink; the GUI uses 60) |
 | `ignore_external` | boolean | no | 0 | forward although a DNAT rule outside the plugin catches tcp 80/443 on that interface (that rule is not changed); without it this is an error. The preview returns them as `external[]` |
-| `sources` | string | no | | allowed source IPv4 addresses/networks for the **443** forward (see `nat-forward`); port 80 stays open for Let's Encrypt and the redirect. Only used for forwards that are created |
+| `sources` | string | no | | allowed source IPv4 addresses/networks for the **443** forward (see `nat-forward`); port 80 stays open for Let's Encrypt and the redirect. Only for a new 443 forward: if it exists already the call fails (change it with `PUT nat-forward`). Does not restrict the hairpin rule (internal networks) or IPv6 |
 
 Returns `{ success, message, iface, to_ip, added, replaced[] }`. Calling it again when everything is in place adds
 nothing (`added` = 0).
@@ -588,7 +588,9 @@ Changes the allowed sources of an existing forward (empty = from everywhere) and
 The admin's fixed public addresses, stored once cluster-wide (`/etc/pve/homelab-tools/my-addresses.json`) and offered in
 the GUI ("Insert my addresses") for the sources of forwards and the access protection. `GET` (`Sys.Audit` on `/`):
 `{ addresses[], client_ip }` (`client_ip` = address this request comes from, as the host sees it). `POST` (`Sys.Modify`
-on `/`): `addresses` (IPv4/IPv6, optional `/prefix`, max. 32, no `/0`; empty clears them).
+on `/`): `addresses` (IPv4/IPv6, optional `/prefix`, max. 32, no `/0`; empty clears them). Then re-applies the
+login protection on every node whose settings use *my addresses* (`ignore_mine`); `message` names the updated nodes
+and those that failed ("save its settings there again").
 
 
 ### `DELETE nat-masquerade` — parameter `id`
@@ -708,15 +710,24 @@ fail2ban per node (all calls are forwarded to `{node}`). Settings parameters (PO
 `enabled` (PVE login jail `hotte-pve`, port 8006), `ssh` (Debian's `sshd` jail), `maxretry` 3-20, `findtime` 1-1440
 min, `bantime` 1-10080 min, `increment` (longer bans for repeat offenders, at most 1 week), `ignore_mine` (*my
 addresses*), `ignore_private` (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7, fe80::/10), `ignore` (more
-addresses/networks, comma or space separated, max. 32, no `/0`; empty clears). Defaults: on, on, 5, 10, 60, on, on, on.
-Loopback and the addresses of the NPMplus CT on this node are always ignored.
+addresses/networks, comma or space separated, max. 32, nothing larger than /8 (IPv4) or /16 (IPv6); empty clears).
+Defaults: on, on, 5, 10, 60, on, on, on.
+Loopback and the addresses of the NPMplus CT on this node are always ignored. `ignoreip` is set per jail (`hotte-pve`,
+`sshd`), not in `[DEFAULT]`. The filter only matches the first `rhost=` right after the `pvedaemon[pid]:` prefix, so
+logged user names cannot choose the address to ban. The `sshd` jail gets `journalmatch` with `_COMM=sshd-session`
+(OpenSSH 10). Writes run under the lock `/run/lock/hotte-pve-tools-login.lck`.
 
 ### `GET login-protection` — `Sys.Audit` on `/nodes/{node}`, protected, proxied
 
+Optional `client`: the address to check for `client_ignored` (exactly one address; anything else = the caller's
+address). The GUI passes `client_ip` of `GET my-addresses` on its own node, because a forwarded request (`proxyto`)
+only shows the forwarding node.
+
 `{ installed, running, version, managed, config: {...settings, configured}, client_ip, client_ignored,
 jails: [{ name, active, currently_failed, total_failed, currently_banned, total_banned, banned: [{ ip, until }] }],
-recent_failures: [{ ip, count, users, last }] }` — `managed` = the plugin's jail file exists; `recent_failures` =
-failed PVE logins of the last 24 hours (journal of pvedaemon, also without fail2ban).
+recent_failures: [{ ip, count, users, last }], recent_failures_hidden }` — `managed` = the plugin's jail file exists;
+`recent_failures` = failed PVE logins of the last 24 hours (journal of pvedaemon, also without fail2ban), only with
+`Sys.Syslog` on `/nodes/{node}`; without it the list is empty and `recent_failures_hidden` = 1.
 
 ### `POST login-protection` — `Sys.Modify` on `/nodes/{node}`, protected, proxied
 
@@ -726,7 +737,8 @@ Fails if fail2ban is not installed.
 
 ### `POST login-protection-install` — `Sys.Modify` on `/nodes/{node}`, protected, proxied, returns a UPID
 
-Worker task `homelabfail2ban`: `apt-get install -y --no-install-recommends fail2ban` (skipped if installed), then like
+Worker task `homelabfail2ban`: `apt-get install -y --no-install-recommends fail2ban` (skipped if installed; on failure
+`apt-get update` and one retry), then like
 `POST login-protection` with the given settings.
 
 ### `POST login-protection-unban` — `Sys.Modify` on `/nodes/{node}`, protected, proxied

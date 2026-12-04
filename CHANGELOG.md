@@ -50,11 +50,22 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `fail2ban-client --test` before the reload, the previous files are restored if it fails. Settings in
   `/etc/pve/homelab-tools/login-protection/<node>.json`. Status: jails, banned addresses with end time, failed logins
   of the last 24 hours from the journal, warning if the browser's address could be banned. Saving *my addresses*
-  re-applies the ignore list on that node.
+  re-applies the ignore list on every node that uses it.
 
 ### Security
 - An access list is only accepted together with a certificate and *Force SSL* (`proxy-route`, `proxy-pve-route`,
   `proxy-route-access`): basic auth over plain HTTP would send the password in clear text.
+- Login Protection (review after 0.12.0-rc1): the fail2ban filter `hotte-pve` was not anchored. A user name (or other
+  text pvedaemon logs, e.g. a VM description) containing `... authentication failure; rhost=<ip> user=` let an
+  attacker get **any address banned**, including the admin's. The filter is now anchored at the start of the message
+  and only the first `rhost=` after the `pvedaemon[pid]:` prefix can match (`<ADDR>`, no DNS, `usedns = no`); checked
+  with `fail2ban-regex` against the journal and injection lines.
+- Login Protection: *Failed logins* (addresses and tried user names from the journal) need `Sys.Syslog` on the node
+  like the system log; without it `recent_failures` is empty and `recent_failures_hidden` is set.
+- Login Protection: *Also never ban* refuses networks larger than /8 (IPv4) or /16 (IPv6); stored files with such
+  entries are filtered when read.
+- Login Protection: `ignoreip` is set in our two jails only, no longer in `[DEFAULT]` (it would have changed every
+  other jail the admin runs).
 
 ### Fixed
 - Reverse Proxy: the entry *none* in the access list selection sent a generated record id (`extModel...`) instead of
@@ -66,6 +77,21 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (name still empty) `root@pam` saw them greyed out; after logging in as another user without reloading, the state of
   the previous user stayed. The state is now set in the controller's `init` (found in TESTING 83). The API refused
   non-root users in every case.
+- Login Protection: the SSH jail never counted anything. Debian's `[sshd]` matches `_COMM=sshd`, but OpenSSH 10 logs
+  failed logins as `sshd-session`. Our jail file now sets
+  `journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd + _COMM=sshd-session`.
+- Login Protection in a cluster: the "your address could be banned" warning compared the address the *target* node
+  saw (with `proxyto` the forwarding node). `GET login-protection` takes `client` (one address; anything else falls
+  back to the caller); the GUI passes `client_ip` from `my-addresses` of its own node.
+- *My addresses* re-applies the login protection on **every** node that uses them (local directly, others via
+  `pvesh`); the message names the nodes, failed ones are listed ("save its settings there again").
+- Login Protection: saving, installing and re-applying run under one lock (`/run/lock/hotte-pve-tools-login.lck`);
+  the install worker runs `apt-get update` and retries once if the first install fails.
+- Reverse Proxy: *Add Host* with access list *none* sent `access_list_id=0`, which the API refused (minimum 1).
+- `proxy-forward` with `sources` silently kept an existing 443 forward unrestricted; it now fails with a hint to
+  *Port Forwarding → Allowed sources*.
+- Address checks (`_nat_saddr_match`, ignore list) end with `\z` instead of `$` (a trailing newline slipped through).
+- Create NPMplus LXC: the SSH tunnel hint in the log showed the CT address with prefix (`-L 8081:10.0.0.2/24:81`).
 
 ### Changed
 - `/0` in an address list is refused with a neutral message ("matches every address").

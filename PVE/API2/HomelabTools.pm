@@ -1271,6 +1271,9 @@ sub _proxy_forward_modify {
         my $list = join(', ', map { "$_->{proto}/$_->{dport} -> $_->{to_ip}" . ($_->{to_port} ? ":$_->{to_port}" : '') } @c);
         die "Port 80/443 on $iface already forwards elsewhere: $list. Use replace to overwrite.\n"
             if @c && !$replace;
+        # an existing 443 forward is kept as it is: silently dropping the sources would leave it open
+        die "The port 443 forward exists already - restrict it in Port Forwarding -> Allowed sources.\n"
+            if $sources && @$sources && $plan->{have}->{'443'};
 
         my %drop = map { $_->{id} => 1 } (@c, @{ $plan->{stale} });
         $cfg->{forwards} = [grep { !$drop{ $_->{id} } } @{ $cfg->{forwards} }] if %drop;
@@ -2214,7 +2217,8 @@ __PACKAGE__->register_method({
             if ($network eq 'private') {
                 print "It is only reachable on the private network ($pip). Forward ports 80/443 to it\n";
                 print "(Reverse Proxy tab -> Port forward 80/443) and reach the admin UI (port 81) from the host\n";
-                print "or through an SSH tunnel: ssh -L 8081:$pip:81 root\@<host>\n";
+                my ($paddr) = $pip =~ m!^([^/]+)!; # without the prefix
+                print "or through an SSH tunnel: ssh -L 8081:$paddr:81 root\@<host>\n";
             } else {
                 print "Open NPMplus at https://<CT-IP>:81, create the admin account,\n";
                 print "then enter that login in the Reverse Proxy tab.\n";
@@ -3747,7 +3751,7 @@ sub _nat_saddr_match {
     my $src = ref($f->{sources}) eq 'ARRAY' ? $f->{sources} : [];
     return '' if !@$src;
     foreach my $item (@$src) {
-        die "Invalid source '$item' in port forward $f->{id}.\n" if "$item" !~ m!^\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?$!;
+        die "Invalid source '$item' in port forward $f->{id}.\n" if "$item" !~ m!^\d{1,3}(?:\.\d{1,3}){3}(?:/\d{1,2})?\z!;
     }
     return ' ip saddr { ' . join(', ', @$src) . ' }';
 }
@@ -6403,7 +6407,8 @@ sub _lp_get_config {
         $cfg->{$k} = $n if $n >= $p->{minimum} && $n <= $p->{maximum};
     }
     if (ref($raw->{ignore}) eq 'ARRAY') {
-        $cfg->{ignore} = eval { _proxy_parse_allow(join(' ', grep { defined && !ref } @{ $raw->{ignore} })) } // [];
+        my $list = eval { _proxy_parse_allow(join(' ', grep { defined && !ref } @{ $raw->{ignore} })) } // [];
+        $cfg->{ignore} = [ grep { !_lp_too_broad($_) } @$list ];
     }
     $cfg->{configured} = -f $file ? 1 : 0;
     return $cfg;
@@ -6420,8 +6425,30 @@ sub _lp_merge_params {
     foreach my $k (qw(maxretry findtime bantime)) {
         $cfg->{$k} = int($param->{$k}) if defined($param->{$k});
     }
-    $cfg->{ignore} = _proxy_parse_allow($param->{ignore}) if defined($param->{ignore});
+    if (defined($param->{ignore})) {
+        $cfg->{ignore} = _proxy_parse_allow($param->{ignore});
+        foreach my $n (@{ $cfg->{ignore} }) {
+            die "'$n' is too broad for 'never ban' (at least /8 for IPv4, /16 for IPv6).\n" if _lp_too_broad($n);
+        }
+    }
     return $cfg;
+}
+
+# A never-ban entry must not switch the protection off for large parts of the internet.
+sub _lp_too_broad {
+    my ($net) = @_;
+    my ($ip, $len) = split('/', $net, 2);
+    return 0 if !defined($len);
+    return $len < ($ip =~ /:/ ? 16 : 8) ? 1 : 0;
+}
+
+# apply + save of this node serialised (API calls, install task, 'my addresses' hook)
+my $LP_LOCK = '/run/lock/hotte-pve-tools-login.lck';
+sub _lp_locked {
+    my ($code) = @_;
+    my $res = PVE::Tools::lock_file($LP_LOCK, 60, $code);
+    die $@ if $@;
+    return $res;
 }
 
 # Addresses of the NPMplus CT on this node: the GUI behind the reverse proxy sees the CT as client,
@@ -6446,7 +6473,7 @@ sub _lp_ignore_list {
     push @list, @{ _lp_proxy_ips($node) };
     my %seen;
     # only plain addresses/networks end up in the file
-    return [ grep { m!^[0-9A-Fa-f:.]+(?:/[0-9]{1,3})?$! && !$seen{lc($_)}++ } @list ];
+    return [ grep { m!^[0-9A-Fa-f:.]+(?:/[0-9]{1,3})?\z! && !$seen{lc($_)}++ } @list ];
 }
 
 sub _lp_filter_text {
@@ -6454,8 +6481,11 @@ sub _lp_filter_text {
 # Managed by Hotte Lab Tools for Proxmox VE - this file is overwritten.
 # Failed logins to the Proxmox VE GUI/API as logged by pvedaemon, e.g.
 #   pvedaemon[1234]: authentication failure; rhost=::ffff:203.0.113.7 user=root@pam msg=...
+# Anchored at the start of the message and nothing after the address: user names and other logged
+# text are attacker-controlled and must never be able to supply the address to ban. <ADDR> = no DNS.
+# Only the first rhost= after the pvedaemon prefix can match. \s* = log files (journal: hostname prefix).
 [Definition]
-failregex = pvedaemon\[\d+\]: authentication failure; rhost=(?:::ffff:)?<HOST> user=\S* msg=
+failregex = ^\s*(?:\S+ )?pvedaemon\[\d+\]: authentication failure; rhost=(?:::ffff:)?<ADDR> user=
 ignoreregex =
 journalmatch = _SYSTEMD_UNIT=pvedaemon.service
 EOF
@@ -6472,18 +6502,23 @@ sub _lp_jail_text {
     return <<"EOF";
 # Managed by Hotte Lab Tools for Proxmox VE - this file is overwritten.
 # Change the settings in the GUI: node -> Hotte Lab Tools -> Login Protection.
-[DEFAULT]
-ignoreip = $ignore
+# ignoreip only for these two jails (other jails keep their own settings).
 
 [$LP_JAIL]
 enabled = $pve
 backend = systemd
 filter = $LP_JAIL
 port = 8006
+usedns = no
+ignoreip = $ignore
 ${common}
 [sshd]
 enabled = $ssh
 backend = systemd
+# Debian's defaults-debian.conf matches only _COMM=sshd, but OpenSSH >= 9.8 logs failed logins
+# from sshd-session: without it the jail never sees a failure.
+journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd + _COMM=sshd-session
+ignoreip = $ignore
 ${common}
 EOF
 }
@@ -6601,17 +6636,29 @@ __PACKAGE__->register_method({
         additionalProperties => 0,
         properties => {
             node => get_standard_option('pve-node'),
+            client => { type => 'string', maxLength => 64, optional => 1,
+                description => 'Address of the browser as seen by the node the GUI is connected to (from GET '
+                    . 'my-addresses). Only used for the lockout warning: with proxyto this node would see the '
+                    . 'address of the forwarding node instead.' },
         },
     },
     returns => { type => 'object' },
     code => sub {
         my ($param) = @_;
         my $node = $param->{node};
+        my $rpcenv = PVE::RPCEnvironment::get();
         my $res = { installed => (-x $LP_CLIENT ? 1 : 0), running => 0, version => '', jails => [] };
         my $cfg = _lp_get_config($node);
         $res->{config} = $cfg;
         $res->{managed} = -f $LP_JAIL_FILE ? 1 : 0;
-        my $client = _ip_normalize(eval { PVE::RPCEnvironment::get()->get_client_ip() }) // '';
+        # 'client' = the browser address as the GUI's own node saw it (with proxyto this node only sees
+        # the forwarding node); anything but exactly one address falls back to the caller.
+        my $client = '';
+        if (defined($param->{client}) && $param->{client} ne '') {
+            my $l = eval { _proxy_parse_allow($param->{client}) } // [];
+            $client = $l->[0] if @$l == 1 && $l->[0] !~ m!/!;
+        }
+        $client = _ip_normalize(eval { $rpcenv->get_client_ip() }) // '' if $client eq '';
         $res->{client_ip} = "$client";
         if ($res->{installed}) {
             run_command(['dpkg-query', '-W', '-f', '${Version}', 'fail2ban'],
@@ -6631,7 +6678,15 @@ __PACKAGE__->register_method({
             my @ign = ('127.0.0.1/8', '::1', @{ _lp_ignore_list($node, $cfg) });
             $res->{client_ignored} = (grep { _ip_in_cidr($client, $_) } @ign) ? 1 : 0;
         }
-        $res->{recent_failures} = _lp_recent_failures();
+        # user names of failed logins (often mistyped passwords) and their addresses: like the
+        # system log only with Sys.Syslog
+        my $authuser = $rpcenv->get_user();
+        if ($rpcenv->check($authuser, "/nodes/$node", ['Sys.Syslog'], 1)) {
+            $res->{recent_failures} = _lp_recent_failures();
+        } else {
+            $res->{recent_failures} = [];
+            $res->{recent_failures_hidden} = 1;
+        }
         return $res;
     },
 });
@@ -6658,9 +6713,11 @@ __PACKAGE__->register_method({
         my ($param) = @_;
         my $node = $param->{node};
         die "fail2ban is not installed - install it first.\n" if !-x $LP_CLIENT;
-        my $cfg = _lp_merge_params($node, $param);
-        _lp_apply($node, $cfg);
-        _lp_save_config($node, $cfg);
+        _lp_locked(sub {
+            my $cfg = _lp_merge_params($node, $param);
+            _lp_apply($node, $cfg);
+            _lp_save_config($node, $cfg);
+        });
         return { success => 1, message => 'Login protection applied on node ' . $node . '.' };
     },
 });
@@ -6696,12 +6753,24 @@ __PACKAGE__->register_method({
                 print "fail2ban is already installed.\n";
             } else {
                 local $ENV{DEBIAN_FRONTEND} = 'noninteractive';
-                run_command(['apt-get', 'install', '-y', '--no-install-recommends', 'fail2ban'],
-                    outfunc => $print, errfunc => $print, timeout => 600);
+                my $install = sub {
+                    run_command(['apt-get', 'install', '-y', '--no-install-recommends', 'fail2ban'],
+                        outfunc => $print, errfunc => $print, timeout => 600);
+                };
+                eval { $install->() };
+                if ($@) {
+                    # stale package lists: refresh once (errors of single repositories, e.g. the
+                    # enterprise repository without subscription, do not stop the retry)
+                    print "\nInstallation failed, refreshing the package lists (apt-get update) and retrying ...\n";
+                    run_command(['apt-get', 'update'], outfunc => $print, errfunc => $print, noerr => 1, timeout => 600);
+                    $install->();
+                }
             }
             print "\nApplying the settings (filter $LP_FILTER_FILE, jails $LP_JAIL_FILE) ...\n";
-            _lp_apply($node, $cfg);
-            _lp_save_config($node, $cfg);
+            _lp_locked(sub {
+                _lp_apply($node, $cfg);
+                _lp_save_config($node, $cfg);
+            });
             print "Login protection is active on node '$node'.\n";
             print "Cluster: fail2ban works per node - install it on every node that is reachable from outside.\n";
         };
@@ -6815,16 +6884,33 @@ __PACKAGE__->register_method({
                 JSON->new->canonical->pretty->encode({ addresses => $list }));
         });
         die $@ if $@;
-        # the login protection of this node uses them as never-banned addresses
-        my $node = PVE::INotify::nodename();
-        if (-x $LP_CLIENT && -f $LP_JAIL_FILE && _lp_get_config($node)->{ignore_mine}) {
-            eval { _lp_apply($node, _lp_get_config($node)) };
-            warn "homelab-tools: login protection not updated: $@" if $@;
+        # The login protection uses them as never-banned addresses: re-apply it on every node whose
+        # settings say so (the addresses are cluster-wide, the fail2ban files are per node).
+        my $local = PVE::INotify::nodename();
+        my (@done, @failed);
+        foreach my $n (@{ PVE::Cluster::get_nodelist() // [$local] }) {
+            my ($node) = "$n" =~ /^([A-Za-z0-9][A-Za-z0-9.-]{0,62})$/ or next;
+            next if !-f _lp_config_file($node) || !_lp_get_config($node)->{ignore_mine};
+            eval {
+                if ($node eq $local) {
+                    _lp_locked(sub { _lp_apply($node, _lp_get_config($node)) }) if -x $LP_CLIENT;
+                } else {
+                    run_command(['pvesh', 'create', "/nodes/$node/homelab-tools/login-protection"],
+                        outfunc => sub {}, errfunc => sub {}, timeout => 90);
+                }
+            };
+            if (my $err = $@) {
+                warn "homelab-tools: login protection on $node not updated: $err";
+                push @failed, $node;
+            } else {
+                push @done, $node;
+            }
         }
-        return {
-            success => 1, addresses => $list,
-            message => @$list ? 'Saved: ' . join(', ', @$list) . '.' : 'Stored addresses removed.',
-        };
+        my $msg = @$list ? 'Saved: ' . join(', ', @$list) . '.' : 'Stored addresses removed.';
+        $msg .= ' Login protection updated on: ' . join(', ', @done) . '.' if @done;
+        $msg .= ' Login protection NOT updated on: ' . join(', ', @failed)
+            . ' - save its settings there again.' if @failed;
+        return { success => 1, addresses => $list, message => $msg };
     },
 });
 

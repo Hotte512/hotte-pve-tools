@@ -309,8 +309,11 @@ Der Login wird nur für root lesbar auf dem Host gespeichert und nie an den Brow
 Die Schaltfläche *Port forward 80/443* leitet tcp 80 und 443 der öffentlichen Schnittstelle des Knotens
 (Default-Route) an den NPMplus-CT weiter (bei privatem Netz an dessen private IP) und schaltet Hairpin-NAT ein.
 Optional *443 only from*: HTTPS nur von bestimmten Adressen (z. B. wenn die Proxy-Hosts nur für dich sind). Port 80
-bleibt offen – Let's Encrypt braucht ihn, und er leitet nur auf HTTPS um. Bestehen die Weiterleitungen schon, die
-Einschränkung im Tab *Port Forwarding* → *Allowed sources* an der 443-Regel setzen.
+bleibt offen – Let's Encrypt braucht ihn, und er leitet nur auf HTTPS um. Besteht die 443-Weiterleitung schon, bricht
+der Knopf mit einem Hinweis ab: dann die Einschränkung im Tab *Port Forwarding* → *Allowed sources* an der 443-Regel
+setzen. Grenzen: Gäste im eigenen Netz (Hairpin) und IPv6 sind nicht eingeschränkt, und über Port 80 sind die
+Proxy-Hosts weiter erreichbar, solange sie nicht *Force SSL* haben. Für echten Schutz der Hosts *Access protection*
+(siehe unten) verwenden.
 Wie bei jeder Weiterleitung auf der Uplink-Schnittstelle zeigt zuerst eine Vorschau die nftables-Regeln; nach dem
 Anwenden läuft ein 60-Sekunden-Countdown „Keep the port forward?“, sonst stellt der Host den alten Zustand selbst
 wieder her (automatisches Rollback). Zeigen auf dieser Schnittstelle schon Weiterleitungen für 80/443 auf
@@ -623,16 +626,19 @@ Port 8006) und für SSH. Wichtig für Knoten, die aus dem Internet erreichbar si
 1. **Install and enable** (nur solange fail2ban fehlt): Einstellungen prüfen, dann installiert der Knoten fail2ban aus
    den Debian-Paketquellen (Task im Log) und schaltet den Schutz ein. Später änderst du alles über **Settings**.
 2. Einstellungen:
-   - *Protect*: Proxmox-VE-Anmeldung und/oder SSH (Debian schaltet den SSH-Schutz bei der Installation selbst ein).
+   - *Protect*: Proxmox-VE-Anmeldung und/oder SSH (Debian schaltet den SSH-Schutz bei der Installation selbst ein; das
+     Plugin stellt ihn so ein, dass er Fehlversuche von OpenSSH 10 auch wirklich sieht).
    - *Failed logins until ban* / *Within* / *Ban for*: Standard 5 Fehlversuche in 10 Minuten → 60 Minuten Sperre.
      *Ban repeat offenders longer* verdoppelt die Sperre bei Wiederholungstätern (höchstens 1 Woche).
    - *Never ban*: deine gespeicherten Adressen (*Meine Adressen*, siehe 2.9), private Netze (10.x, 172.16-31.x,
      192.168.x, 100.64.x, IPv6 fc00::/7 und fe80::/10) und weitere Adressen. Mit **Insert current IP** trägst du die
-     Adresse ein, von der du gerade zugreifst. Der Knoten selbst (localhost) und der NPMplus-Container werden nie gesperrt.
+     Adresse ein, von der du gerade zugreifst. Bereiche größer als /8 (IPv4) bzw. /16 (IPv6) lehnt der Tab ab. Der
+     Knoten selbst (localhost) und der NPMplus-Container werden nie gesperrt.
 3. Oben siehst du, ob fail2ban läuft, und je Schutz, wie viele Adressen gesperrt sind. Steht deine aktuelle Adresse
    nicht auf der Ausnahmeliste, zeigt der Tab eine Warnung.
 4. *Banned addresses*: gesperrte Adressen mit Ende der Sperre. **Unban** hebt eine Sperre auf, **Unban all** alle.
-5. *Failed Proxmox VE logins*: Fehlversuche der letzten 24 Stunden je Adresse mit den probierten Benutzernamen.
+5. *Failed Proxmox VE logins*: Fehlversuche der letzten 24 Stunden je Adresse mit den probierten Benutzernamen. Nur
+   für Benutzer mit dem Recht *Sys.Syslog* auf dem Knoten (wie das Systemprotokoll), sonst bleibt die Liste leer.
 
 **Ausgesperrt?** Über die Konsole des Hosters/IPMI oder per SSH: `fail2ban-client unban --all`. Eine Sperre blockiert
 nur den Port des Schutzes (8006 bzw. SSH) für diese Adresse.
@@ -641,7 +647,9 @@ nur den Port des Schutzes (8006 bzw. SSH) für diese Adresse.
 als Absender. Der wird nie gesperrt – Anmeldungen über den Proxy begrenzt dieser Schutz daher nicht. Schütze die Route
 mit *Access protection* (2.7).
 
-fail2ban arbeitet **pro Knoten**: im Cluster auf jedem Knoten einrichten, der von außen erreichbar ist. Beim
+fail2ban arbeitet **pro Knoten**: im Cluster auf jedem Knoten einrichten, der von außen erreichbar ist. Änderst du
+*Meine Adressen*, übernimmt jeder Knoten mit eingeschaltetem *My addresses* die neue Liste sofort; klappt das auf einem
+Knoten nicht, nennt die Meldung ihn – dort einmal *Settings* speichern. Beim
 Deinstallieren des Plugins bleibt fail2ban mit diesen Einstellungen aktiv (entfernen: `apt remove fail2ban`).
 
 ---

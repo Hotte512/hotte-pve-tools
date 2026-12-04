@@ -5,7 +5,7 @@ Name gewählt 2026-11-27. Interne Kennungen bleiben bewusst `homelab`/`pve-homel
 „Proxmox“ nur als „for Proxmox VE“ verwenden (Marke).
 
 GUI-Plugin für **Proxmox VE 9.x**, das HomeLab-Funktionen als zusätzliche Tabs in der Node-Ansicht einbaut.
-Stand: **v0.12.0-rc1** (2026-12-05: Backup Coverage, NPMplus-Zugriffsschutz, Quell-Einschränkung für Forwards, Meine Adressen, Login-Schutz/fail2ban); letzte finale Version v0.11.2 — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
+Stand: **v0.12.0-rc1** (2026-12-05: Backup Coverage, NPMplus-Zugriffsschutz, Quell-Einschränkung für Forwards, Meine Adressen, Login-Schutz/fail2ban), danach Bug-Review + Security-Audit umgesetzt (uncommitted → rc2); letzte finale Version v0.11.2 — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
 **teilweise auf dem Testhost geprüft** (was offen ist: Abschnitt „Bekannte Probleme“) → `docs/TESTING.md`,
 `tests/smoke-test.sh`, `tests/safe-apply-test.sh`.
 Release-Stand 2026-12-05: v0.11.2 ist „latest“, v0.12.0-rc1 Vorabversion; Testhost läuft 0.12.0~rc1 als .deb (1-Klick-Update im Browser, Smoke-Test 55/55) auf dem **Beta-Kanal**, Zählung an. Vor `v0.12.0`: TESTING 87 und 90 prüfen.
@@ -234,9 +234,15 @@ Community Scripts (seit 0.10.0, nur Katalog – **führt nie etwas aus**):
 Login-Schutz (seit 2026-12-05, Nutzerwunsch, Block `# MODULE: Login Protection` vor My Addresses):
 - fail2ban je Knoten. Debian-Paket (`fail2ban` 1.1 auf trixie) bringt `jail.d/defaults-debian.conf` mit (`banaction =
   nftables`, `[sshd]` mit `backend = systemd` an). Unsere Datei heißt `zz-hotte-pve-tools.conf`, damit sie danach gelesen
-  wird; sie setzt `[DEFAULT] ignoreip` und je Jail maxretry/findtime/bantime (`jail.local` des Nutzers gewinnt).
-- Filter `hotte-pve`: `pvedaemon\[\d+\]: authentication failure; rhost=(?:::ffff:)?<HOST> user=\S* msg=`, journalmatch
-  `_SYSTEMD_UNIT=pvedaemon.service`. Das `::ffff:`-Präfix muss weg, sonst landet die Adresse im IPv6-Set und der Bann
+  wird; sie setzt je Jail `ignoreip` (**nicht** `[DEFAULT]`, sonst ändert sie fremde Jails) und maxretry/findtime/bantime
+  (`jail.local` des Nutzers gewinnt). `[sshd]` bekommt `journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd +
+  _COMM=sshd-session`: Debians Default kennt nur `_COMM=sshd`, OpenSSH 10 loggt als `sshd-session` → Jail sah nie etwas
+  (gefunden im Review 2026-12-05).
+- Filter `hotte-pve`: `^\s*(?:\S+ )?pvedaemon\[\d+\]: authentication failure; rhost=(?:::ffff:)?<ADDR> user=`, journalmatch
+  `_SYSTEMD_UNIT=pvedaemon.service`, `usedns = no`. **Verankert** (Security-Audit 2026-12-05): ohne `^` lieferte ein
+  Benutzername oder eine geloggte VM-Beschreibung mit `... rhost=<ip> user=` eine beliebige Adresse zum Sperren (auf dem
+  Testhost nachgestellt). Nur das erste `rhost=` nach dem Präfix zählt; nichts hinter `user=` auswerten. `\s*` = Logdateien
+  (`fail2ban-regex <datei>`), im Journal steht der Hostname davor. Das `::ffff:`-Präfix muss weg, sonst landet die Adresse im IPv6-Set und der Bann
   greift nicht. Die pam-Zeile (`IPCC.xs`) hat denselben Text, matcht aber wegen `pvedaemon[` nicht → 1 Treffer je Versuch.
   Test: `fail2ban-regex systemd-journal /etc/fail2ban/filter.d/hotte-pve.conf`.
 - Werte aus der JSON-Datei landen in der fail2ban-Config → jeder Wert wird beim Lesen erneut geprüft (Zahlen per Regex,
@@ -245,8 +251,15 @@ Login-Schutz (seit 2026-12-05, Nutzerwunsch, Block `# MODULE: Login Protection` 
 - Immer ignoriert: Loopback und die Adressen des NPMplus-CT auf diesem Knoten (PVE vertraut keinem X-Forwarded-For, über
   die Proxy-Route sieht pvedaemon den CT als Client → sonst sperrt ein Angreifer den Proxy für alle). Folge: Logins über
   den Proxy begrenzt fail2ban nicht (Doku sagt: Access protection).
-- `my-addresses` POST wendet den Schutz auf dem Knoten, der die Anfrage bekommt, neu an (nur dort; andere Knoten beim
-  nächsten Speichern). `journalctl --grep` gibt nicht immer in Zeitordnung aus → `last` per Vergleich.
+- `my-addresses` POST wendet den Schutz auf **jedem** Knoten mit `ignore_mine` neu an (lokal direkt, andere per
+  `pvesh create /nodes/<n>/homelab-tools/login-protection`, Knotenname per Regex untaintet); Meldung nennt Erfolg/Fehler.
+  `journalctl --grep` gibt nicht immer in Zeitordnung aus → `last` per Vergleich.
+- Schreiben (POST, Install-Worker, my-addresses-Hook) unter `_lp_locked` (`/run/lock/hotte-pve-tools-login.lck`).
+  *Never ban* nur bis /8 (IPv4) bzw. /16 (IPv6) (`_lp_too_broad`, auch beim Lesen gefiltert).
+- `GET login-protection`: `recent_failures` (Adressen + probierte Benutzernamen) nur mit `Sys.Syslog` (`$rpcenv->check(..., 1)`),
+  sonst `recent_failures_hidden`. Param `client`: die GUI holt `client_ip` aus `my-addresses` des eigenen Knotens (mit
+  `proxyto` sähe der Zielknoten nur den weiterleitenden Knoten), ungültig → Aufrufer-Adresse.
+- Bekannte Grenze (akzeptiert): CT mit DHCP → seine aktuelle Live-IP steht auf der Ausnahmeliste.
 - Uninstall des Plugins lässt fail2ban + Dateien aktiv (wie NAT). Testhost hat fail2ban seit 2026-12-05.
 - Ideen: Benachrichtigung bei Bann (PVE::Notify), Lockdown-Quelle = Meine Adressen.
 
@@ -290,7 +303,8 @@ Weitere Regeln (seit 0.8.0):
 - **Quell-Einschränkung (seit 2026-12-05, Nutzerwunsch):** Forward-Feld `sources` (IPv4, max. 32, `_nat_parse_sources`
   über `_proxy_parse_allow`, Netzadresse normalisiert, kein IPv6/`/0`), Regel `iifname .. ip saddr { .. }` per
   `_nat_saddr_match` (prüft Werte aus der JSON-Datei erneut, sie landen in der nft-Datei). Hairpin-Regel bleibt
-  uneingeschränkt (interne Netze). `proxy-forward sources` nur für 443 (80 für ACME offen). „Meine Adressen“:
+  uneingeschränkt (interne Netze). `proxy-forward sources` nur für 443 (80 für ACME offen) und nur beim Anlegen: besteht
+  443 schon, bricht der Aufruf ab (vorher still ignoriert); Grenzen in der Doku: Port 80 ohne Force SSL, Hairpin, IPv6. „Meine Adressen“:
   `/etc/pve/homelab-tools/my-addresses.json`, GUI-Baustein `PVE.homelab.addressField` (Einfügen/aktuelle IP/Speichern;
   IPv4-Felder behalten gespeicherte IPv6 beim Speichern). Ideen: auch Firewall-Lockdown-Quelle, IPv6-Weiterleitung.
 - **NAT:** eigene Tabelle `ip pve_homelab_nat`, Datei `/etc/pve-homelab-tools/nat.nft`, `pve-homelab-nat.service`;
