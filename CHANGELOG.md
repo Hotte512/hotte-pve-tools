@@ -42,6 +42,10 @@ privileges such as `Sys.Modify`.
 - `storage-*`, `backup-*`, `single-node-*` and `firewall-overview` now run on the selected node (`proxyto`).
   Before, in a cluster they acted on the node that served the GUI (e.g. *Disable HA* on the wrong node).
 - Backup Tasks: the *Task ID* column shows node and task ID (HTML-encoded).
+- Plugin update: the task no longer ends with `received interrupt`. The worker runs `apt-get` with
+  `HOTTE_DEFER_RESTART=1` (`install.sh` then skips the restart in `postinst`), copies the log, and schedules the restart
+  of `pvedaemon`/`pveproxy` with a transient timer 5 s later (`hotte-pve-tools-restart-*`), so the task ends with OK.
+  Takes effect for updates started from 0.11.2 on (the running old worker still does the update to 0.11.2).
 
 ### Changed
 - GUI: *Host Backup → Configure / Export key* and *Reverse Proxy → Setup → Create / Use existing NPMplus LXC* are

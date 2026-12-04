@@ -5359,23 +5359,25 @@ __PACKAGE__->register_method({
                 local $ENV{NONINTERACTIVE}  = '1';
                 local $ENV{PATH} = '/usr/sbin:/usr/bin:/sbin:/bin';
                 my $print = sub { print "$_[0]\n"; };
-                print "apt-get install $file (pvedaemon and pveproxy are restarted by the package)\n";
-                # The package restarts pvedaemon, whose unit uses KillMode=control-group: that would kill this
-                # worker and apt/dpkg with it. Run apt in an own transient unit so the installation always
-                # finishes; if this task gets killed by the restart, check the result with 'dpkg -l'.
-                # No --pipe: apt/dpkg must not write into this worker's pipe, which closes when the restart
-                # kills the worker (SIGPIPE would abort dpkg). Their output goes to the journal instead.
+                print "apt-get install $file\n";
+                # pvedaemon uses KillMode=control-group: a restart kills this worker and everything it started.
+                # So apt runs in an own transient unit (the installation always finishes), and the package is
+                # told not to restart the services (HOTTE_DEFER_RESTART=1, install.sh >= 0.11.2). This task
+                # restarts them itself through a short timer once it has ended, so it ends with OK.
+                # No --pipe: apt/dpkg must not write into this worker's pipe, which closes if the worker dies
+                # (SIGPIPE would abort dpkg). Their output goes to the journal and is copied into this log.
+                # Older packages ignore HOTTE_DEFER_RESTART and restart in postinst (task ends with 'received
+                # interrupt', the installation still finishes).
                 my $unit = 'hotte-pve-tools-update-' . time();
-                print "running in unit $unit (log: journalctl -u $unit)\n";
-                print "NOTE: the restart of pvedaemon usually ends this task with 'received interrupt'.\n"
-                    . "The installation continues in the unit; reload the browser and check the version on the overview page.\n\n";
+                print "running in unit $unit (log: journalctl -u $unit)\n\n";
                 my $err;
                 eval {
                     run_command(['systemd-run', "--unit=$unit", '--wait', '--collect', '--quiet',
                             '-p', 'StandardOutput=journal', '-p', 'StandardError=journal',
-                            # the restart usually kills this worker before File::Temp cleans up: let the unit do it
+                            # if the worker gets killed, File::Temp cannot clean up: let the unit do it
                             '-p', "ExecStopPost=/bin/rm -rf $dir",
                             '-E', 'DEBIAN_FRONTEND=noninteractive', '-E', 'NONINTERACTIVE=1',
+                            '-E', 'HOTTE_DEFER_RESTART=1',
                             'apt-get', 'install', '-y', '-o', 'Dpkg::Options::=--force-confold', $path],
                         outfunc => $print, errfunc => $print, timeout => 600);
                 };
@@ -5384,12 +5386,26 @@ __PACKAGE__->register_method({
                     run_command(['journalctl', '-u', $unit, '-o', 'cat', '--no-pager'],
                         outfunc => $print, errfunc => sub {}, timeout => 30);
                 };
+
+                # restart after this task has ended (also after an error: files may have changed)
+                my $runit = 'hotte-pve-tools-restart-' . time();
+                eval {
+                    run_command(['systemd-run', "--unit=$runit", '--on-active=5', '--timer-property=AccuracySec=1s', '--collect', '--quiet',
+                            '--description=Hotte Lab Tools: restart after update',
+                            '/bin/systemctl', 'restart', 'pvedaemon.service', 'pveproxy.service'], timeout => 30);
+                };
+                if (my $rerr = $@) {
+                    warn "could not schedule the restart of pvedaemon/pveproxy: $rerr";
+                    print "Restart them by hand: systemctl restart pvedaemon pveproxy\n";
+                } else {
+                    print "\npvedaemon and pveproxy restart in 5 seconds (unit $runit).\n";
+                }
                 die $err if $err;
 
                 my $now = '?';
                 run_command(['dpkg-query', '-W', '-f', '${Version}', $UPDATE_PACKAGE], outfunc => sub { $now = $_[0]; }, timeout => 30);
-                print "\nInstalled version is now $now.\n";
-                print "Reload the browser (Ctrl+Shift+R) to load the new GUI files.\n";
+                print "Installed version is now $now.\n";
+                print "Wait a few seconds, then reload the browser (Ctrl+Shift+R) to load the new GUI files.\n";
                 print "Cluster: this updated node '$node' only - repeat on every other node.\n";
             });
             die $@ if $@;

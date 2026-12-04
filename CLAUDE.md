@@ -303,8 +303,10 @@ nur HTTPS zu github.com + Prüfung der Download-URLs per Regex + SHA-256 gegen d
 ohne `SHA256SUMS`/Eintrag/bei Abweichung kein Install), Worker `homelabupdate`: `.deb` nach
 `/var/tmp/hotte-pve-tools-update-*`, `dpkg-deb -f` (Package/Version/Architecture), `apt-get install -y` mit
 `DEBIAN_FRONTEND=noninteractive` + `NONINTERACTIVE=1`. Ohne dpkg-Paket (`install.sh`) → Fehler mit Hinweis. Gilt nur für
-den angesprochenen Knoten (Cluster: je Knoten wiederholen). Das Paket-`postinst` startet `pvedaemon`/`pveproxy` neu,
-während der Worker läuft (siehe offene Punkte).
+den angesprochenen Knoten (Cluster: je Knoten wiederholen). Seit 0.11.2: Worker setzt `HOTTE_DEFER_RESTART=1` für
+`apt-get` → `install.sh restart_services` überspringt den Neustart; der Worker plant ihn danach per
+`systemd-run --on-active=5 --timer-property=AccuracySec=1s` (Unit `hotte-pve-tools-restart-*`, sonst bis zu 1 min Verzug)
+und endet mit OK. Ältere Pakete ignorieren die Variable (Task endet dann rot, Installation läuft trotzdem durch).
 
 ## Neues Modul hinzufügen
 
@@ -409,8 +411,12 @@ erkennen, Release-Text aus WHATS-NEW + CHANGELOG im Plugin, Community-Scripts-Ko
 täglicher Hintergrund-Check (Timer). 1-Klick-Update über den Beta-Kanal mehrfach im Browser geprüft (rc → final).
 
 **0.11.2 (Security-Audit 2026-12-04, per Agent):** Befunde 1-12 umgesetzt (siehe CHANGELOG `[0.11.2]`), auf dem Testhost
-per HTTPS/Taint geprüft (Smoke-Test 49/49, TESTING 82). Offen: TESTING 83 (GUI als Nicht-root-Nutzer), Workflow-Umbau
-(Job `release`) erst beim nächsten Tag sichtbar. Nicht umgesetzt: GPG-signierte `SHA256SUMS` (Update-Echtheit hängt am
+per HTTPS/Taint geprüft (Smoke-Test 49/49, TESTING 82). v0.11.2-rc1 per Workflow-Umbau (Job `release`) veröffentlicht und
+per 1-Klick-Update (Beta) im Browser installiert (2026-12-04, Smoke-Test 49/49, Tabs ohne Konsolenfehler). Offen: TESTING 83
+(GUI als Nicht-root-Nutzer), TESTING 84 (Update **ab** 0.11.2 endet grün – erst mit dem Update rc2 → final prüfbar,
+da der laufende alte Worker das Update ausführt). Gefunden mit rc1: Update-Tasks endeten immer rot mit `received
+interrupt` → seit rc2 `HOTTE_DEFER_RESTART=1` (s. Plugin-Update). Logo-Allowlist blendet 7 von 873 Katalog-Logos
+(fremde Hosts) bewusst aus. Nicht umgesetzt: GPG-signierte `SHA256SUMS` (Update-Echtheit hängt am
 GitHub-Konto), Rechteprüfung Storage/SDN in `proxy-create-lxc` (durch root@pam-only erledigt).
 
 **Offen aus 0.11.x – prüfen**

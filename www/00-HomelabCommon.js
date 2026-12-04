@@ -340,7 +340,7 @@ Ext.define('PVE.homelab.Overview', {
                             if (me.destroyed) { return; }
                             me.loadUpdate(false);
                             Ext.Msg.alert(gettext('Update'),
-                                gettext('If the task finished successfully, reload the browser now (Ctrl+Shift+R) to load the new GUI.'));
+                                gettext('If the task finished successfully, wait about 10 seconds (pvedaemon and pveproxy restart), then reload the browser (Ctrl+Shift+R) to load the new GUI.'));
                         });
                     },
                 });

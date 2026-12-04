@@ -315,6 +315,12 @@ cancel_rollbacks() {
 # Restart services to apply changes
 # ============================================================
 restart_services() {
+    # The GUI update task (POST plugin-update) restarts the services itself after it has finished,
+    # otherwise the restart kills the task and it ends with 'received interrupt'.
+    if [[ "${HOTTE_DEFER_RESTART:-0}" == 1 ]]; then
+        log_info "Restart of pvedaemon and pveproxy is left to the update task."
+        return 0
+    fi
     log_info "Restarting pvedaemon and pveproxy..."
     systemctl restart pvedaemon.service pveproxy.service
     log_ok "Services restarted."

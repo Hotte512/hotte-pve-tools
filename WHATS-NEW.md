@@ -17,6 +17,8 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 - **Cluster fix:** *Network Storage*, *Backup Tasks*, *Single Node* and the guest list in *Simple Firewall* now really
   work on the node you selected, not on the node you are logged in to.
 - **No more hanging page** when a network share (NFS) stops responding.
+- **Updates end green.** The update task no longer ends with a red "received interrupt" error although the update
+  worked. You will see this from the next update after 0.11.2.
 
 ## [0.11.1] - 2026-12-04
 
