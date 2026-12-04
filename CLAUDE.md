@@ -5,7 +5,7 @@ Name gewählt 2026-11-27. Interne Kennungen bleiben bewusst `homelab`/`pve-homel
 „Proxmox“ nur als „for Proxmox VE“ verwenden (Marke).
 
 GUI-Plugin für **Proxmox VE 9.x**, das HomeLab-Funktionen als zusätzliche Tabs in der Node-Ansicht einbaut.
-Stand: **v0.11.1-rc1** (Vorabversion, Test über den Beta-Kanal offen; v0.11.0 ist das aktuelle Release) — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
+Stand: **v0.11.1** (vorher als v0.11.1-rc1 per Beta-Kanal auf dem Testhost geprüft) — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
 **noch nicht auf einem echten PVE-Host getestet** → `docs/TESTING.md`, `tests/smoke-test.sh`.
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
