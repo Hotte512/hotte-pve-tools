@@ -5105,6 +5105,8 @@ __PACKAGE__->register_method({
                 eval {
                     run_command(['systemd-run', "--unit=$unit", '--wait', '--collect', '--quiet',
                             '-p', 'StandardOutput=journal', '-p', 'StandardError=journal',
+                            # the restart usually kills this worker before File::Temp cleans up: let the unit do it
+                            '-p', "ExecStopPost=/bin/rm -rf $dir",
                             '-E', 'DEBIAN_FRONTEND=noninteractive', '-E', 'NONINTERACTIVE=1',
                             'apt-get', 'install', '-y', '-o', 'Dpkg::Options::=--force-confold', $path],
                         outfunc => $print, errfunc => $print, timeout => 600);
