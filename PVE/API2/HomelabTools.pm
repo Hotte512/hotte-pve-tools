@@ -658,30 +658,30 @@ __PACKAGE__->register_method({
             {
                 name => 'pve-ha-crm',
                 single_rec => 'disable',
-                single_text => 'Not needed on single node — can be disabled to reduce overhead',
+                single_text => 'Not needed on single node - can be disabled to reduce overhead',
                 cluster_rec => 'keep',
                 cluster_text => 'Required for HA resource management',
             },
             {
                 name => 'pve-ha-lrm',
                 single_rec => 'disable',
-                single_text => 'Not needed on single node — can be disabled to reduce overhead',
+                single_text => 'Not needed on single node - can be disabled to reduce overhead',
                 cluster_rec => 'keep',
                 cluster_text => 'Required for local HA resource management',
             },
             {
                 name => 'pve-firewall',
                 single_rec => 'optional',
-                single_text => 'Optional — disable if using external firewall',
+                single_text => 'Optional - disable if using external firewall',
                 cluster_rec => 'optional',
-                cluster_text => 'Optional — disable if using external firewall',
+                cluster_text => 'Optional - disable if using external firewall',
             },
             {
                 name => 'spiceproxy',
                 single_rec => 'optional',
-                single_text => 'Only needed for SPICE console — disable if using noVNC only',
+                single_text => 'Only needed for SPICE console - disable if using noVNC only',
                 cluster_rec => 'optional',
-                cluster_text => 'Only needed for SPICE console — disable if using noVNC only',
+                cluster_text => 'Only needed for SPICE console - disable if using noVNC only',
             },
         );
 
@@ -810,7 +810,7 @@ __PACKAGE__->register_method({
 });
 
 # ################################################################
-# MODULE: Reverse Proxy Manager (NPMplus · Hotte in an LXC)
+# MODULE: Reverse Proxy Manager (NPMplus - Hotte in an LXC)
 # ################################################################
 
 my $PROXY_CONFIG_DIR = '/etc/pve/homelab-tools';
@@ -819,7 +819,7 @@ my $PROXY_PRIV_DIR = '/etc/pve/priv/homelab-tools';               # root only
 my $PROXY_CRED_FILE = "$PROXY_PRIV_DIR/npmplus-credentials.json"; # { email, password }
 my $PROXY_LOCK_DOMAIN = 'homelab-tools';
 
-# Installer of NPMplus · Hotte, pinned to a reviewed commit so no unreviewed
+# Installer of NPMplus - Hotte, pinned to a reviewed commit so no unreviewed
 # code from GitHub runs as root on the host. Override per call with 'installer-ref'.
 my $NPMPLUS_REPO_RAW = 'https://raw.githubusercontent.com/Hotte512/NPMplus';
 my $NPMPLUS_INSTALLER_REF = '50816ca8193ff9ce648aebedbb3fc19298e9f3ac';
@@ -1655,7 +1655,7 @@ __PACKAGE__->register_method({
     path      => 'proxy-pve-route',
     method    => 'POST',
     description => 'Create an NPMplus proxy host for the PVE web UI (port 8006) of a node, with ACME http-01 '
-        . 'pass-through to the node (NPMplus · Hotte feature).',
+        . 'pass-through to the node (NPMplus - Hotte feature).',
     protected  => 1,
     permissions => {
         check => ['perm', '/', ['Sys.Modify']],
@@ -1741,14 +1741,14 @@ __PACKAGE__->register_method({
 
 # ============================================================
 # POST /api2/json/nodes/{node}/homelab-tools/proxy-create-lxc
-# Create an LXC with NPMplus · Hotte via its own Proxmox installer
+# Create an LXC with NPMplus - Hotte via its own Proxmox installer
 # ============================================================
 __PACKAGE__->register_method({
     name      => 'proxy_create_lxc',
     path      => 'proxy-create-lxc',
     method    => 'POST',
     proxyto   => 'node', # the CT is created on the node selected in the GUI
-    description => 'Create a new LXC with NPMplus · Hotte (runs install/proxmox.sh of the project). Returns a task UPID.',
+    description => 'Create a new LXC with NPMplus - Hotte (runs install/proxmox.sh of the project). Returns a task UPID.',
     protected  => 1,
     permissions => {
         description => 'Requires Sys.Modify on / and VM.Allocate on /vms/{ctid}.',

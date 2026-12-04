@@ -6,6 +6,8 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 
 > **Version 0.10.0** · PVE 9.x (code checked against pve-manager 9.3.1; host test pending, see [docs/TESTING.md](docs/TESTING.md)) · [CHANGELOG](CHANGELOG.md)
 
+![Hotte Lab Tools overview in the Proxmox VE node menu](docs/screenshots/overview.png)
+
 ---
 
 ## Modules
@@ -31,6 +33,20 @@ Tabs are only shown to users with the matching privilege (`Sys.Audit` on the nod
 In a cluster install the plugin on **every** node: node-local endpoints are forwarded to the selected node.
 
 **Updates:** the *Hotte Lab Tools* overview page shows the installed version and checks the GitHub Releases (at most once a day; grey "check not possible" while the repository is private). *Update* (root only, .deb installation only) downloads and installs the release package on the selected node - repeat per cluster node, then reload the browser (Ctrl+Shift+R).
+
+---
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Reverse Proxy](docs/screenshots/reverse-proxy.png)<br>Reverse Proxy (NPMplus) | ![Port Forwarding](docs/screenshots/port-forwarding.png)<br>Port Forwarding |
+| ![IP Overview](docs/screenshots/ip-overview.png)<br>IP Overview | ![Community Scripts](docs/screenshots/community-scripts.png)<br>Community Scripts |
+| ![Simple Firewall](docs/screenshots/simple-firewall.png)<br>Simple Firewall | ![Network Wizard](docs/screenshots/network-wizard.png)<br>Network Wizard |
+| ![Single Node](docs/screenshots/single-node.png)<br>Single Node | ![Disk Health](docs/screenshots/disk-health.png)<br>Disk Health |
+| ![Host Backup](docs/screenshots/host-backup.png)<br>Host Backup | ![Certificates](docs/screenshots/certificates.png)<br>Certificates |
+
+More pictures and a description of every tab: [docs/HANDBUCH.md](docs/HANDBUCH.md) (German).
 
 ---
 

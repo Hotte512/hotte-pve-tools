@@ -57,6 +57,7 @@ Not yet fully tested on a real host (see `docs/TESTING.md`).
   cached 24 h in `/var/cache/hotte-pve-tools/community-scripts.json`, stale cache on errors, tolerant parser,
   uses the Datacenter `http_proxy`.
   Not affiliated with the community-scripts project (MIT licensed catalog data).
+- **Screenshots** of every tab in `docs/screenshots/`, shown in the README and in the user manual (`docs/HANDBUCH.md`).
 
 ### Changed
 - `proxy-create-lxc` now runs on the node selected in the GUI (`proxyto => node`) instead of the node that happened
@@ -84,6 +85,8 @@ Not yet fully tested on a real host (see `docs/TESTING.md`).
   with a temporary API token and compares the result with `pvesh`; `--no-https` skips it.
 
 ### Fixed
+- **Single Node showed garbled characters instead of a dash** in the recommendations: `HomelabTools.pm` has no `use utf8`,
+  so non-ASCII literals were sent as double-encoded UTF-8. The module is now plain ASCII.
 - `install.sh` no longer warns "run this installer again after pve-manager updates" when it runs from the .deb
   `postinst` (dpkg reports the package as half-configured at that point).
 - **Backup Tasks - Force Kill left temp files behind:** vzdump writes `vzdump-<type>-<vmid>-<timestamp>.tmp`

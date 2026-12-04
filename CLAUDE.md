@@ -213,6 +213,10 @@ Weitere Regeln (seit 0.8.0):
     nur mit `force`.
   - Transiente Timer überleben keinen Reboot: Snapshot bleibt `pending` mit `timer_active=0`, GUI zeigt ihn ohne
     Countdown. Uninstall stoppt Timer und löscht `/var/lib/pve-homelab-tools/rollback` (Änderung bleibt).
+- **Nur ASCII in `HomelabTools.pm`** (kein `use utf8`): Nicht-ASCII-Literale (z. B. Gedankenstrich) kommen in der GUI doppelt
+  kodiert an („â□□“). Texte an die GUI mit `-` statt `—`. JS-Dateien dürfen UTF-8 enthalten.
+- **Screenshots** (`docs/screenshots/*.png`, 1600x1000, im README + HANDBUCH): bei sichtbaren GUI-Änderungen neu aufnehmen
+  (Testhost, Browser-Viewport 1600x1000; Seriennummern o. Ä. schwärzen).
 - **Lokaler Test ohne PVE:** echte `pve-common`-Quellen (`git clone github.com/proxmox/pve-common`) + Stubs für
   `PVE::Cluster`/`PVE::RPCEnvironment`/`PVE::Storage`, dann `PVE::RESTHandler::validate_method_schemas()` und die Methoden direkt aufrufen (`PVE::API2::HomelabTools->firewall_preset({...})`). JS: `node --check www/*.js`.
 

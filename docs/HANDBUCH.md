@@ -131,6 +131,8 @@ Notfall ohne GUI (an der Konsole): `ls /var/lib/pve-homelab-tools/rollback/` und
 
 ### 2.2 Version prüfen und aktualisieren (Übersicht)
 
+![Übersicht mit Version und Update-Status](screenshots/overview.png)
+
 Oben auf der Seite **Hotte Lab Tools** steht die installierte Version und der Update-Status. Das Plugin fragt dafür
 höchstens einmal pro Tag die GitHub-Releases (`Hotte512/hotte-pve-tools`) ab; **Check now** erzwingt eine
 sofortige Prüfung.
@@ -149,6 +151,8 @@ sofortige Prüfung.
 
 ### 2.3 Network Storage
 
+![Network Storage](screenshots/storage-reconnect.png)
+
 Zeigt alle NFS-/CIFS-Speicher mit Server, Freigabe und Status.
 
 - **Reconnect** – hängt den gewählten Speicher aus (auch bei hängender Verbindung) und wieder ein.
@@ -156,6 +160,8 @@ Zeigt alle NFS-/CIFS-Speicher mit Server, Freigabe und Status.
 - **Force Reconnect** – wie Reconnect, auch wenn gerade ein Backup darauf läuft (das Backup bricht dann ab).
 
 ### 2.4 Backup Tasks
+
+![Backup Tasks](screenshots/backup-tasks.png)
 
 Zeigt laufende Backup-Jobs und Gäste, die noch eine Backup-Sperre haben.
 
@@ -171,6 +177,8 @@ Alle Aktionen fragen vorher nach. Es werden nur Prozesse des gewählten Tasks bz
 
 ### 2.5 Single Node
 
+![Single Node](screenshots/single-node.png)
+
 Für Einzelknoten ohne Cluster: zeigt Cluster-/Quorum-Status und die HA-Dienste.
 
 - **Disable HA Services** – stoppt und deaktiviert `pve-ha-crm` und `pve-ha-lrm` (spart Ressourcen, keine
@@ -178,6 +186,8 @@ Für Einzelknoten ohne Cluster: zeigt Cluster-/Quorum-Status und die HA-Dienste.
 - **Enable HA Services** – macht das rückgängig.
 
 ### 2.6 Simple Firewall
+
+![Simple Firewall](screenshots/simple-firewall.png)
 
 Übersicht über den Firewall-Status (Datacenter, dieser Knoten, Eingangs-Policy, Verwaltungsnetz, Backend) und
 die Gäste, dazu Vorlagen (Presets) per Klick:
@@ -214,6 +224,8 @@ Entfernen von Lockdown stellt die vorherige Policy wieder her. Ein schon vorhand
 `local_network` wird nie überschrieben (dann Fehlermeldung).
 
 ### 2.7 Reverse Proxy (NPMplus)
+
+![Reverse Proxy (NPMplus)](screenshots/reverse-proxy.png)
 
 Steuert **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in einem eigenen LXC-Container.
 
@@ -291,6 +303,8 @@ Im Cluster: für jeden Knoten eine eigene Route mit eigener Domain anlegen, jewe
 
 ### 2.8 Host Backup (Proxmox Backup Server)
 
+![Host Backup](screenshots/host-backup.png)
+
 Sichert Dateien des Hosts selbst (nicht die VMs) auf einen Proxmox Backup Server. Gut für den Fall, dass der Host
 neu installiert werden muss: Netzwerk-Konfiguration, VM-/CT-Konfigurationen, Skripte usw. sind dann gesichert.
 
@@ -353,6 +367,8 @@ Matcher mit dem Feld `type` = `homelab-host-backup` an.
 
 ### 2.9 Port Forwarding
 
+![Port Forwarding](screenshots/port-forwarding.png)
+
 Für Gäste in einem privaten Netz hinter einer öffentlichen IP, z. B. ein Root-Server mit `vmbr0` (öffentlich) und
 `vmbr1` (privat, `10.10.10.1/24`). Die Bridge `vmbr1` legst du vorher unter *System → Network* oder mit dem *Network Wizard* (2.10) an.
 
@@ -384,6 +400,8 @@ Gäste im privaten Netz brauchen als Gateway die IP des Hosts auf `vmbr1` (z. B.
 
 ### 2.10 Network Wizard (privates Netz, z. B. Hetzner)
 
+![Network Wizard](screenshots/network-wizard.png)
+
 Für gemietete Server mit einer öffentlichen IP. *Create private NAT network* richtet in einem Schritt ein:
 
 1. eine neue Bridge ohne Netzwerkkarte (Vorschlag: nächste freie `vmbrN`, `10.10.10.1/24`, optional IPv6),
@@ -411,6 +429,8 @@ Danach: Gäste mit `vmbr1`, IP z. B. `10.10.10.10/24` und Gateway `10.10.10.1` a
 
 ### 2.11 IP Overview
 
+![IP Overview](screenshots/ip-overview.png)
+
 Alle Netzwerkkarten aller Gäste dieses Knotens: Bridge, VLAN, MAC, eingestellte IP (bei CTs `ip=`, bei VMs
 Cloud-Init) und die tatsächlich genutzte IP (bei VMs nur mit installiertem und aktiviertem QEMU Guest Agent). Oben
 die IPs des Hosts. **Doppelt vergebene Adressen** werden rot markiert.
@@ -423,16 +443,22 @@ werden je Netzwerkkarte über die MAC zugeordnet.
 
 ### 2.12 Disk Health
 
+![Disk Health](screenshots/disk-health.png)
+
 SMART-Werte aller Platten auf einen Blick: Zustand, Temperatur, Betriebsstunden, Verschleiß (SSD/NVMe),
 defekte/ausstehende Sektoren, NVMe-Medienfehler. Auffällige Werte stehen in der Spalte *Warnings*. Platten im
 Standby werden nicht aufgeweckt (*standby*). Darunter ZFS-Pools mit Zustand, Belegung und letztem Scrub.
 
 ### 2.13 Certificates
 
+![Certificates](screenshots/certificates.png)
+
 Ablaufdaten der Zertifikate: PVE-Zertifikate aller Cluster-Knoten (selbstsigniert und eigenes/ACME), die Cluster-CA
 und alle Zertifikate in NPMplus. Weniger als 30 Tage Restlaufzeit werden orange, weniger als 14 Tage rot angezeigt.
 
 ### 2.14 Community Scripts
+
+![Community Scripts](screenshots/community-scripts.png)
 
 Katalog des Projekts [community-scripts/ProxmoxVE](https://community-scripts.org) (LXC, VMs, Add-ons, PVE-Tools).
 
