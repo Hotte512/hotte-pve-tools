@@ -101,6 +101,7 @@ console (F12) and select the node.
 | 44 | Update on a plugin installed with `install.sh` (no dpkg package) | Button disabled / API error with the manual-install hint |
 | 45 | `POST plugin-update` as a non-root user with `Sys.Modify` | Permission error |
 | 45a | Update to a release with `SHA256SUMS` / with a wrong checksum (local copy of the worker code) / to a release without `SHA256SUMS` | Task log shows "checksum OK" and installs / "Checksum mismatch ... nothing installed" / refused, nothing downloaded or installed |
+| 45b | Push tag `v<ver>-rc1`, then call `GET plugin-update force=1` | GitHub release marked *Pre-release* with `hotte-pve-tools_<ver>-rc1_all.deb` (package version `<ver>~rc1`) and `SHA256SUMS`; the plugin still reports the last final release as latest |
 | 46 | *Reverse Proxy → Create NPMplus LXC*: *Network* = Private only (default) | Private bridge (vmbr1) pre-selected, IP = next free address (e.g. 172.10.10.3/24), gateway = bridge IP; without a masquerade rule the *Create* button is blocked with the hint; with it the task ends `TASK OK`; `pct config <id>` shows one NIC on vmbr1 with static IP and gw; status: `private_ip` set, `lan_ip` empty |
 | 47 | Same with *LAN only* + `dhcp` on a bridge without ports (vmbr1) | Warning "no DHCP server ... use a static IP" shown; LAN bridge defaults to the default-route bridge |
 | 48 | Same with *Both* (LAN dhcp on vmbr0) | After the installer: `pct config <id>` has `net0` (vmbr0) and `net1` name=eth1 on vmbr1 with the private IP; status shows both IPs, `ip` = private |

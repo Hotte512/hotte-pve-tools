@@ -42,7 +42,7 @@ All tools are grouped under one node menu entry **Hotte Lab Tools**.
 Tabs are only shown to users with the matching privilege (`Sys.Audit` on the node, `Datastore.Audit` for storage).
 In a cluster install the plugin on **every** node: node-local endpoints are forwarded to the selected node.
 
-**Updates:** the *Hotte Lab Tools* overview page shows the installed version and checks the GitHub Releases (at most once a day; grey "check not possible" when GitHub is not reachable). *Update* (root only, .deb installation only) downloads and installs the release package on the selected node - repeat per cluster node, then reload the browser (Ctrl+Shift+R).
+**Updates:** the *Hotte Lab Tools* overview page shows the installed version and checks the GitHub Releases (at most once a day; grey "check not possible" when GitHub is not reachable). Only final releases are offered; pre-releases for testing (`v0.11.0-rc1`) are skipped. *Update* (root only, .deb installation only) downloads and installs the release package on the selected node - repeat per cluster node, then reload the browser (Ctrl+Shift+R).
 
 ---
 
@@ -454,7 +454,7 @@ hotte-pve-tools/
 ├── build-deb.sh                # Builds dist/hotte-pve-tools_<version>_all.deb
 ├── packaging/debian/           # control, postinst, prerm, triggers (re-patch after pve-manager updates)
 ├── templates/                  # PVE notification templates (host backup)
-├── .github/workflows/build.yml # CI: syntax checks, .deb artifact, release on v* tags
+├── .github/workflows/build.yml # CI: syntax checks, .deb artifact, release on v* tags (v*-rcN = pre-release)
 ├── README.md                   # This file
 ├── CHANGELOG.md                # Version history
 ├── docs/

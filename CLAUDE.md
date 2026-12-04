@@ -42,6 +42,13 @@ danach wieder löschen) – **nicht nur `pvesh`**, siehe Taint-Regel.
   `install.sh uninstall`, dpkg-File-Trigger (`packaging/debian/triggers`) auf `index.html.tpl`/`Nodes.pm` →
   `postinst triggered` → `install.sh repatch`. `NONINTERACTIVE=1` verhindert Rückfragen. GitHub-Workflow
   `.github/workflows/build.yml` baut bei jedem Push, Release bei Tag `v*`.
+- **Release-Ablauf / Vorabversionen (seit 2026-12-04, Nutzerentscheidung):** neue Versionen erst als Vorabversion
+  taggen: `v<ver>-rcN` (auch `-betaN`/`-alphaN`), `<ver>` = `PLUGIN_VERSION`. Der Workflow prüft Tag gegen
+  `PLUGIN_VERSION` (sonst Abbruch), baut mit `PRERELEASE=rcN` (Paketversion `<ver>~rcN` < `<ver>` für dpkg,
+  Dateiname `hotte-pve-tools_<ver>-rcN_all.deb` passend zum Tag) und erstellt das Release mit `--prerelease`.
+  `/releases/latest` (Update-Check im Plugin) ignoriert Vorabversionen → Nutzer bekommen sie nicht angeboten.
+  Auf dem Testhost prüfen, dann `v<ver>` taggen. **Später (Stufe 2, noch offen):** Beta-Schalter im Plugin, der
+  `/releases` inkl. Vorabversionen liest; dafür den Versionsvergleich im Update-Worker (`dpkg-deb` Version `~` vs. Tag `-`) anpassen.
 - **Menü (seit 0.9.0):** alle Tabs unter Gruppen-Eintrag `homelab` („Hotte Lab Tools“, `PVE.homelab.Overview`),
   `addNodeTab` setzt `groups: ['homelab']`. Neue Tabs zusätzlich in die Übersichtsliste in `00-HomelabCommon.js`.
 - **Persistente Daten** liegen in `/etc/pve/homelab-tools/` (pmxcfs, clusterweit synchron).

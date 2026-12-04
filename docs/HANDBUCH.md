@@ -146,7 +146,8 @@ Notfall ohne GUI (an der Konsole): `ls /var/lib/pve-homelab-tools/rollback/` und
 
 Oben auf der Seite **Hotte Lab Tools** steht die installierte Version und der Update-Status. Das Plugin fragt dafür
 höchstens einmal pro Tag die GitHub-Releases (`Hotte512/hotte-pve-tools`) ab; **Check now** erzwingt eine
-sofortige Prüfung.
+sofortige Prüfung. Angeboten werden nur fertige Releases: Vorabversionen zum Testen (z. B. `v0.11.0-rc1`, auf
+GitHub als *Pre-release* markiert) erscheinen hier nicht und lassen sich nur von Hand installieren.
 
 - **Grün „Up to date“** – aktuelle Version.
 - **Orange „Update x.y.z available“** – neue Version, daneben ein Link zu den Release Notes.

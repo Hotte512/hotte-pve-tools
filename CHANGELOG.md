@@ -22,6 +22,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `tests/safe-apply-test.sh`: automatic Safe Apply test over the HTTPS API (taint mode) with harmless changes only
   (port forward 18080, lockdown with a documentation network while the datacenter firewall is off, bridge `vmbr99`).
 
+- **Pre-releases:** tags `v<version>-rcN` (also `-betaN`/`-alphaN`) build a package `<version>~rcN` and are published
+  as GitHub pre-releases, which the plugin update check does not offer. The workflow refuses tags that do not match
+  `PLUGIN_VERSION`. `build-deb.sh` takes `PRERELEASE=rcN`.
+
 ### Fixed
 - Safe Apply: rollback IDs could repeat, because pvedaemon workers are forked from one parent and inherit its `rand()`
   seed. The ID suffix now comes from `/dev/urandom`.
