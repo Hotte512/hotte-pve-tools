@@ -5,10 +5,10 @@ Name gewählt 2026-11-27. Interne Kennungen bleiben bewusst `homelab`/`pve-homel
 „Proxmox“ nur als „for Proxmox VE“ verwenden (Marke).
 
 GUI-Plugin für **Proxmox VE 9.x**, das HomeLab-Funktionen als zusätzliche Tabs in der Node-Ansicht einbaut.
-Stand: **v0.11.2** in Arbeit (Security-Fixes aus Audit 2026-12-04, Branch `security-fixes`; v0.11.1 ist das letzte Release) — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
+Stand: **v0.11.2** veröffentlicht (Security-Fixes aus Audit 2026-12-04) — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
 **teilweise auf dem Testhost geprüft** (was offen ist: Abschnitt „Bekannte Probleme“) → `docs/TESTING.md`,
 `tests/smoke-test.sh`, `tests/safe-apply-test.sh`.
-Release-Stand 2026-12-04: v0.11.1 ist „latest“, Testhost läuft 0.11.1 als .deb auf dem **Beta-Kanal**, Zählung an.
+Release-Stand 2026-12-04: v0.11.2 ist „latest“ (über rc1, rc2), Testhost läuft 0.11.2 als .deb auf dem **Beta-Kanal**, Zählung an.
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
 **Ausnahme: Benutzerhandbuch `docs/HANDBUCH.md` (Deutsch)** – bei jeder Änderung an Bedienung, GUI oder Installation mitpflegen.
@@ -412,9 +412,9 @@ täglicher Hintergrund-Check (Timer). 1-Klick-Update über den Beta-Kanal mehrfa
 
 **0.11.2 (Security-Audit 2026-12-04, per Agent):** Befunde 1-12 umgesetzt (siehe CHANGELOG `[0.11.2]`), auf dem Testhost
 per HTTPS/Taint geprüft (Smoke-Test 49/49, TESTING 82). v0.11.2-rc1 per Workflow-Umbau (Job `release`) veröffentlicht und
-per 1-Klick-Update (Beta) im Browser installiert (2026-12-04, Smoke-Test 49/49, Tabs ohne Konsolenfehler). Offen: TESTING 83
-(GUI als Nicht-root-Nutzer), TESTING 84 (Update **ab** 0.11.2 endet grün – erst mit dem Update rc2 → final prüfbar,
-da der laufende alte Worker das Update ausführt). Gefunden mit rc1: Update-Tasks endeten immer rot mit `received
+per 1-Klick-Update (Beta) im Browser installiert (2026-12-04, Smoke-Test 49/49, Tabs ohne Konsolenfehler). Update rc2 → 0.11.2
+im Browser: `TASK OK`, Neustart ~6 s danach per Timer (TESTING 84 erledigt). Offen: TESTING 83 (GUI als Nicht-root-Nutzer).
+Gefunden mit rc1: Update-Tasks endeten immer rot mit `received
 interrupt` → seit rc2 `HOTTE_DEFER_RESTART=1` (s. Plugin-Update). Logo-Allowlist blendet 7 von 873 Katalog-Logos
 (fremde Hosts) bewusst aus. Nicht umgesetzt: GPG-signierte `SHA256SUMS` (Update-Echtheit hängt am
 GitHub-Konto), Rechteprüfung Storage/SDN in `proxy-create-lxc` (durch root@pam-only erledigt).
