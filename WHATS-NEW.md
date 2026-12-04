@@ -30,6 +30,11 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 - **Save your IP once.** Address fields now have buttons *Insert my addresses*, *Insert current IP* and *Save as my
   addresses* - type your fixed IP once and reuse it everywhere.
 
+- **New tab "Login Protection".** Installs fail2ban with one click and blocks addresses that keep guessing passwords -
+  for the Proxmox VE login and for SSH. You see the banned addresses (unban with one click) and the failed logins of
+  the last 24 hours. Your home network and your saved addresses are never banned. Set it up on every node that is
+  reachable from the internet.
+
 - **NPMplus container: no root password.** The container is created without a root password and without SSH. Open a
   shell on the host with `pct enter <ID>` (the user manual explains it).
 

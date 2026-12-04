@@ -38,6 +38,17 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **My addresses** (`GET`/`POST my-addresses`, `/etc/pve/homelab-tools/my-addresses.json`, cluster-wide): fixed
   addresses of the admin, stored once. Address fields (forward sources, access protection) get *Insert my addresses*,
   *Insert current IP* (client IP as seen by the host) and *Save as my addresses* (`PVE.homelab.addressField`).
+- **Login Protection** tab (`www/LoginProtection.js`, module *Login Protection*): fail2ban per node.
+  `POST login-protection-install` (worker `homelabfail2ban`: `apt-get install --no-install-recommends fail2ban`, then
+  apply), `GET`/`POST login-protection`, `POST login-protection-unban` (one address, one jail or all). Generated filter
+  `/etc/fail2ban/filter.d/hotte-pve.conf` (pvedaemon journal, `authentication failure; rhost=`, IPv4-mapped prefix
+  stripped so the ban lands in the IPv4 set) and jails `/etc/fail2ban/jail.d/zz-hotte-pve-tools.conf` (`hotte-pve` on
+  port 8006, Debian's `sshd` on/off, maxretry / findtime / bantime, optional `bantime.increment`; `ignoreip` = loopback,
+  private networks (optional), *my addresses* (optional), own list and the NPMplus CT addresses on this node).
+  `fail2ban-client --test` before the reload, the previous files are restored if it fails. Settings in
+  `/etc/pve/homelab-tools/login-protection/<node>.json`. Status: jails, banned addresses with end time, failed logins
+  of the last 24 hours from the journal, warning if the browser's address could be banned. Saving *my addresses*
+  re-applies the ignore list on that node.
 
 ### Security
 - An access list is only accepted together with a certificate and *Force SSL* (`proxy-route`, `proxy-pve-route`,

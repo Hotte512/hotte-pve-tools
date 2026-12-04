@@ -702,6 +702,37 @@ Optional parameter `bridge` (only interfaces on this bridge). Returns
 IPv4 without prefix. Used by the guest picker of the *Add port forward* dialog. The guest agent is only asked if
 `agent` is enabled (timeout 4 s per VM).
 
+## Login Protection
+
+fail2ban per node (all calls are forwarded to `{node}`). Settings parameters (POST, all optional, missing = keep):
+`enabled` (PVE login jail `hotte-pve`, port 8006), `ssh` (Debian's `sshd` jail), `maxretry` 3-20, `findtime` 1-1440
+min, `bantime` 1-10080 min, `increment` (longer bans for repeat offenders, at most 1 week), `ignore_mine` (*my
+addresses*), `ignore_private` (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7, fe80::/10), `ignore` (more
+addresses/networks, comma or space separated, max. 32, no `/0`; empty clears). Defaults: on, on, 5, 10, 60, on, on, on.
+Loopback and the addresses of the NPMplus CT on this node are always ignored.
+
+### `GET login-protection` — `Sys.Audit` on `/nodes/{node}`, protected, proxied
+
+`{ installed, running, version, managed, config: {...settings, configured}, client_ip, client_ignored,
+jails: [{ name, active, currently_failed, total_failed, currently_banned, total_banned, banned: [{ ip, until }] }],
+recent_failures: [{ ip, count, users, last }] }` — `managed` = the plugin's jail file exists; `recent_failures` =
+failed PVE logins of the last 24 hours (journal of pvedaemon, also without fail2ban).
+
+### `POST login-protection` — `Sys.Modify` on `/nodes/{node}`, protected, proxied
+
+Saves the settings and applies them: writes the filter and jail file, `fail2ban-client --test` (on error the old
+files are restored and nothing changes), then `fail2ban-client reload` or `systemctl enable --now fail2ban`.
+Fails if fail2ban is not installed.
+
+### `POST login-protection-install` — `Sys.Modify` on `/nodes/{node}`, protected, proxied, returns a UPID
+
+Worker task `homelabfail2ban`: `apt-get install -y --no-install-recommends fail2ban` (skipped if installed), then like
+`POST login-protection` with the given settings.
+
+### `POST login-protection-unban` — `Sys.Modify` on `/nodes/{node}`, protected, proxied
+
+`ip` (one address) and optional `jail`; without `jail` in all jails, without `ip` all bans of all jails.
+
 ## Disk Health
 
 ### `GET disk-health` — `Sys.Audit` on `/nodes/{node}`, protected, proxied

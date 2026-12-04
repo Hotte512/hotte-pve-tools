@@ -613,6 +613,35 @@ braucht dafür ausgehendes HTTPS. Die Logos lädt dein Browser direkt von `cdn.j
 gespeichert). Skripte mit Entwicklungs-Kennzeichen (Kolben-Symbol) stammen aus dem Entwicklungs-Repository und können
 fehlen oder instabil sein.
 
+### 2.16 Login Protection (fail2ban)
+
+Sperrt Adressen, die immer wieder falsche Passwörter probieren – für die Anmeldung an Proxmox VE (GUI und API,
+Port 8006) und für SSH. Wichtig für Knoten, die aus dem Internet erreichbar sind.
+
+1. **Install and enable** (nur solange fail2ban fehlt): Einstellungen prüfen, dann installiert der Knoten fail2ban aus
+   den Debian-Paketquellen (Task im Log) und schaltet den Schutz ein. Später änderst du alles über **Settings**.
+2. Einstellungen:
+   - *Protect*: Proxmox-VE-Anmeldung und/oder SSH (Debian schaltet den SSH-Schutz bei der Installation selbst ein).
+   - *Failed logins until ban* / *Within* / *Ban for*: Standard 5 Fehlversuche in 10 Minuten → 60 Minuten Sperre.
+     *Ban repeat offenders longer* verdoppelt die Sperre bei Wiederholungstätern (höchstens 1 Woche).
+   - *Never ban*: deine gespeicherten Adressen (*Meine Adressen*, siehe 2.9), private Netze (10.x, 172.16-31.x,
+     192.168.x, 100.64.x, IPv6 fc00::/7 und fe80::/10) und weitere Adressen. Mit **Insert current IP** trägst du die
+     Adresse ein, von der du gerade zugreifst. Der Knoten selbst (localhost) und der NPMplus-Container werden nie gesperrt.
+3. Oben siehst du, ob fail2ban läuft, und je Schutz, wie viele Adressen gesperrt sind. Steht deine aktuelle Adresse
+   nicht auf der Ausnahmeliste, zeigt der Tab eine Warnung.
+4. *Banned addresses*: gesperrte Adressen mit Ende der Sperre. **Unban** hebt eine Sperre auf, **Unban all** alle.
+5. *Failed Proxmox VE logins*: Fehlversuche der letzten 24 Stunden je Adresse mit den probierten Benutzernamen.
+
+**Ausgesperrt?** Über die Konsole des Hosters/IPMI oder per SSH: `fail2ban-client unban --all`. Eine Sperre blockiert
+nur den Port des Schutzes (8006 bzw. SSH) für diese Adresse.
+
+**Hinter dem Reverse Proxy:** Meldest du dich über NPMplus (*Proxmox VE Route*) an, sieht Proxmox VE den Container
+als Absender. Der wird nie gesperrt – Anmeldungen über den Proxy begrenzt dieser Schutz daher nicht. Schütze die Route
+mit *Access protection* (2.7).
+
+fail2ban arbeitet **pro Knoten**: im Cluster auf jedem Knoten einrichten, der von außen erreichbar ist. Beim
+Deinstallieren des Plugins bleibt fail2ban mit diesen Einstellungen aktiv (entfernen: `apt remove fail2ban`).
+
 ---
 
 ## 3. Betrieb im Cluster (z. B. 2 Knoten)
@@ -621,7 +650,7 @@ fehlen oder instabil sein.
   einem Knoten, sind die Tabs zwar sichtbar, aber die Aufrufe für diesen Knoten schlagen fehl.
   Ablauf: Ordner auf jeden Knoten kopieren und dort `bash install.sh install` ausführen.
 - **Tabs gelten pro Knoten.** *Network Storage*, *Backup Tasks*, *Single Node*, *Host Backup*, *Port Forwarding*,
-  *IP Overview* und *Disk Health* (seit 0.11.2 auch die Gäste-Liste in *Simple Firewall*) zeigen und ändern nur den Knoten, den du links ausgewählt hast (die Anfrage wird an
+  *IP Overview*, *Disk Health* und *Login Protection* (seit 0.11.2 auch die Gäste-Liste in *Simple Firewall*) zeigen und ändern nur den Knoten, den du links ausgewählt hast (die Anfrage wird an
   diesen Knoten weitergeleitet, dort muss das Plugin also auch installiert sein). Host-Backups und Port-Weiterleitungen
   richtest du je Knoten einzeln ein.
 - **Firewall-Presets** gelten wahlweise für den ganzen Cluster (`cluster.fw`) oder nur für einen Knoten (`host.fw`).
@@ -653,6 +682,8 @@ fehlen oder instabil sein.
 | `/etc/pve/homelab-tools/nat/<knoten>.json` | Port-Weiterleitungen und Masquerading |
 | `/etc/pve-homelab-tools/nat.nft`, `pve-homelab-nat.service` | erzeugte nftables-Regeln, Laden beim Start (pro Knoten) |
 | `/var/lib/pve-homelab-tools/rollback/<id>/` | Sicherung einer Änderung, die auf *Keep changes* wartet, mit `revert.sh` (pro Knoten, wird nach Bestätigung gelöscht) |
+| `/etc/pve/homelab-tools/login-protection/<knoten>.json` | Einstellungen des Login-Schutzes |
+| `/etc/fail2ban/filter.d/hotte-pve.conf`, `/etc/fail2ban/jail.d/zz-hotte-pve-tools.conf` | erzeugte fail2ban-Konfiguration (pro Knoten) |
 | `/var/cache/hotte-pve-tools/community-scripts.json` | Zwischenspeicher des Community-Scripts-Katalogs (24 h, kann gelöscht werden; pro Knoten) |
 
 `/etc/pve` wird im Cluster automatisch auf alle Knoten verteilt.

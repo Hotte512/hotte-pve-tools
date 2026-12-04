@@ -34,6 +34,7 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 | [Network Wizard](#-port-forwarding--nat) | 0.9.0 | 🆕 New | Private NAT network for hosted servers (e.g. Hetzner) in one step |
 | [IP Overview](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | All guest/host IPs, duplicate detection |
 | [Disk Health](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | SMART + ZFS pool summary |
+| [Login Protection](#-ip-overview-disk-health-certificates) | 0.12.0 | 🆕 New | fail2ban for the PVE login (port 8006) and SSH: install, settings, banned addresses, failed logins |
 | [Certificates](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | Expiry of PVE and NPMplus certificates |
 | [Backup Coverage](#-ip-overview-disk-health-certificates) | 0.12.0 | 🆕 New | Guests without backup job, only in disabled jobs, never backed up or with old backups |
 | Plugin update | 0.10.0 | 🆕 New | Update check against GitHub Releases + 1-click update of the .deb on the Overview page; channel *Stable* or *Beta (pre-releases)* |
@@ -392,6 +393,10 @@ For guests on a private bridge (e.g. `vmbr1` with `10.10.10.1/24`) behind one pu
 - **Backup Coverage** — per guest: in an enabled backup job?, newest backup over all backup storages (also manual
   ones), age, count, verify state; warns about guests without job, only in disabled jobs, never backed up or older
   than N days. GUI only, native PVE API with the rights of the logged-in user.
+- **Login Protection** — fail2ban per node: one-click install from the Debian repositories, bans after repeated
+  failed logins to the PVE GUI/API (port 8006, read from the pvedaemon journal) and SSH, never bans private networks,
+  *my addresses* and the NPMplus container (optional settings), banned addresses with unban, failed logins of the
+  last 24 hours. `GET`/`POST login-protection`, `POST login-protection-install`, `POST login-protection-unban`
 
 ---
 

@@ -99,6 +99,7 @@ www/DiskHealth.js             Tab "Disk Health"
 www/Certificates.js           Tab "Certificates"
 www/BackupCoverage.js         Tab "Backup Coverage" (nur GUI: native /cluster/backup, included_volumes, Storage-Inhalte)
 www/CommunityScripts.js       Tab "Community Scripts" (Katalog, Befehl kopieren, Node-Shell öffnen)
+www/LoginProtection.js        Tab "Login Protection" (fail2ban: PVE-Login + SSH, Banns, Fehlversuche)
 templates/                    PVE-Notification-Templates (homelab-host-backup-*.hbs)
 packaging/debian/, build-deb.sh, .github/workflows/build.yml   .deb-Paket
 docs/API.md                   REST-Referenz
@@ -131,6 +132,7 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Safe Apply (Rollback) | `GET safe-pending`, `POST safe-begin/-arm/-confirm/-revert` | Sys.Audit / Sys.Modify auf `/nodes/{node}` (+ `/` bei kind `firewall`) |
 | Plugin Update | `GET plugin-update` (Version + Cache, `force=1`, `channel`, `usage_ping`), `POST plugin-update` (Worker-Task `homelabupdate`, UPID), `POST plugin-update-channel` (`channel` stable\|beta, `usage_ping`, `auto_check`) | Sys.Audit / **nur root@pam** |
 | My Addresses | `GET my-addresses` (+ `client_ip`), `POST my-addresses` | Sys.Audit / Sys.Modify auf `/` (protected) |
+| Login Protection | `GET/POST login-protection`, `POST login-protection-install` (Worker `homelabfail2ban`, UPID), `POST login-protection-unban` (protected, proxyto node) | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
 | Community Scripts | `GET community-scripts[?force=1]` (protected, proxyto node, Cache 24 h) | Sys.Audit auf `/nodes/{node}` (Shell-Knopf im GUI: Sys.Console) |
 
 Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in eigenem LXC, Caddy komplett entfernt.
@@ -228,6 +230,25 @@ Community Scripts (seit 0.10.0, nur Katalog – **führt nie etwas aus**):
   Seite) zeigen den Befehl markiert in einem Fenster + Einfüge-Hinweis: im xterm.js-Fenster fügt Strg+V meist nicht
   ein (Rechtsklick, Shift+Einfg, Strg+Shift+V). Nutzer meldete 2026-12-04: kopiert, aber Einfügen ging nicht; uBlock
   Origin hatte etwas geblockt (vermutlich die Logos) – im Browser nachprüfen.
+
+Login-Schutz (seit 2026-12-05, Nutzerwunsch, Block `# MODULE: Login Protection` vor My Addresses):
+- fail2ban je Knoten. Debian-Paket (`fail2ban` 1.1 auf trixie) bringt `jail.d/defaults-debian.conf` mit (`banaction =
+  nftables`, `[sshd]` mit `backend = systemd` an). Unsere Datei heißt `zz-hotte-pve-tools.conf`, damit sie danach gelesen
+  wird; sie setzt `[DEFAULT] ignoreip` und je Jail maxretry/findtime/bantime (`jail.local` des Nutzers gewinnt).
+- Filter `hotte-pve`: `pvedaemon\[\d+\]: authentication failure; rhost=(?:::ffff:)?<HOST> user=\S* msg=`, journalmatch
+  `_SYSTEMD_UNIT=pvedaemon.service`. Das `::ffff:`-Präfix muss weg, sonst landet die Adresse im IPv6-Set und der Bann
+  greift nicht. Die pam-Zeile (`IPCC.xs`) hat denselben Text, matcht aber wegen `pvedaemon[` nicht → 1 Treffer je Versuch.
+  Test: `fail2ban-regex systemd-journal /etc/fail2ban/filter.d/hotte-pve.conf`.
+- Werte aus der JSON-Datei landen in der fail2ban-Config → jeder Wert wird beim Lesen erneut geprüft (Zahlen per Regex,
+  Adressen per `_proxy_parse_allow`, Liste nochmal per Regex), kein Freitext. Vor dem Reload `fail2ban-client --test`,
+  bei Fehler alte Dateien zurück.
+- Immer ignoriert: Loopback und die Adressen des NPMplus-CT auf diesem Knoten (PVE vertraut keinem X-Forwarded-For, über
+  die Proxy-Route sieht pvedaemon den CT als Client → sonst sperrt ein Angreifer den Proxy für alle). Folge: Logins über
+  den Proxy begrenzt fail2ban nicht (Doku sagt: Access protection).
+- `my-addresses` POST wendet den Schutz auf dem Knoten, der die Anfrage bekommt, neu an (nur dort; andere Knoten beim
+  nächsten Speichern). `journalctl --grep` gibt nicht immer in Zeitordnung aus → `last` per Vergleich.
+- Uninstall des Plugins lässt fail2ban + Dateien aktiv (wie NAT). Testhost hat fail2ban seit 2026-12-05.
+- Ideen: Benachrichtigung bei Bann (PVE::Notify), Lockdown-Quelle = Meine Adressen.
 
 Weitere Regeln (seit 0.8.0):
 - **root@pam-only (Security-Audit 2026-12-04, 0.11.2):** Was praktisch Root auf dem Host gibt, prüft zusätzlich zur
@@ -470,7 +491,7 @@ GitHub-Konto), Rechteprüfung Storage/SDN in `proxy-create-lxc` (durch root@pam-
   Frühestens um 1.0 oder wenn Cluster-Nutzer fragen.
 - Geplant (Nutzerwunsch 2026-12-04, Reihenfolge): Backup-Lücken-Bericht (Tab `BackupCoverage.js`, nur GUI, **fertig 2026-12-04**, TESTING 85 im Browser geprüft;
   `not-backed-up` von PVE zählt deaktivierte Jobs als gesichert → eigene Auswertung per `included_volumes`),
-  Login-Schutz mit fail2ban, IPv6 (Routing + Firewall-Freigabe statt NAT66; NAT66 nur bei einzelner /128),
+  Login-Schutz mit fail2ban (**fertig 2026-12-05**, TESTING 93-95), IPv6 (Routing + Firewall-Freigabe statt NAT66; NAT66 nur bei einzelner /128),
   NPMplus-Zugriffsschutz (Access List per GUI, Default für neue Proxy-Hosts) – **gebaut 2026-12-04, Backend live getestet** (TESTING 86-87: API per HTTPS, nginx 401/200 an einem Host ohne SSL mit
   direkt angehängter Liste). Dialoge im Browser geprüft (TESTING 86-89). Offen: `proxy-route-access` an einem Host mit echtem Zertifikat.
 

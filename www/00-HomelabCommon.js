@@ -32,6 +32,7 @@ Ext.define('PVE.homelab.Overview', {
             ['fa-sitemap', gettext('Network Wizard'), gettext('Routed/NAT setup for hosted servers (e.g. Hetzner)')],
             ['fa-list', gettext('IP Overview'), gettext('IPs of all guests and of the host')],
             ['fa-heartbeat', gettext('Disk Health'), gettext('SMART and ZFS status')],
+            ['fa-user-secret', gettext('Login Protection'), gettext('fail2ban for the Proxmox VE login and SSH: bans, failed logins')],
             ['fa-calendar-check-o', gettext('Backup Coverage'), gettext('Guests without backup job, never backed up or with old backups')],
             ['fa-certificate', gettext('Certificates'), gettext('Expiry of node and NPMplus certificates')],
             ['fa-download', gettext('Community Scripts'), gettext('Catalog of community-scripts.org: copy the install command, open the node shell')],
@@ -483,6 +484,7 @@ if (Proxmox.Utils.override_task_descriptions) {
         homelabhostbackup: ['', gettext('Host backup')],
         homelabhostrestore: ['', gettext('Host backup restore')],
         homelabupdate: ['', gettext('Update Hotte Lab Tools')],
+        homelabfail2ban: ['', gettext('Install fail2ban')],
     });
 }
 
