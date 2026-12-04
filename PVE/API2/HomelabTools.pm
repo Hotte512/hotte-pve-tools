@@ -114,6 +114,8 @@ __PACKAGE__->register_method({
             { subdir => 'proxy-config' },
             { subdir => 'proxy-routes' },
             { subdir => 'proxy-access-lists' },
+            { subdir => 'proxy-access-protection' },
+            { subdir => 'proxy-route-access' },
             { subdir => 'proxy-route' },
             { subdir => 'proxy-create-lxc' },
             { subdir => 'proxy-network' },
@@ -897,6 +899,46 @@ sub _require_root_pam {
 
 # ---- Proxy helpers ----
 
+# Random password from /dev/urandom; letters and digits without look-alikes (0 O 1 l I).
+sub _random_password {
+    my ($len) = @_;
+    my @chars = grep { !/[0O1lI]/ } ('A' .. 'Z', 'a' .. 'z', '0' .. '9');
+    open(my $fh, '<', '/dev/urandom') or die "cannot read /dev/urandom: $!\n";
+    my $pw = '';
+    while (length($pw) < $len) {
+        read($fh, my $buf, 64) == 64 or die "short read from /dev/urandom\n";
+        foreach my $byte (unpack('C*', $buf)) {
+            next if $byte >= 256 - (256 % scalar(@chars)); # no modulo bias
+            $pw .= $chars[$byte % scalar(@chars)];
+            last if length($pw) >= $len;
+        }
+    }
+    close($fh);
+    return $pw;
+}
+
+# "IP or password" addresses for an access list: IPv4/IPv6 with optional prefix, no /0 (that would
+# let everybody in without password), at most 32 entries.
+sub _proxy_parse_allow {
+    my ($text) = @_;
+    my (@out, %seen);
+    foreach my $item (split(/[\s,;]+/, $text // '')) {
+        next if $item eq '';
+        my ($ip, $len) = $item =~ m!^([0-9A-Fa-f:.]+)(?:/([0-9]{1,3}))?$!
+            or die "Invalid address '$item' (IPv4/IPv6, optional /prefix).\n";
+        my $v6 = $ip =~ /:/;
+        die "Invalid address '$item'.\n" if !inet_pton($v6 ? AF_INET6 : AF_INET, $ip);
+        if (defined($len)) {
+            die "Invalid prefix in '$item'.\n" if $len > ($v6 ? 128 : 32);
+            die "'$item' would let every address in without password.\n" if $len == 0;
+        }
+        my $norm = defined($len) ? "$ip/$len" : $ip;
+        push @out, $norm if !$seen{lc($norm)}++;
+    }
+    die "Too many addresses (at most 32).\n" if @out > 32;
+    return \@out;
+}
+
 sub _proxy_get_config {
     return {} if !-f $PROXY_CONFIG_FILE;
     my $cfg = eval { decode_json(file_get_contents($PROXY_CONFIG_FILE)) };
@@ -1536,6 +1578,7 @@ __PACKAGE__->register_method({
                 enabled        => $h->{enabled} ? 1 : 0,
                 online         => $h->{npmplus_nginx_online} ? 1 : 0,
                 access_lists   => join(', ', map { $_->{name} // () } @{ $h->{access_lists} // [] }),
+                access_list_id => (map { ($_->{id} // 0) + 0 } grep { ref($_) eq 'HASH' } @{ $h->{access_lists} // [] })[0] // 0,
                 description    => $h->{npmplus_description} // '',
             };
         }
@@ -1564,8 +1607,182 @@ __PACKAGE__->register_method({
     },
     returns => { type => 'array', items => { type => 'object' } },
     code => sub {
-        my $lists = _npm_api('GET', '/nginx/access-lists') // [];
-        return [map { { id => $_->{id}, name => $_->{name} // "#$_->{id}" } } grep { ref($_) eq 'HASH' } @$lists];
+        my $lists = _npm_api('GET', '/nginx/access-lists?expand=items,clients') // [];
+        my $default = _proxy_get_config()->{default_access_list_id} // 0;
+        my $res = [];
+        foreach my $l (grep { ref($_) eq 'HASH' } @$lists) {
+            push @$res, {
+                id          => $l->{id},
+                name        => $l->{name} // "#$l->{id}",
+                default     => ("$default" eq ($l->{id} // '')) ? 1 : 0,
+                satisfy_any => $l->{satisfy_any} ? 1 : 0,
+                users       => join(', ', map { $_->{username} // () } grep { ref($_) eq 'HASH' } @{ $l->{items} // [] }),
+                # "allow" addresses only; the trailing "deny all" of the protection list is implied
+                allow       => join(', ', map { $_->{address} // () }
+                    grep { ref($_) eq 'HASH' && ($_->{directive} // '') eq 'allow' } @{ $l->{clients} // [] }),
+                hosts       => $l->{proxy_host_count} // 0,
+            };
+        }
+        return $res;
+    },
+});
+
+# ============================================================
+# POST /api2/json/nodes/{node}/homelab-tools/proxy-access-protection
+# ============================================================
+# Creates (or updates) the access list "Hotte Lab Tools": one user with a password and optional
+# addresses that pass without password ("IP or password": satisfy any + allow <ip>... + deny all).
+# Without "deny all" nginx would let every address pass under "satisfy any".
+__PACKAGE__->register_method({
+    name      => 'proxy_access_protection',
+    proxyto_callback => $proxy_proxyto,
+    path      => 'proxy-access-protection',
+    method    => 'POST',
+    description => 'Create or update the NPMplus access list used as default protection for new proxy hosts. '
+        . 'Returns a generated password once if none was given.',
+    protected  => 1,
+    permissions => {
+        check => ['perm', '/', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            id => {
+                type => 'integer', minimum => 1, optional => 1,
+                description => 'Existing access list to update (default: the stored default list, else a new one).',
+            },
+            name => {
+                type => 'string', maxLength => 100, optional => 1, default => 'Hotte Lab Tools',
+                pattern => '[^\x00-\x1f]+',
+            },
+            username => {
+                type => 'string', pattern => '[A-Za-z0-9._@-]{1,64}', optional => 1, default => 'admin',
+            },
+            password => {
+                type => 'string', minLength => 12, maxLength => 72, optional => 1,
+                description => 'New password (12-72 characters). Omitted: generated for a new list, kept for an existing one.',
+            },
+            'new-password' => {
+                type => 'boolean', optional => 1, default => 0,
+                description => 'Generate a new password for an existing list.',
+            },
+            allow => {
+                type => 'string', maxLength => 4096, optional => 1, default => '',
+                description => 'IPv4/IPv6 addresses or networks (CIDR) that pass without password, comma or space separated. '
+                    . 'Empty: password for everybody.',
+            },
+            default => {
+                type => 'boolean', optional => 1, default => 1,
+                description => 'Use this list as default for new proxy hosts.',
+            },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+
+        my $allow = _proxy_parse_allow($param->{allow} // '');
+        my $username = $param->{username} // 'admin';
+        my $name = $param->{name} // 'Hotte Lab Tools';
+
+        my $id = $param->{id};
+        if (!$id) {
+            # update the stored default list if it still exists in NPMplus
+            my $stored = _proxy_get_config()->{default_access_list_id};
+            if ($stored && "$stored" =~ /^([0-9]+)$/) {
+                my $lists = _npm_api('GET', '/nginx/access-lists') // [];
+                $id = int($1) if grep { ref($_) eq 'HASH' && ($_->{id} // 0) == $1 } @$lists;
+            }
+        }
+
+        my $password = $param->{password};
+        my $generated = 0;
+        my $user_known = 0;
+        if ($id) {
+            my $cur = _npm_api('GET', "/nginx/access-lists/$id?expand=items") // {};
+            $user_known = grep { ref($_) eq 'HASH' && ($_->{username} // '') eq $username } @{ $cur->{items} // [] };
+        }
+        # a new list or a new user name needs a password (NPMplus refuses an empty one)
+        if (!defined($password) && (!$id || !$user_known || $param->{'new-password'})) {
+            $password = _random_password(24);
+            $generated = 1;
+        }
+
+        my $body = {
+            name        => $name,
+            satisfy_any => @$allow ? JSON::true : JSON::false,
+            pass_auth   => JSON::false,
+            # NPMplus keeps the stored password of an existing user when the password is empty
+            items       => [{ username => $username, password => $password // '' }],
+            clients     => @$allow ? [(map { { address => $_, directive => 'allow' } } @$allow),
+                { address => 'all', directive => 'deny' }] : [],
+            npmplus_description => 'Created by Hotte Lab Tools (Proxmox VE)',
+        };
+
+        my $res = $id ? _npm_api('PUT', "/nginx/access-lists/$id", $body) : _npm_api('POST', '/nginx/access-lists', $body);
+        my $new_id = (ref($res) eq 'HASH' && $res->{id}) ? $res->{id} : $id;
+        die "NPMplus did not return the access list.\n" if !$new_id || "$new_id" !~ /^[0-9]+$/;
+
+        if ($param->{default} // 1) {
+            my $cfg = _proxy_get_config();
+            $cfg->{default_access_list_id} = int($new_id);
+            _proxy_save_config($cfg);
+        }
+
+        return {
+            success  => 1,
+            id       => int($new_id),
+            name     => $name,
+            username => $username,
+            allow    => join(', ', @$allow),
+            # only a generated password is returned (once); NPMplus stores a hash, the plugin nothing
+            ($generated ? (password => $password) : ()),
+            message  => ($id ? "Access list '$name' updated" : "Access list '$name' created")
+                . (@$allow ? ': listed addresses pass without password, all others need it.' : ': password for everybody.'),
+        };
+    },
+});
+
+# ============================================================
+# POST /api2/json/nodes/{node}/homelab-tools/proxy-route-access
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'proxy_route_access',
+    proxyto_callback => $proxy_proxyto,
+    path      => 'proxy-route-access',
+    method    => 'POST',
+    description => 'Set (or remove) the access list of an existing NPMplus proxy host.',
+    protected  => 1,
+    permissions => {
+        check => ['perm', '/', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            id => { type => 'integer', minimum => 1, description => 'Proxy host ID.' },
+            access_list_id => {
+                type => 'integer', minimum => 0,
+                description => 'Access list ID, 0 = no access list.',
+            },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my $id = int($param->{id});
+        my $acl = int($param->{access_list_id});
+        if ($acl) {
+            my $h = _npm_api('GET', "/nginx/proxy-hosts/$id") // {};
+            die "Access protection needs SSL with 'Force SSL' on this host (the password would be sent in clear text).\n"
+                if !(ref($h) eq 'HASH' && $h->{certificate_id} && $h->{ssl_forced});
+        }
+        _npm_api('PUT', "/nginx/proxy-hosts/$id", { npmplus_access_list_ids => $acl ? [$acl] : [] });
+        return {
+            success => 1,
+            message => $acl ? "Access list set for proxy host #$id." : "Access list removed from proxy host #$id.",
+        };
     },
 });
 
@@ -1638,7 +1855,11 @@ __PACKAGE__->register_method({
             certificate_id => $ssl ? 'new' : 0,
             ssl_forced     => ($ssl && ($param->{ssl_forced} // 1)) ? JSON::true : JSON::false,
         };
-        $body->{npmplus_access_list_ids} = [int($param->{access_list_id})] if $param->{access_list_id};
+        if ($param->{access_list_id}) {
+            # basic auth over plain http would send the password in clear text
+            die "Access protection needs SSL with 'Force SSL' (the password would be sent in clear text).\n" if !($ssl && ($param->{ssl_forced} // 1));
+            $body->{npmplus_access_list_ids} = [int($param->{access_list_id})];
+        }
         $body->{npmplus_description} = $param->{description} if defined($param->{description}) && length($param->{description});
 
         my $res = _npm_api('POST', '/nginx/proxy-hosts', $body);
@@ -1765,7 +1986,10 @@ __PACKAGE__->register_method({
             npmplus_disable_proxy_request_buffering => JSON::true,
             npmplus_description => "Proxmox VE $name (hotte-pve-tools)",
         };
-        $body->{npmplus_access_list_ids} = [int($param->{access_list_id})] if $param->{access_list_id};
+        if ($param->{access_list_id}) {
+            die "Access protection needs SSL (the password would be sent in clear text).\n" if !$ssl;
+            $body->{npmplus_access_list_ids} = [int($param->{access_list_id})];
+        }
 
         my $res = _npm_api('POST', '/nginx/proxy-hosts', $body);
         my $id = (ref($res) eq 'HASH') ? $res->{id} : '?';

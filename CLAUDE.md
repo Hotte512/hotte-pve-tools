@@ -125,7 +125,7 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Simple Firewall | `GET firewall-overview`, `POST/DELETE firewall-preset` (scope cluster\|host, source) | Sys.Audit / Sys.Modify |
 | Host Backup | `GET host-backup-status/-snapshots/-fingerprint/-key`, `POST host-backup-config/-test/-run/-restore` (run/restore = Worker-Task) | Sys.Audit / Sys.Modify auf `/nodes/{node}`; **config/fingerprint/key nur root@pam** |
 | Port Forwarding | `GET nat-status`, `POST/DELETE nat-forward`, `POST/DELETE nat-masquerade`, `POST nat-options` | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
-| Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück), `GET proxy-network`, `POST proxy-forward` | Sys.Audit / Sys.Modify; **create-lxc und proxy-config ctid/port nur root@pam** |
+| Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST proxy-access-protection`, `POST proxy-route-access`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück), `GET proxy-network`, `POST proxy-forward` | Sys.Audit / Sys.Modify; **create-lxc und proxy-config ctid/port nur root@pam** |
 | Backup Coverage | keine eigenen (native API mit Nutzerrechten) | VM.Audit (Tab), Rest wie PVE |
 | IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET guest-ips`, `GET disk-health`, `GET certificates` | Sys.Audit (IP-Listen filtern Gäste nach VM.Audit) |
 | Safe Apply (Rollback) | `GET safe-pending`, `POST safe-begin/-arm/-confirm/-revert` | Sys.Audit / Sys.Modify auf `/nodes/{node}` (+ `/` bei kind `firewall`) |
@@ -166,6 +166,15 @@ Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) i
   (`PUT /nodes/{node}/config`, `acme=account=..,domains=a;b`, Standalone/http-01 – nicht `acmedomainN`, das ist
   nur für DNS-Plugins) und bestellt (`POST .../certificates/acme/certificate`). ACME-Konto legt der Nutzer selbst
   an (ToS-Bestätigung).
+- **Zugriffsschutz** (Nutzerentscheidung 2026-12-04: „IP oder Passwort“): `proxy-access-protection` legt/ändert eine
+  NPMplus-Access-List (`satisfy_any` + `allow <ip>` je Eintrag + **`deny all` am Ende** – ohne das lässt nginx bei
+  `satisfy any` alle durch; ohne IPs nur Passwort), `pass_auth` false, ein Benutzer. Passwort: 24 Zeichen aus
+  `/dev/urandom` (`_random_password`), nur bei Erzeugung **einmal** in der Antwort, nie gespeichert (NPMplus hasht,
+  bcrypt → max. 72 Byte). Leeres Passwort beim PUT behält das alte (nur für bekannte Benutzer). IPs per
+  `_proxy_parse_allow` (inet_pton, kein /0, max. 32). Default-Liste = `npmplus.json` `default_access_list_id`,
+  GUI wählt sie in Add Host/PVE Route vor. Liste nur mit Zertifikat + Force SSL (Backend-Prüfung in `proxy-route`,
+  `proxy-pve-route`, `proxy-route-access`). NPMplus-Feld für Hosts: `npmplus_access_list_ids` (Array; PUT mit
+  Teil-Body geht). ACME-Pfad bleibt frei (eigene location im NPMplus-Template).
 
 **Taint-Modus (gefunden 2026-12-03 auf dem Testhost):** `pvedaemon` und `pveproxy` laufen mit `perl -T`.
 Werte aus Dateien (JSON-Configs, `/proc`, Befehlsausgaben) und deren Hash-*Werte* sind tainted; als Argument an
@@ -446,7 +455,7 @@ GitHub-Konto), Rechteprüfung Storage/SDN in `proxy-create-lxc` (durch root@pam-
 - Geplant (Nutzerwunsch 2026-12-04, Reihenfolge): Backup-Lücken-Bericht (Tab `BackupCoverage.js`, nur GUI, **fertig 2026-12-04**, TESTING 85 im Browser geprüft;
   `not-backed-up` von PVE zählt deaktivierte Jobs als gesichert → eigene Auswertung per `included_volumes`),
   Login-Schutz mit fail2ban, IPv6 (Routing + Firewall-Freigabe statt NAT66; NAT66 nur bei einzelner /128),
-  NPMplus-Zugriffsschutz (Access List per GUI, Default für neue Proxy-Hosts).
+  NPMplus-Zugriffsschutz (Access List per GUI, Default für neue Proxy-Hosts) – **gebaut 2026-12-04, Live-Test offen** (TESTING 86-87).
 
 ## Konventionen
 

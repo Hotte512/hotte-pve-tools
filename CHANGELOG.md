@@ -15,6 +15,17 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   newest backup over all backup storages, age, count, verify state. States: no job, job disabled, never backed up,
   older than N days (1-31, default 2, saved in the browser), OK, template. Notes for unreadable storages and backups
   of guest IDs that no longer exist. Overview list entry.
+- **Reverse Proxy: access protection** ("IP or password"). *Setup → Access protection* creates or updates an NPMplus
+  access list (`POST proxy-access-protection`): one user with a generated 24-character password (shown once, with a
+  copy button; or an own password, 12-72 characters) and optional fixed IPv4/IPv6 addresses/networks that pass without
+  login (`satisfy any` + `allow` + final `deny all`; `pass_auth` off). The list is stored as default
+  (`npmplus.json` `default_access_list_id`) and preselected in *Add Host* and *Proxmox VE Route*. New *Access* button
+  (`POST proxy-route-access`) sets or removes the list of an existing host; the hosts table marks unprotected hosts.
+  `proxy-access-lists` returns `default`, `users`, `allow`, `hosts`; `proxy-routes` returns `access_list_id`.
+
+### Security
+- An access list is only accepted together with a certificate and *Force SSL* (`proxy-route`, `proxy-pve-route`,
+  `proxy-route-access`): basic auth over plain HTTP would send the password in clear text.
 
 ### Fixed
 - GUI: *Host Backup → Configure* and *Reverse Proxy → Setup → Create / Use existing NPMplus LXC* evaluated

@@ -39,7 +39,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
     store: {
         fields: [
             'id', 'domains', 'forward_scheme', 'forward_host', 'forward_port',
-            'ssl', 'certificate', 'ssl_forced', 'enabled', 'online', 'access_lists', 'description',
+            'ssl', 'certificate', 'ssl_forced', 'enabled', 'online', 'access_lists', 'access_list_id', 'description',
         ],
         sorters: [{ property: 'domains', direction: 'ASC' }],
         data: [],
@@ -86,7 +86,10 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
             dataIndex: 'access_lists',
             flex: 1,
             renderer: function(value) {
-                return value ? Ext.htmlEncode(value) : '-';
+                if (value) {
+                    return '<i class="fa fa-shield" style="color: #27ae60;"></i> ' + Ext.htmlEncode(value);
+                }
+                return '<span style="color: #e67e22;"><i class="fa fa-unlock-alt"></i> ' + gettext('unprotected') + '</span>';
             },
         },
         {
@@ -126,6 +129,13 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                     iconCls: 'fa fa-key',
                     handler: 'onLogin',
                 },
+                {
+                    text: gettext('Access protection'),
+                    iconCls: 'fa fa-shield',
+                    itemId: 'protectionItem',
+                    disabled: true,
+                    handler: 'onAccessProtection',
+                },
             ],
         },
         '-',
@@ -151,6 +161,14 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
             disabled: true,
             tooltip: gettext('Forward tcp 80 and 443 of this node (default-route interface) to the NPMplus container'),
             handler: 'onForward',
+        },
+        {
+            text: gettext('Access'),
+            iconCls: 'fa fa-shield',
+            itemId: 'accessBtn',
+            disabled: true,
+            tooltip: gettext('Set or remove the access list of the selected proxy host'),
+            handler: 'onRouteAccess',
         },
         {
             text: gettext('Delete'),
@@ -194,6 +212,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
     listeners: {
         selectionchange: function(sm, selections) {
             this.down('#deleteBtn')?.setDisabled(!selections.length || !this.homelabReady);
+            this.down('#accessBtn')?.setDisabled(!selections.length || !this.homelabReady);
         },
     },
 
@@ -260,6 +279,8 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
             view.down('#addBtn').setDisabled(!ready);
             view.down('#pveRouteBtn').setDisabled(!ready);
             view.down('#deleteBtn').setDisabled(!ready || !view.getSelection().length);
+            view.down('#accessBtn').setDisabled(!ready || !view.getSelection().length);
+            view.down('#setupBtn').getMenu().down('#protectionItem').setDisabled(!ready);
             view.down('#openBtn').setDisabled(!(s.running && s.ip));
             view.down('#forwardBtn').setDisabled(!(s.running && s.ip));
 
@@ -746,19 +767,10 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
 
         onAddHost: function() {
             var me = this;
-            var accessStore = Ext.create('Ext.data.Store', {
-                fields: ['id', 'name'],
-                data: [{ id: '', name: gettext('none') }],
-            });
-            Proxmox.Utils.API2Request({
-                url: me.api('proxy-access-lists'),
-                method: 'GET',
-                success: function(r) {
-                    accessStore.add(r.result.data || []);
-                },
-            });
+            var win;
+            var accessStore = me.accessListStore(function() { return win; });
 
-            me.formWindow(gettext('Add Proxy Host'), 520, [
+            win = me.formWindow(gettext('Add Proxy Host'), 520, [
                 { xtype: 'textfield', fieldLabel: gettext('Domains'), name: 'domains', allowBlank: false, emptyText: 'app.example.com, www.example.com' },
                 {
                     xtype: 'proxmoxKVComboBox', fieldLabel: gettext('Scheme'), name: 'forward_scheme', value: 'http',
@@ -769,26 +781,26 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                 { xtype: 'proxmoxcheckbox', fieldLabel: "Let's Encrypt", name: 'ssl', checked: true, uncheckedValue: 0, inputValue: 1,
                     boxLabel: gettext('request certificate (HTTP challenge, port 80 must be reachable)') },
                 { xtype: 'proxmoxcheckbox', fieldLabel: gettext('Force SSL'), name: 'ssl_forced', checked: true, uncheckedValue: 0, inputValue: 1 },
-                {
-                    xtype: 'combobox', fieldLabel: gettext('Access List'), name: 'access_list_id',
-                    store: accessStore, valueField: 'id', displayField: 'name', queryMode: 'local',
-                    editable: false, value: '',
-                },
+                me.accessListCombo(accessStore),
                 { xtype: 'textfield', fieldLabel: gettext('Description'), name: 'description' },
-            ], gettext('Add'), function(values, win) {
-                win.mask(gettext('Creating host (certificate request can take a minute)...'));
+            ], gettext('Add'), function(values, w) {
+                if (values.access_list_id && !(values.ssl == 1 && values.ssl_forced == 1)) {
+                    Ext.Msg.alert(gettext('Error'), gettext('An access list needs "Let\'s Encrypt" and "Force SSL", otherwise the password is sent in clear text.'));
+                    return;
+                }
+                w.mask(gettext('Creating host (certificate request can take a minute)...'));
                 Proxmox.Utils.API2Request({
                     url: me.api('proxy-route'),
                     method: 'POST',
                     params: values,
                     timeout: 180000,
                     success: function(response) {
-                        win.close();
+                        w.close();
                         me.showResult(true, response.result.data.message);
                         me.loadRoutes();
                     },
                     failure: function(response) {
-                        win.unmask();
+                        w.unmask();
                         Ext.Msg.alert(gettext('Error'), response.htmlStatus);
                     },
                 });
@@ -817,15 +829,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                 },
             });
 
-            var accessStore = Ext.create('Ext.data.Store', {
-                fields: ['id', 'name'],
-                data: [{ id: '', name: gettext('none') }],
-            });
-            Proxmox.Utils.API2Request({
-                url: me.api('proxy-access-lists'),
-                method: 'GET',
-                success: function(r) { accessStore.add(r.result.data || []); },
-            });
+            var accessStore = me.accessListStore(function() { return win; });
 
             var acctStore = Ext.create('Ext.data.Store', { fields: ['name'] });
             Proxmox.Utils.API2Request({
@@ -852,11 +856,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                 },
                 { xtype: 'proxmoxcheckbox', fieldLabel: "Let's Encrypt (NPMplus)", name: 'ssl', checked: true, uncheckedValue: 0, inputValue: 1,
                     boxLabel: gettext('certificate for the proxy (DNS must point to NPMplus)') },
-                {
-                    xtype: 'combobox', fieldLabel: gettext('Access List'), name: 'access_list_id',
-                    store: accessStore, valueField: 'id', displayField: 'name', queryMode: 'local',
-                    editable: false, value: '',
-                },
+                me.accessListCombo(accessStore),
                 { xtype: 'proxmoxcheckbox', fieldLabel: gettext('Node certificate'), name: 'acme_order', checked: true, uncheckedValue: 0, inputValue: 1,
                     boxLabel: gettext('set domain on this node and order the certificate via ACME (standalone, port 80)') },
                 {
@@ -868,6 +868,10 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                 var acme = values.acme_order == 1;
                 if (acme && !values.acme_account) {
                     Ext.Msg.alert(gettext('Error'), gettext('No ACME account. Register one under Datacenter -> ACME, or uncheck "Node certificate".'));
+                    return;
+                }
+                if (values.access_list_id && values.ssl != 1) {
+                    Ext.Msg.alert(gettext('Error'), gettext('An access list needs "Let\'s Encrypt (NPMplus)", otherwise the password is sent in clear text.'));
                     return;
                 }
                 var params = { domain: values.domain, target: values.target, 'target-node': node, ssl: values.ssl };
@@ -933,6 +937,218 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                         },
                     });
                 },
+            });
+        },
+
+        // ---- Access protection (NPMplus access lists) ----
+
+        // Store "none" + the access lists. After loading, the combo of the dialog (getWin) gets
+        // `preset` if given, else the default list (unless the user already picked one).
+        accessListStore: function(getWin, preset) {
+            var me = this;
+            var store = Ext.create('Ext.data.Store', {
+                fields: ['id', 'name', 'default', 'satisfy_any', 'users', 'allow', 'hosts'],
+                data: [{ id: '', name: gettext('none') }],
+            });
+            Proxmox.Utils.API2Request({
+                url: me.api('proxy-access-lists'),
+                method: 'GET',
+                success: function(r) {
+                    var lists = r.result.data || [];
+                    store.add(lists);
+                    var def = lists.filter(function(l) { return l.default; })[0];
+                    var win = getWin && getWin();
+                    var f = win && win.down('[name=access_list_id]');
+                    if (!f) return;
+                    if (preset !== undefined) {
+                        f.setValue(preset);
+                    } else if (def && !f.isDirty()) {
+                        f.setValue(def.id);
+                    }
+                },
+            });
+            return store;
+        },
+
+        accessListCombo: function(store) {
+            return {
+                xtype: 'combobox', fieldLabel: gettext('Access List'), name: 'access_list_id',
+                store: store, valueField: 'id', displayField: 'name', queryMode: 'local',
+                editable: false, value: '',
+                listConfig: {
+                    getInnerTpl: function() {
+                        return '{name:htmlEncode}<tpl if="default"> <span style="color: #888;">(' +
+                            gettext('default') + ')</span></tpl>';
+                    },
+                },
+            };
+        },
+
+        onAccessProtection: function() {
+            var me = this;
+            var win;
+            var current = null;
+
+            Proxmox.Utils.API2Request({
+                url: me.api('proxy-access-lists'),
+                method: 'GET',
+                success: function(r) {
+                    current = (r.result.data || []).filter(function(l) { return l.default; })[0] || null;
+                    if (!win || !current) return;
+                    win.down('[name=username]').setValue((current.users || '').split(', ')[0] || 'admin');
+                    win.down('[name=allow]').setValue((current.allow || '').split(', ').join('\n'));
+                    win.down('#pwMode').setValue({ pwmode: 'keep' });
+                    win.down('#pwMode').down('[inputValue=keep]').setDisabled(false);
+                    win.down('#currentInfo').setHtml('<i class="fa fa-shield"></i> ' + Ext.String.format(
+                        gettext('Existing list "{0}" (used by {1} proxy host(s)) will be updated.'),
+                        Ext.htmlEncode(current.name), current.hosts || 0));
+                },
+            });
+
+            win = me.formWindow(gettext('Access protection for proxy hosts'), 620, [
+                {
+                    xtype: 'component', margin: '0 0 10 0',
+                    html: gettext('Creates an NPMplus access list: visitors from the listed addresses pass directly, everybody else must log in (user + password, HTTP basic auth). It is preselected for new proxy hosts. ACME challenges stay reachable.'),
+                },
+                { xtype: 'component', itemId: 'currentInfo', margin: '0 0 10 0', html: '' },
+                {
+                    xtype: 'textfield', fieldLabel: gettext('User name'), name: 'username', value: 'admin',
+                    allowBlank: false, regex: /^[A-Za-z0-9._@-]{1,64}$/,
+                    regexText: gettext('Letters, digits and . _ @ - (max. 64)'),
+                },
+                {
+                    xtype: 'radiogroup', fieldLabel: gettext('Password'), itemId: 'pwMode', columns: 1,
+                    items: [
+                        { boxLabel: gettext('keep the current password'), name: 'pwmode', inputValue: 'keep', disabled: true },
+                        { boxLabel: gettext('generate a random password (shown once)'), name: 'pwmode', inputValue: 'generate', checked: true },
+                        { boxLabel: gettext('set my own password'), name: 'pwmode', inputValue: 'own' },
+                    ],
+                    listeners: {
+                        change: function(rg, v) {
+                            var f = rg.up('form').down('[name=password]');
+                            f.setDisabled(v.pwmode !== 'own');
+                            f.setHidden(v.pwmode !== 'own');
+                        },
+                    },
+                },
+                {
+                    xtype: 'textfield', inputType: 'password', fieldLabel: gettext('Own password'), name: 'password',
+                    minLength: 12, maxLength: 72, allowBlank: false, disabled: true, hidden: true,
+                },
+                {
+                    xtype: 'textarea', fieldLabel: gettext('Without password from'), name: 'allow', height: 80,
+                    emptyText: '203.0.113.10\n198.51.100.0/24\n2001:db8:1::/48',
+                },
+                {
+                    xtype: 'component', margin: '0 0 10 155', style: 'color: #666; font-size: 0.9em;',
+                    html: gettext('Fixed public IPv4/IPv6 addresses or networks (CIDR), one per line. Empty: password for everybody. With a dynamic IP from your provider this entry breaks at the next change - then you simply log in with the password.'),
+                },
+                {
+                    xtype: 'proxmoxcheckbox', fieldLabel: gettext('Default'), name: 'default', checked: true,
+                    uncheckedValue: 0, inputValue: 1, boxLabel: gettext('preselect for new proxy hosts'),
+                },
+                {
+                    xtype: 'component', margin: '5 0 0 0',
+                    html: '<div style="background: #fff8e6; border-left: 4px solid #e67e22; padding: 8px 12px;">' +
+                        '<i class="fa fa-exclamation-triangle"></i> ' +
+                        gettext('Apps with their own clients (mobile apps, sync tools, API tokens) often cannot log in with basic auth, and the login header is not passed on to the app. Leave such hosts without access list, or add the addresses of those clients.') +
+                        '</div>',
+                },
+            ], gettext('Save'), function(values, w) {
+                var params = { username: values.username, allow: values.allow || '', default: values.default || 0 };
+                if (current) params.id = current.id;
+                if (values.pwmode === 'own') params.password = values.password;
+                if (values.pwmode === 'generate' && current) params['new-password'] = 1;
+                w.mask(gettext('Saving...'));
+                Proxmox.Utils.API2Request({
+                    url: me.api('proxy-access-protection'),
+                    method: 'POST',
+                    params: params,
+                    success: function(response) {
+                        var d = response.result.data;
+                        w.close();
+                        me.showResult(true, d.message);
+                        me.loadRoutes();
+                        if (d.password) me.showPassword(d);
+                    },
+                    failure: function(response) {
+                        w.unmask();
+                        Ext.Msg.alert(gettext('Error'), response.htmlStatus);
+                    },
+                });
+            });
+        },
+
+        // The generated password is shown exactly once: NPMplus only keeps a hash, the plugin nothing.
+        showPassword: function(d) {
+            var pwWin = Ext.create('Ext.window.Window', {
+                title: gettext('Access protection: login'),
+                modal: true,
+                width: 520,
+                bodyPadding: 15,
+                closable: false,
+                layout: { type: 'vbox', align: 'stretch' },
+                items: [
+                    {
+                        xtype: 'component', margin: '0 0 10 0',
+                        html: gettext('Store this login in your password manager now. It is shown only once; NPMplus stores only a hash. Lost it? Set a new one via "Setup → Access protection".'),
+                    },
+                    { xtype: 'displayfield', fieldLabel: gettext('User name'), value: Ext.htmlEncode(d.username) },
+                    {
+                        xtype: 'textfield', fieldLabel: gettext('Password'), itemId: 'pw', value: d.password,
+                        readOnly: true, selectOnFocus: true, fieldStyle: 'font-family: monospace;',
+                    },
+                ],
+                buttons: [
+                    {
+                        text: gettext('Copy password'),
+                        iconCls: 'fa fa-clipboard',
+                        handler: function() {
+                            var f = pwWin.down('#pw');
+                            var done = function() { Ext.toast(gettext('Password copied')); };
+                            if (navigator.clipboard && window.isSecureContext) {
+                                navigator.clipboard.writeText(d.password).then(done, function() {
+                                    f.focus(); f.selectText();
+                                });
+                            } else {
+                                f.focus(); f.selectText();
+                            }
+                        },
+                    },
+                    { text: gettext('I have stored it'), handler: function() { pwWin.close(); } },
+                ],
+            });
+            pwWin.show();
+        },
+
+        onRouteAccess: function() {
+            var me = this;
+            var rec = me.getView().getSelection()[0];
+            if (!rec) return;
+            var win;
+            var store = me.accessListStore(function() { return win; }, rec.data.access_list_id || '');
+            win = me.formWindow(Ext.String.format(gettext('Access list for {0}'), Ext.htmlEncode(rec.data.domains)), 480, [
+                me.accessListCombo(store),
+                {
+                    xtype: 'component', margin: '5 0 0 0', style: 'color: #666; font-size: 0.9em;',
+                    html: gettext('Needs SSL with "Force SSL" on the host. Create the default list via "Setup → Access protection".'),
+                },
+            ], gettext('Apply'), function(values, w) {
+                w.mask(gettext('Saving...'));
+                Proxmox.Utils.API2Request({
+                    url: me.api('proxy-route-access'),
+                    method: 'POST',
+                    params: { id: rec.data.id, access_list_id: values.access_list_id || 0 },
+                    success: function(response) {
+                        w.close();
+                        me.showResult(true, response.result.data.message);
+                        me.loadRoutes();
+                    },
+                    failure: function(response) {
+                        w.unmask();
+                        Ext.Msg.alert(gettext('Error'), response.htmlStatus);
+                    },
+                });
             });
         },
 

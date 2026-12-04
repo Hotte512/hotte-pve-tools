@@ -271,11 +271,38 @@ sent into another container).
 ### `GET /nodes/{node}/homelab-tools/proxy-routes`
 
 Lists NPMplus proxy hosts: `id`, `domains`, `forward_scheme`, `forward_host`, `forward_port`, `ssl`, `certificate`,
-`ssl_forced`, `enabled`, `online`, `access_lists`, `description`.
+`ssl_forced`, `enabled`, `online`, `access_lists` (names), `access_list_id` (first list, 0 = none), `description`.
 
 ### `GET /nodes/{node}/homelab-tools/proxy-access-lists`
 
-Lists NPMplus access lists (`id`, `name`) for the route dialog.
+Lists NPMplus access lists: `id`, `name`, `default` (1 = the list stored as default for new proxy hosts),
+`satisfy_any`, `users` (user names), `allow` (addresses with directive `allow`), `hosts` (number of proxy hosts).
+
+### `POST /nodes/{node}/homelab-tools/proxy-access-protection` — `Sys.Modify` on `/`
+
+Creates or updates the access list used as protection for new proxy hosts: **IP or password**. Addresses in
+`allow` pass without login, everybody else needs user + password (HTTP basic auth). Technically: `satisfy any`,
+`allow <address>` per entry and a final `deny all` (without it nginx would let everybody in); without `allow` only
+the password applies. `pass_auth` is off (the `Authorization` header is not passed to the app). ACME challenges
+(`/.well-known/acme-challenge/`) stay reachable.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | no | list to update; default: the stored default list if it still exists, else a new list |
+| `name` | string | no | default `Hotte Lab Tools` |
+| `username` | string | no | `[A-Za-z0-9._@-]{1,64}`, default `admin`; replaces the users of the list |
+| `password` | string | no | 12-72 characters; omitted: generated for a new list or user, kept for an existing user |
+| `new-password` | boolean | no | generate a new password for an existing user |
+| `allow` | string | no | IPv4/IPv6 addresses or CIDR networks (no `/0`), max. 32, comma/space/newline separated |
+| `default` | boolean | no | default 1: store the list as default (`npmplus.json` `default_access_list_id`) |
+
+Returns `id`, `name`, `username`, `allow`, `message` and, **only if generated**, `password` (once; NPMplus stores
+a hash, the plugin nothing).
+
+### `POST /nodes/{node}/homelab-tools/proxy-route-access` — `Sys.Modify` on `/`
+
+Sets or removes the access list of an existing proxy host (`id`, `access_list_id`, 0 = none). Setting a list
+requires a certificate and *Force SSL* on the host, otherwise the password would travel in clear text.
 
 ### `POST /nodes/{node}/homelab-tools/proxy-route`
 
@@ -289,7 +316,7 @@ Creates an NPMplus proxy host.
 | `forward_port` | integer | yes | upstream port |
 | `ssl` | boolean | no | default 1: request a new Let's Encrypt certificate (HTTP challenge); not allowed for wildcard domains |
 | `ssl_forced` | boolean | no | redirect HTTP → HTTPS |
-| `access_list_id` | integer | no | NPMplus access list |
+| `access_list_id` | integer | no | NPMplus access list; requires `ssl` and `ssl_forced` |
 | `description` | string | no | shown in NPMplus |
 
 Requesting a certificate can take up to a few minutes; DNS of the domain must already point to the proxy.

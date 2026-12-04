@@ -322,9 +322,33 @@ erscheint ein rotes Feld „Status problem“ mit der Ursache; dieselbe Meldung 
   - *SSL*: holt ein Let's-Encrypt-Zertifikat. Die Domain muss per DNS schon auf den Proxy zeigen, Port 80 muss
     erreichbar sein. Für Wildcard-Domains nicht möglich.
   - *Force HTTPS*: leitet HTTP auf HTTPS um.
-  - *Access List*: eine in NPMplus angelegte Zugriffsliste.
+  - *Access List*: Zugriffsschutz (siehe unten). Vorausgewählt ist die Standardliste aus *Setup → Access protection*.
+    Geht nur zusammen mit *SSL* und *Force HTTPS*, sonst liefe das Passwort unverschlüsselt durchs Netz.
+- **Access** – setzt oder entfernt die Zugriffsliste des gewählten Hosts. Hosts ohne Schutz stehen in der Tabelle
+  orange als *unprotected*.
 - **Delete** – löscht den gewählten Host (das Zertifikat bleibt in NPMplus).
 - **Open NPMplus** – für alles Weitere (Zertifikate, Streams, Weiterleitungen, Einstellungen).
+
+**Zugriffsschutz (Setup → Access protection)**
+
+Legt einmal eine Zugriffsliste in NPMplus an (Name *Hotte Lab Tools*), die für neue Proxy-Hosts vorausgewählt ist.
+Prinzip **„IP oder Passwort“**:
+
+- Wer von einer der eingetragenen Adressen kommt (*Without password from*), kommt direkt durch. Hier gehören feste
+  öffentliche IPv4-/IPv6-Adressen oder Netze hin, z. B. die IP des Büros (`203.0.113.10`, `2001:db8:1::/48`), eine pro
+  Zeile. Bei wechselnder IP vom Anbieter passt der Eintrag nach dem nächsten Wechsel nicht mehr – dann fragt der
+  Browser eben nach dem Passwort.
+- Alle anderen müssen sich anmelden (Benutzer + Passwort, Browser-Anmeldedialog). Bleibt die Adressliste leer, gilt
+  das Passwort für alle.
+- Passwort: standardmäßig erzeugt das Plugin ein zufälliges (24 Zeichen) und zeigt es **genau einmal** an, mit
+  Kopier-Knopf – sofort im Passwortmanager speichern. NPMplus speichert nur einen Hash, das Plugin gar nichts.
+  Vergessen? Dialog erneut öffnen und *generate a random password* wählen. Alternativ eigenes Passwort (12–72 Zeichen).
+- Erneutes Öffnen ändert die bestehende Liste (z. B. neue IP); alle Hosts mit dieser Liste übernehmen das sofort.
+- Let's-Encrypt-Prüfungen (`/.well-known/acme-challenge/`) bleiben erreichbar, Zertifikate verlängern sich weiter.
+
+Grenzen: Apps mit eigenem Client (Handy-Apps, Sync-Programme, API-Tokens, z. B. für die PVE-API über die Proxmox VE
+Route) können sich meist nicht per Browser-Anmeldung anmelden, und der Anmelde-Header wird nicht an die App
+weitergegeben. Solche Hosts ohne Liste lassen oder die Adressen dieser Clients eintragen.
 
 **Proxmox VE Route (Zugang zur PVE-Oberfläche + Zertifikat für den Knoten)**
 

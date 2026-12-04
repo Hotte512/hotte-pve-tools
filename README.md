@@ -224,6 +224,8 @@ Internet → Port 80/443 → NPMplus LXC → Internal VMs/CTs
   output in the task log
 - **Use an existing NPMplus LXC** — just pick the container
 - **Proxy hosts** — list, add, delete; Let's Encrypt certificate (HTTP challenge), force HTTPS, access lists
+- **Access protection** — one click sets up an NPMplus access list "IP or password": a random password (shown once)
+  plus optional fixed IPs that need no login; preselected for new proxy hosts, unprotected hosts are marked
 - **Login stays on the host** — stored root-only in `/etc/pve/priv/homelab-tools/`, never sent to the browser;
   API calls run inside the container, the admin port need not be reachable from the host
 - **Open NPMplus** — button opens the full NPMplus UI for everything else (certificates, streams, settings)
@@ -246,6 +248,8 @@ Internet → Port 80/443 → NPMplus LXC → Internal VMs/CTs
 | `POST` | `/nodes/{node}/homelab-tools/proxy-config` | Set CT and/or login |
 | `GET` | `/nodes/{node}/homelab-tools/proxy-routes` | List proxy hosts |
 | `GET` | `/nodes/{node}/homelab-tools/proxy-access-lists` | List access lists |
+| `POST` | `/nodes/{node}/homelab-tools/proxy-access-protection` | Create/update the default access protection list |
+| `POST` | `/nodes/{node}/homelab-tools/proxy-route-access` | Set/remove the access list of a proxy host |
 | `POST` | `/nodes/{node}/homelab-tools/proxy-route` | Add a proxy host |
 | `DELETE` | `/nodes/{node}/homelab-tools/proxy-route` | Delete a proxy host |
 | `POST` | `/nodes/{node}/homelab-tools/proxy-create-lxc` | Create NPMplus LXC (task) |
