@@ -205,7 +205,7 @@ diese Zahlen sind öffentlich (GitHub-API). Wer keinerlei Verbindung möchte, sc
 - **User manual (German)** – dieses Handbuch.
 
 Läuft eine **Testversion** (z. B. `0.12.0~rc4`), zeigt die Übersicht zusätzlich einen orangefarbenen Hinweis mit
-denselben Links. Sicherheitsprobleme bitte **nicht** als öffentliches Issue melden, sondern über *Security → Report
+denselben Links. Fragen und Ideen gehören in die *Discussions* des Repositorys. Sicherheitsprobleme bitte **nicht** als öffentliches Issue melden, sondern über *Security → Report
 a vulnerability* im GitHub-Repository.
 
 ### 2.3 Network Storage

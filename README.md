@@ -542,7 +542,7 @@ settings, no production use) - that is no guarantee, and many setups were never 
 [TESTING-STATUS.md](TESTING-STATUS.md) lists per version what was checked there and what was **not checked at all** -
 if you use a feature, please [tell us whether it worked](https://github.com/Hotte512/hotte-pve-tools/issues/new?template=test_feedback.yml),
 also if it just worked. Problems: [report a problem](https://github.com/Hotte512/hotte-pve-tools/issues/new?template=bug_report.yml).
-The overview page in the plugin has buttons for both (with your plugin and Proxmox VE version filled in). Security
+The overview page in the plugin has buttons for both (with your plugin and Proxmox VE version filled in). Questions and ideas: [Discussions](https://github.com/Hotte512/hotte-pve-tools/discussions). Security
 problems: please report them privately via *Security → Report a vulnerability*, not as a public issue.
 
 ## Compatibility

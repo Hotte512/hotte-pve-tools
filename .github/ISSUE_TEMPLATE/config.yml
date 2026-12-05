@@ -3,3 +3,6 @@ contact_links:
   - name: Security problem
     url: https://github.com/Hotte512/hotte-pve-tools/security/advisories/new
     about: Please report security problems privately, not as a public issue.
+  - name: Questions and ideas
+    url: https://github.com/Hotte512/hotte-pve-tools/discussions
+    about: Ask a question or suggest an idea in the discussions.

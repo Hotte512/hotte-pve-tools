@@ -58,8 +58,9 @@ danach wieder löschen) – **nicht nur `pvesh`**, siehe Taint-Regel.
   (Offenes aus TESTING/„Bekannte Probleme“ in Nutzersprache, ohne Testhost-Details). Release-Text bekommt daraus
   `## Test status` (eigener Reiter im GUI). Issue-Formulare `.github/ISSUE_TEMPLATE/` (Feld-IDs `plugin-version`,
   `pve-version` werden per URL vorbelegt – bei Umbenennung `PVE.homelab.issueUrl` anpassen). Übersicht: Knöpfe
-  *Report a problem*, *Give test feedback*, *Test status*, *User manual*; Hinweis bei Testversion. Offen: Label
-  `test feedback`, Private vulnerability reporting und ggf. Discussions im Repo (Nutzer entscheidet).
+  *Report a problem*, *Give test feedback*, *Test status*, *User manual*; Hinweis bei Testversion. Im Repo seit
+  2026-12-05 (Nutzerentscheidung): Label `test feedback`, Private vulnerability reporting, Discussions (in `config.yml`
+  als „Questions and ideas“ verlinkt).
 - **Release-Text (seit 2026-12-04):** Workflow baut ihn mit `packaging/release-notes.sh <tag ohne v>` (Abschnitt
   `[<ver>]`, sonst `[<ver ohne -rcN>]`, sonst `[Unreleased]` aus WHATS-NEW.md, TESTING-STATUS.md und CHANGELOG.md). Überschriften
   `## What's new` / `## Test status` / `## Technical changes` nicht ändern – die GUI teilt daran (`showNotes`, `PVE.homelab.miniMarkdown`:
