@@ -983,6 +983,13 @@ Returns `{ success, channel, usage_ping, auto_check, message }`.
 downloads the 1-byte release asset `ping` of the installed version (`.../releases/download/v<ver>/ping`, fallback
 `.../releases/latest/download/ping`). GitHub counts the downloads (`tools/usage.sh`). Nothing else is sent.
 
+### `GET plugin-docs` — all users (`proxyto` node)
+
+Parameter `doc`: `manual` (`MANUAL.md`, English), `manual-de` (`HANDBUCH.md`, German) or `test-status`
+(`TESTING-STATUS.md`). Returns `{ doc, version, text }` with the markdown of the version installed on the node,
+read from `/usr/share/pve-manager/js/homelab/docs/` (the installer copies the files there). Error when the file is
+missing (plugin older than 0.12.0 or files removed).
+
 ### `POST plugin-update` — `root@pam` only (installs a package as root), returns a UPID
 
 Worker task `homelabupdate`: re-checks the release, downloads the `.deb` asset (URL must match

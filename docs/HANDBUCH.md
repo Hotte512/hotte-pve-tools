@@ -1,6 +1,6 @@
 # Handbuch — Hotte Lab Tools for Proxmox VE
 
-Benutzerhandbuch für das Plugin (Stand **v0.10.0**, Proxmox VE 9.x).
+Benutzerhandbuch für das Plugin (Stand **v0.12.0**, Proxmox VE 9.x).
 Technische Details: `README.md`, `docs/API.md`; Testablauf: `docs/TESTING.md`.
 
 > **Alpha-Version.** Bisher nur auf einem Testhost geprüft. Zuerst auf einem Testhost installieren, vorher ein
@@ -148,28 +148,34 @@ Notfall ohne GUI (an der Konsole): `ls /var/lib/pve-homelab-tools/rollback/` und
 
 ![Übersicht mit Version und Update-Status](screenshots/overview.png)
 
-Oben auf der Seite **Hotte Lab Tools** steht die installierte Version und der Update-Status. Das Plugin fragt dafür
+Oben auf der Seite **Hotte Lab Tools** stehen in einer Zeile die installierte Version, der Update-Status und (falls
+aktiv) der Beta-Kanal; beim Darüberfahren erscheinen Details (z. B. Zeit der letzten Prüfung). Darunter stehen die
+Tools als **Kacheln** – ein Klick öffnet den Reiter. Das Plugin fragt für den Update-Status
 höchstens einmal pro Tag die GitHub-Releases (`Hotte512/hotte-pve-tools`) ab; **Check now** erzwingt eine
 sofortige Prüfung.
 
-**Channel** (Kanal, gilt für alle Knoten, ändern kann ihn nur `root@pam`):
-- **Stable** (Standard) – nur fertige Releases. Vorabversionen (z. B. `v0.11.0-rc1`, auf GitHub als *Pre-release*
+Die **Einstellungen** liegen unter dem **Zahnrad** rechts oben. Sie gelten für alle Knoten, ändern kann sie nur
+`root@pam`; beim Darüberfahren erscheint zu jeder Einstellung eine Erklärung.
+
+**Channel: stable / beta** (Kanal):
+- **stable** (Standard) – nur fertige Releases. Vorabversionen (z. B. `v0.11.0-rc1`, auf GitHub als *Pre-release*
   markiert) erscheinen nicht.
-- **Beta (pre-releases)** – auch Vorabversionen werden als Update angeboten („Update 0.11.0-rc1 available
+- **beta (pre-releases)** – auch Vorabversionen werden als Update angeboten („Update 0.11.0-rc1 available
   (pre-release)“). Nur für Testsysteme gedacht. Zurück auf *Stable* stuft eine installierte Vorabversion nicht
   zurück; das nächste fertige Release ersetzt sie.
 
-**Check for updates daily in the background** (gilt für alle Knoten, ändern kann es nur `root@pam`, Standard: an):
+**Check for updates daily in the background** (Standard: an):
 Ein systemd-Timer (`hotte-pve-tools-update-check.timer`, einmal täglich zu einer zufälligen Uhrzeit) prüft auf neue
 Versionen, auch wenn niemand die Übersicht öffnet. Ausgeschaltet prüft das Plugin nur beim Öffnen der Übersicht.
 
-**Count this installation (anonymous)** (gilt für alle Knoten, ändern kann es nur `root@pam`, Standard: an):
+**Count this installation (anonymous)** (Standard: an):
 Einmal am Tag lädt die automatische Update-Prüfung zusätzlich eine 1-Byte-Datei (`ping`) aus dem GitHub-Release
 herunter. GitHub zählt diese Downloads; so sieht der Autor ungefähr, wie viele Installationen es gibt. Es wird **keine**
 Kennung, kein Hostname und keine Konfiguration übertragen – GitHub sieht nur, was jeder Download zeigt (IP-Adresse,
-Uhrzeit, Programmkennung `hotte-pve-tools/<Version>`). *Check now* zählt nicht mit. Häkchen entfernen schaltet es ab.
+Uhrzeit, Programmkennung `hotte-pve-tools/<Version>`). *Check now* zählt nicht mit. Häkchen im Zahnrad-Menü entfernen
+schaltet es ab.
 
-**Verbindung zu GitHub:** Update-Prüfung, Update und Zählung verbinden sich mit GitHub (`api.github.com`,
+**Verbindung zu GitHub** (steht auch im Zahnrad-Menü): Update-Prüfung, Update und Zählung verbinden sich mit GitHub (`api.github.com`,
 `github.com`). Wie bei jedem Download sieht GitHub dabei die IP-Adresse des Hosts und die Uhrzeit (es gilt die
 Datenschutzerklärung von GitHub). Der Autor bekommt keine IP-Adressen, nur die Zahl der Downloads je Release – und
 diese Zahlen sind öffentlich (GitHub-API). Wer keinerlei Verbindung möchte, schaltet beide Häkchen ab und öffnet die
@@ -180,9 +186,9 @@ diese Zahlen sind öffentlich (GitHub-API). Wer keinerlei Verbindung möchte, sc
   (technische Details), dazu der Link zum Release auf GitHub.
 - **Grün „Up to date“** – aktuelle Version.
 - **Orange „Update x.y.z available“** – neue Version; *What's new in x.y.z* zeigt vorher, was sich ändert.
-- **Grau „Check not possible (repository not reachable)“** – GitHub war nicht erreichbar (z. B. kein Internet
-  oder Proxy fehlt). Das ist kein Fehler, es erscheint kein Dialog.
-- **Update** – lädt die neue `.deb` und die Prüfsummen-Datei `SHA256SUMS` des Release herunter, prüft die SHA-256-Prüfsumme,
+- **Grau „Check not possible“** – GitHub war nicht erreichbar (z. B. kein Internet
+  oder Proxy fehlt; Grund beim Darüberfahren). Das ist kein Fehler, es erscheint kein Dialog.
+- **Update** (erscheint nur, wenn es eine neue Version gibt) – lädt die neue `.deb` und die Prüfsummen-Datei `SHA256SUMS` des Release herunter, prüft die SHA-256-Prüfsumme,
   Paketname, Version und Architektur und installiert sie
   (`apt-get install`). Nur für `root@pam` und nur, wenn das Plugin als **Paket** installiert wurde (bei Installation mit
   `install.sh` bitte die neue Version herunterladen und `bash install.sh install` ausführen). Der Fortschritt
@@ -190,22 +196,26 @@ diese Zahlen sind öffentlich (GitHub-API). Wer keinerlei Verbindung möchte, sc
   etwa 10 Sekunden warten, dann Browser neu laden (Strg+Shift+R) und auf der Übersicht die Version prüfen.
   Beim Update **auf** 0.11.2 (noch mit dem alten Update-Code) endet der Task rot mit „TASK ERROR … received
   interrupt“ – das ist dort erwartet, die Installation läuft im Hintergrund fertig.
-- **Cluster:** ein Update gilt nur für den ausgewählten Knoten (steht auch so in der Oberfläche). Auf jedem
+- **Cluster:** ein Update gilt nur für den ausgewählten Knoten (steht beim Darüberfahren über den Update-Status). Auf jedem
   Knoten einzeln aktualisieren.
 
-**Rückmeldung geben** (Knöpfe unter den Häkchen, öffnen GitHub in einem neuen Tab):
-- **Report a problem** – Formular für eine Fehlermeldung; Plugin- und Proxmox-VE-Version sind schon eingetragen.
+**Hilfe und Rückmeldung** (Links unten auf der Seite):
+- **Report a problem** – öffnet auf GitHub (neuer Tab) ein Formular für eine Fehlermeldung; Plugin- und Proxmox-VE-Version sind schon eingetragen.
   Abgeschickt wird erst, wenn du auf GitHub auf *Create* klickst (GitHub-Konto nötig). Keine Passwörter, Schlüssel
   oder privaten IP-Adressen/Hostnamen hineinschreiben.
-- **Give test feedback** – kurze Rückmeldung, ob eine Funktion bei dir funktioniert hat. Auch „hat einfach
+- **Give test feedback** – Formular auf GitHub für eine kurze Rückmeldung, ob eine Funktion bei dir funktioniert hat. Auch „hat einfach
   funktioniert“ hilft, weil ein Testhost nicht jede Umgebung abdeckt (Cluster, echte Zusatz-IPs beim Provider …).
-- **Test status** – Liste `TESTING-STATUS.md`: was vor dem Release auf **einem** Testhost (ein Knoten, kein
+- **Test status** – zeigt `TESTING-STATUS.md` der installierten Version in einem Fenster: was vor dem Release auf **einem** Testhost (ein Knoten, kein
   Produktivbetrieb, nur harmlose Testeinstellungen) ausprobiert wurde und was noch gar nicht. Das ist keine Garantie:
   im Produktivbetrieb ist noch keine Funktion erprobt.
-- **User manual (German)** – dieses Handbuch.
+- **User manual** – dieses Handbuch in einem Fenster mit Inhaltsverzeichnis, passend zur installierten Version und
+  ohne Internet. Die Sprache richtet sich nach der Sprache der Proxmox-VE-Oberfläche (Deutsch → dieses Handbuch,
+  sonst die englische Fassung `MANUAL.md`), oben im Fenster umschaltbar. Bilder gibt es nur auf GitHub
+  (*Open on GitHub*).
+- **Questions and ideas** – öffnet die *Discussions* des Repositorys auf GitHub.
 
-Läuft eine **Testversion** (z. B. `0.12.0~rc4`), zeigt die Übersicht zusätzlich einen orangefarbenen Hinweis mit
-denselben Links. Fragen und Ideen gehören in die *Discussions* des Repositorys. Sicherheitsprobleme bitte **nicht** als öffentliches Issue melden, sondern über *Security → Report
+Läuft eine **Testversion** (z. B. `0.12.0~rc4`), zeigt die Übersicht zusätzlich einen schmalen orangefarbenen Hinweis
+mit den Links *Test status* und *Give test feedback*. Sicherheitsprobleme bitte **nicht** als öffentliches Issue melden, sondern über *Security → Report
 a vulnerability* im GitHub-Repository.
 
 ### 2.3 Network Storage

@@ -59,7 +59,7 @@ In a cluster install the plugin on **every** node: node-local endpoints are forw
 | ![Host Backup](docs/screenshots/host-backup.png)<br>Host Backup | ![Certificates](docs/screenshots/certificates.png)<br>Certificates |
 | ![Login Protection](docs/screenshots/login-protection.png)<br>Login Protection | ![Disk Health](docs/screenshots/disk-health.png)<br>Disk Health |
 
-More pictures and a description of every tab: [docs/HANDBUCH.md](docs/HANDBUCH.md) (German).
+More pictures and a description of every tab: [docs/MANUAL.md](docs/MANUAL.md) (German: [docs/HANDBUCH.md](docs/HANDBUCH.md)).
 
 ---
 
@@ -88,7 +88,8 @@ bash install.sh uninstall       # manual install
 ```
 
 Removes only the marked plugin blocks from the PVE files and the plugin files; data in `/etc/pve/homelab-tools/` is kept.
-User manual (German): [docs/HANDBUCH.md](docs/HANDBUCH.md).
+User manual: [docs/MANUAL.md](docs/MANUAL.md) (German: [docs/HANDBUCH.md](docs/HANDBUCH.md)). The plugin also shows the
+manual of the installed version in a window (*Hotte Lab Tools → User manual*).
 
 ### Anonymous usage count
 
@@ -494,6 +495,7 @@ hotte-pve-tools/
 ├── WHATS-NEW.md                # Version history in plain language (shown in the plugin)
 ├── docs/
 │   ├── API.md                  # REST API reference
+│   ├── MANUAL.md               # User manual (English)
 │   ├── HANDBUCH.md             # User manual (German)
 │   └── TESTING.md              # Test guide for a PVE test host
 ├── tests/

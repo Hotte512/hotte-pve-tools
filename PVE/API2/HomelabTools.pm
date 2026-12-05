@@ -20,6 +20,7 @@ use Digest::SHA ();
 use Scalar::Util qw(tainted);
 use Socket qw(inet_pton AF_INET AF_INET6);
 use JSON;
+use Encode ();
 
 use base qw(PVE::RESTHandler);
 
@@ -149,6 +150,7 @@ __PACKAGE__->register_method({
             { subdir => 'safe-revert' },
             { subdir => 'plugin-update' },
             { subdir => 'plugin-update-channel' },
+            { subdir => 'plugin-docs' },
             { subdir => 'community-scripts' },
         ];
     },
@@ -6471,6 +6473,47 @@ sub _plugin_update_info {
         if $res->{latest} && !$res->{error} && _version_cmp($res->{latest}, $installed) > 0;
     return $res;
 }
+
+# ################################################################
+# MODULE: Plugin Docs (user manual and test status of the installed version)
+#
+# The installer copies the markdown files to $PLUGIN_DOCS_DIR; the GUI shows them in a
+# window (offline, always the version that is installed on this node).
+# ################################################################
+
+my $PLUGIN_DOCS_DIR = '/usr/share/pve-manager/js/homelab/docs';
+my %PLUGIN_DOCS = (
+    'manual'      => 'MANUAL.md',
+    'manual-de'   => 'HANDBUCH.md',
+    'test-status' => 'TESTING-STATUS.md',
+);
+
+__PACKAGE__->register_method({
+    name      => 'plugin_docs',
+    path      => 'plugin-docs',
+    method    => 'GET',
+    proxyto   => 'node',
+    description => 'Markdown text of a document shipped with the plugin (user manual, test status).',
+    permissions => { user => 'all' },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            doc  => { type => 'string', enum => [sort keys %PLUGIN_DOCS] },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my $file = "$PLUGIN_DOCS_DIR/$PLUGIN_DOCS{$param->{doc}}";
+        die "document not installed: $param->{doc} (reinstall the plugin)\n" if !-f $file;
+        my $raw = file_get_contents($file, 4 * 1024 * 1024);
+        # files are UTF-8; decode so the JSON encoder does not encode the bytes twice
+        my $copy = $raw; # decode() with a CHECK flag consumes its input
+        my $text = eval { Encode::decode('UTF-8', $copy, Encode::FB_CROAK()) } // $raw;
+        return { doc => $param->{doc}, version => $PLUGIN_VERSION, text => $text };
+    },
+});
 
 # ################################################################
 # MODULE: Community Scripts (catalog of community-scripts/ProxmoxVE, MIT)

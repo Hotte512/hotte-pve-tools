@@ -32,3 +32,5 @@ Not checked at all yet - feedback especially welcome:
 - Creating a **new NPMplus container** (the end of the task log).
 - **Login Protection** with SSH started by socket activation, and *Also forwarded traffic* together with port
   forwards to many guests.
+- The new **overview page** and the **manual window** in the dark theme, on small screens, and for users with fewer
+  rights than root.

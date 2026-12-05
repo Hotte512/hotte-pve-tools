@@ -26,8 +26,33 @@ PVE.homelab.isTestVersion = function(v) {
 
 /*
  * Parent entry "Hotte Lab Tools" in the node menu; all plugin tabs are
- * inserted below it (insertNodes() "groups"). Selecting it shows a short overview.
+ * inserted below it (insertNodes() "groups"). Selecting it shows a short overview:
+ * version + update state in one line, the tools as tiles, help links at the bottom.
  */
+PVE.homelab.overviewTools = [
+    // [tab itemId, icon, name, short description]
+    ['homelab-storage', 'fa-hdd-o', gettext('Network Storage'), gettext('Reconnect NFS/CIFS storages')],
+    ['homelab-backup', 'fa-archive', gettext('Backup Tasks'), gettext('Stop hanging backups')],
+    ['homelab-backup-coverage', 'fa-calendar-check-o', gettext('Backup Coverage'), gettext('Guests without a backup')],
+    ['homelab-hostbackup', 'fa-floppy-o', gettext('Host Backup'), gettext('Host files to a PBS')],
+    ['homelab-nat', 'fa-random', gettext('Port Forwarding'), gettext('NAT, 1:1 NAT, routing')],
+    ['homelab-proxy', 'fa-exchange', gettext('Reverse Proxy'), gettext('NPMplus, proxy hosts')],
+    ['homelab-firewall', 'fa-shield', gettext('Simple Firewall'), gettext('Presets and lockdown')],
+    ['homelab-login', 'fa-user-secret', gettext('Login Protection'), gettext('fail2ban for login and SSH')],
+    ['homelab-netwizard', 'fa-sitemap', gettext('Network Wizard'), gettext('Private network, NAT')],
+    ['homelab-ips', 'fa-list', gettext('IP Overview'), gettext('Addresses of all guests')],
+    ['homelab-certs', 'fa-certificate', gettext('Certificates'), gettext('Expiry at a glance')],
+    ['homelab-disks', 'fa-heartbeat', gettext('Disk Health'), gettext('SMART and ZFS status')],
+    ['homelab-singlenode', 'fa-cube', gettext('Single Node'), gettext('Quorum, HA services')],
+    ['homelab-community-scripts', 'fa-download', gettext('Community Scripts'), gettext('Catalog, copy command')],
+];
+
+PVE.homelab.pill = function(html, color, qtip) {
+    return '<span style="display: inline-block; padding: 1px 8px; margin-right: 6px; border-radius: 10px; font-size: 12px;' +
+        ' background: ' + color + '22; color: ' + color + '; border: 1px solid ' + color + '55;"' +
+        (qtip ? ' data-qtip="' + Ext.htmlEncode(qtip) + '"' : '') + '>' + html + '</span>';
+};
+
 Ext.define('PVE.homelab.Overview', {
     extend: 'Ext.panel.Panel',
     alias: 'widget.pveHomelabOverview',
@@ -36,59 +61,34 @@ Ext.define('PVE.homelab.Overview', {
 
     initComponent: function() {
         var me = this;
-        var tabs = [
-            ['fa-hdd-o', gettext('Network Storage'), gettext('Status and reconnect of NFS/CIFS storages')],
-            ['fa-archive', gettext('Backup Tasks'), gettext('Stop hanging backups, remove stale locks')],
-            ['fa-cube', gettext('Single Node'), gettext('Cluster/quorum status, HA services on/off')],
-            ['fa-shield', gettext('Simple Firewall'), gettext('Firewall presets for cluster or node')],
-            ['fa-exchange', gettext('Reverse Proxy'), gettext('NPMplus LXC, proxy hosts, route + certificate for this node')],
-            ['fa-floppy-o', gettext('Host Backup'), gettext('Back up host files to a Proxmox Backup Server')],
-            ['fa-random', gettext('Port Forwarding'), gettext('DNAT, masquerading, hairpin NAT, IPv6')],
-            ['fa-sitemap', gettext('Network Wizard'), gettext('Routed/NAT setup for hosted servers (e.g. Hetzner)')],
-            ['fa-list', gettext('IP Overview'), gettext('IPs of all guests and of the host')],
-            ['fa-heartbeat', gettext('Disk Health'), gettext('SMART and ZFS status')],
-            ['fa-user-secret', gettext('Login Protection'), gettext('fail2ban for the Proxmox VE login and SSH: bans, failed logins')],
-            ['fa-calendar-check-o', gettext('Backup Coverage'), gettext('Guests without backup job, never backed up or with old backups')],
-            ['fa-certificate', gettext('Certificates'), gettext('Expiry of node and NPMplus certificates')],
-            ['fa-download', gettext('Community Scripts'), gettext('Catalog of community-scripts.org: copy the install command, open the node shell')],
-        ];
-        var rows = tabs.map(function(t) {
-            return '<tr><td style="padding: 4px 10px 4px 0;"><i class="fa fa-fw ' + t[0] + '"></i> <b>' +
-                Ext.htmlEncode(t[1]) + '</b></td><td style="padding: 4px 0;">' + Ext.htmlEncode(t[2]) + '</td></tr>';
-        });
+        var notRoot = Proxmox.UserName !== 'root@pam';
+        var rootHint = notRoot ? ' ' + gettext('Only root@pam can change it.') : '';
+
         me.items = [
             {
-                xtype: 'component',
-                html: '<h2 style="margin-top: 0;">Hotte Lab Tools for Proxmox VE</h2>' +
-                    '<p>' + gettext('The tools are listed below this entry in the menu.') + '</p>',
-            },
-            {
                 xtype: 'container',
-                itemId: 'update',
                 layout: { type: 'hbox', align: 'middle' },
-                style: 'background: #f8f9fa; border-radius: 8px; padding: 10px; margin-bottom: 15px;',
                 items: [
+                    {
+                        xtype: 'component',
+                        html: '<span style="font-size: 18px; font-weight: bold; margin-right: 10px;">Hotte Lab Tools</span>',
+                    },
                     { xtype: 'component', itemId: 'updateStatus', flex: 1, html: '' },
                     {
-                        xtype: 'combobox',
-                        itemId: 'channel',
-                        fieldLabel: gettext('Channel'),
-                        labelWidth: 60,
-                        width: 210,
-                        margin: '0 5 0 10',
-                        editable: false,
-                        queryMode: 'local',
-                        store: [['stable', gettext('Stable')], ['beta', gettext('Beta (pre-releases)')]],
-                        value: 'stable',
-                        disabled: Proxmox.UserName !== 'root@pam',
-                        listeners: { select: function(f, rec) { me.setChannel(rec.get('field1')); } },
+                        xtype: 'button',
+                        itemId: 'updateBtn',
+                        text: gettext('Update'),
+                        iconCls: 'fa fa-download',
+                        hidden: true,
+                        margin: '0 6 0 0',
+                        handler: function() { me.runUpdate(); },
                     },
                     {
                         xtype: 'button',
                         itemId: 'notesBtn',
                         text: gettext("What's new"),
                         iconCls: 'fa fa-file-text-o',
-                        margin: '0 0 0 10',
+                        margin: '0 6 0 0',
                         disabled: true,
                         handler: function() { me.showNotes(); },
                     },
@@ -97,102 +97,165 @@ Ext.define('PVE.homelab.Overview', {
                         itemId: 'checkBtn',
                         text: gettext('Check now'),
                         iconCls: 'fa fa-refresh',
-                        margin: '0 5 0 10',
+                        margin: '0 6 0 0',
                         handler: function() { me.loadUpdate(true); },
                     },
                     {
                         xtype: 'button',
-                        itemId: 'updateBtn',
-                        text: gettext('Update'),
-                        iconCls: 'fa fa-download',
-                        disabled: true,
-                        handler: function() { me.runUpdate(); },
+                        itemId: 'settingsBtn',
+                        iconCls: 'fa fa-cog',
+                        tooltip: gettext('Update settings'),
+                        menu: {
+                            width: 380,
+                            items: [
+                                {
+                                    itemId: 'channelStable', text: gettext('Channel: stable'),
+                                    xtype: 'menucheckitem', group: 'hl-channel', checked: true, disabled: notRoot,
+                                    tooltip: gettext('Only final releases are offered as updates.') + rootHint,
+                                    checkHandler: function(item, checked) { if (checked && !me.settingUsage) { me.setChannel('stable'); } },
+                                },
+                                {
+                                    itemId: 'channelBeta', text: gettext('Channel: beta (pre-releases)'),
+                                    xtype: 'menucheckitem', group: 'hl-channel', disabled: notRoot,
+                                    tooltip: gettext('Pre-releases (e.g. 1.2.0-rc1) are offered as updates. They are meant for testing, not for production hosts.') + rootHint,
+                                    checkHandler: function(item, checked) { if (checked && !me.settingUsage) { me.setChannel('beta'); } },
+                                },
+                                '-',
+                                {
+                                    itemId: 'autoCheck', text: gettext('Check for updates daily in the background'),
+                                    xtype: 'menucheckitem', checked: true, disabled: notRoot,
+                                    tooltip: gettext('A systemd timer asks GitHub once a day for a new version, also when nobody opens this page. Off: the check runs only when this page is opened. Applies to all nodes of the cluster.') + rootHint,
+                                    checkHandler: function(item, checked) { if (!me.settingUsage) { me.setUpdateSetting('auto_check', checked); } },
+                                },
+                                {
+                                    itemId: 'usagePing', text: gettext('Count this installation (anonymous)'),
+                                    xtype: 'menucheckitem', checked: true, disabled: notRoot,
+                                    tooltip: gettext('Once a day, the update check downloads a 1-byte file from the GitHub release. GitHub counts these downloads, so the author sees roughly how many installations exist. No ID, host name or configuration is sent. Applies to all nodes of the cluster.') + rootHint,
+                                    checkHandler: function(item, checked) { if (!me.settingUsage) { me.setUpdateSetting('usage_ping', checked); } },
+                                },
+                                '-',
+                                {
+                                    xtype: 'component',
+                                    padding: '4 8',
+                                    style: 'white-space: normal; color: #888; font-size: 12px;',
+                                    html: '<i class="fa fa-globe"></i> ' + Ext.htmlEncode(gettext(
+                                        'Update check, update and usage count connect to GitHub (github.com). Like with every download, GitHub sees the IP address of the host and the time. The author gets no IP addresses, only the number of downloads per release - and these numbers are public.')),
+                                },
+                            ],
+                        },
                     },
                 ],
             },
+            { xtype: 'component', itemId: 'updateExtra', hidden: true, margin: '6 0 0 0', html: '' },
+            { xtype: 'component', itemId: 'testBanner', hidden: true, margin: '10 0 0 0', html: '' },
             {
-                xtype: 'container',
-                layout: { type: 'hbox', align: 'middle' },
-                margin: '-8 0 0 10',
-                defaults: { disabled: Proxmox.UserName !== 'root@pam' },
-                items: [
-                    {
-                        xtype: 'checkbox',
-                        itemId: 'autoCheck',
-                        boxLabel: Ext.htmlEncode(gettext('Check for updates daily in the background')) +
-                            ' <i class="fa fa-info-circle" style="color: #888;" data-qtip="' +
-                            Ext.htmlEncode(gettext('A systemd timer asks GitHub once a day for a new version, also when nobody opens this page. Off: the check runs only when this page is opened. Applies to all nodes of the cluster. Only root@pam can change it.')) +
-                            '"></i>',
-                        value: true,
-                        listeners: {
-                            change: function(f, value) {
-                                if (!me.settingUsage) { me.setUpdateSetting('auto_check', value); }
-                            },
-                        },
+                xtype: 'component',
+                itemId: 'tiles',
+                margin: '14 0 0 0',
+                html: '',
+                listeners: {
+                    click: {
+                        element: 'el',
+                        delegate: '[data-hl-tab]',
+                        fn: function(e, target) { me.openTab(target.getAttribute('data-hl-tab')); },
                     },
-                    {
-                        xtype: 'checkbox',
-                        itemId: 'usagePing',
-                        margin: '0 0 0 20',
-                        boxLabel: Ext.htmlEncode(gettext('Count this installation (anonymous)')) +
-                            ' <i class="fa fa-info-circle" style="color: #888;" data-qtip="' +
-                            Ext.htmlEncode(gettext('Once a day, the update check downloads a 1-byte file from the GitHub release. GitHub counts these downloads, so the author sees roughly how many installations exist. No ID, host name or configuration is sent. Applies to all nodes of the cluster. Only root@pam can change it.')) +
-                            '"></i>',
-                        value: true,
-                        listeners: {
-                            change: function(f, value) {
-                                if (!me.settingUsage) { me.setUpdateSetting('usage_ping', value); }
-                            },
-                        },
-                    },
-                ],
+                },
             },
             {
                 xtype: 'component',
-                margin: '2 0 12 10',
-                html: '<span style="color: #888;"><i class="fa fa-globe"></i> ' + Ext.htmlEncode(gettext(
-                    'Update check, update and usage count connect to GitHub (github.com). Like with every download, GitHub sees the IP address of the host and the time. The author gets no IP addresses, only the number of downloads per release - and these numbers are public.')) +
-                    '</span>',
-            },
-            {
-                xtype: 'container',
-                layout: { type: 'hbox', align: 'middle' },
-                margin: '0 0 12 10',
-                defaults: { xtype: 'button', margin: '0 8 0 0' },
-                items: [
-                    {
-                        text: gettext('Report a problem'), iconCls: 'fa fa-bug',
-                        handler: function() { window.open(PVE.homelab.issueUrl('bug_report.yml', me.installedVersion()), '_blank', 'noopener'); },
+                itemId: 'footer',
+                margin: '16 0 0 0',
+                html: me.footerHtml(),
+                listeners: {
+                    click: {
+                        element: 'el',
+                        delegate: '[data-hl-action]',
+                        fn: function(e, target) {
+                            e.preventDefault();
+                            me.footerAction(target.getAttribute('data-hl-action'));
+                        },
                     },
-                    {
-                        text: gettext('Give test feedback'), iconCls: 'fa fa-check-square-o',
-                        tooltip: gettext('Tried a feature? Tell us whether it worked - "it just worked" helps too.'),
-                        handler: function() { window.open(PVE.homelab.issueUrl('test_feedback.yml', me.installedVersion()), '_blank', 'noopener'); },
-                    },
-                    {
-                        text: gettext('Test status'), iconCls: 'fa fa-list-ul',
-                        tooltip: gettext('What was checked on the author\'s test host before a release and what not yet - no production experience yet'),
-                        handler: function() { window.open(PVE.homelab.repoUrl + '/blob/main/TESTING-STATUS.md', '_blank', 'noopener'); },
-                    },
-                    {
-                        text: gettext('User manual (German)'), iconCls: 'fa fa-book',
-                        handler: function() { window.open(PVE.homelab.repoUrl + '/blob/main/docs/HANDBUCH.md', '_blank', 'noopener'); },
-                    },
-                    {
-                        xtype: 'component', flex: 1,
-                        html: '<span style="color: #888;">' + Ext.htmlEncode(gettext('Opens GitHub in a new tab. The issue form gets the plugin and Proxmox VE version; nothing is sent until you submit it.')) + '</span>',
-                    },
-                ],
-            },
-            {
-                xtype: 'component',
-                html: '<table>' + rows.join('') + '</table>' +
-                    '<p style="margin-top: 15px; color: #888;">' +
-                    gettext('Independent project, not affiliated with Proxmox Server Solutions GmbH.') + '</p>',
+                },
             },
         ];
         me.callParent();
-        me.on('afterrender', function() { me.loadUpdate(false); });
+        me.on('afterrender', function() {
+            me.renderTiles();
+            me.loadUpdate(false);
+        });
+    },
+
+    configPanel: function() {
+        return this.findParentBy(function(c) { return typeof c.selectById === 'function'; });
+    },
+
+    // Tiles only for the tabs that exist for this user (addNodeTab skips tabs without permission)
+    renderTiles: function() {
+        var me = this;
+        var cfg = me.configPanel();
+        var saved = cfg && cfg.savedItems;
+        var tiles = PVE.homelab.overviewTools.filter(function(t) {
+            return !saved || saved[t[0]] !== undefined;
+        }).map(function(t) {
+            return '<div class="hl-tile" data-hl-tab="' + Ext.htmlEncode(t[0]) + '" role="button" tabindex="0">' +
+                '<i class="fa fa-fw ' + t[1] + '"></i><div><b>' + Ext.htmlEncode(t[2]) + '</b>' +
+                '<span>' + Ext.htmlEncode(t[3]) + '</span></div></div>';
+        });
+        me.down('#tiles').setHtml(
+            '<style>' +
+            '.hl-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }' +
+            '.hl-tile { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; cursor: pointer;' +
+            ' border: 1px solid rgba(128,128,128,0.35); border-radius: 6px; }' +
+            '.hl-tile:hover, .hl-tile:focus { background: rgba(128,128,128,0.12); outline: none; }' +
+            '.hl-tile i { font-size: 18px; margin-top: 2px; opacity: 0.75; }' +
+            '.hl-tile b { display: block; }' +
+            '.hl-tile span { font-size: 12px; opacity: 0.7; }' +
+            '</style><div class="hl-tiles">' + tiles.join('') + '</div>');
+        // keyboard: Enter/Space on a focused tile opens it
+        me.down('#tiles').getEl().on('keydown', function(e, target) {
+            if (e.getKey() === e.ENTER || e.getKey() === e.SPACE) {
+                e.preventDefault();
+                me.openTab(target.getAttribute('data-hl-tab'));
+            }
+        }, null, { delegate: '[data-hl-tab]' });
+    },
+
+    openTab: function(itemId) {
+        var cfg = this.configPanel();
+        if (cfg && itemId) {
+            cfg.selectById(itemId);
+        }
+    },
+
+    footerHtml: function() {
+        var link = function(action, icon, text) {
+            return '<a href="#" data-hl-action="' + action + '" style="margin-right: 18px; white-space: nowrap;">' +
+                '<i class="fa fa-fw ' + icon + '"></i> ' + Ext.htmlEncode(text) + '</a>';
+        };
+        return '<div style="border-top: 1px solid rgba(128,128,128,0.35); padding-top: 10px; display: flex; flex-wrap: wrap; align-items: center;">' +
+            link('manual', 'fa-book', gettext('User manual')) +
+            link('test-status', 'fa-list-ul', gettext('Test status')) +
+            link('report', 'fa-bug', gettext('Report a problem')) +
+            link('feedback', 'fa-check-square-o', gettext('Give test feedback')) +
+            link('discussions', 'fa-comments-o', gettext('Questions and ideas')) +
+            '<span style="flex: 1;"></span><span style="color: #888; font-size: 12px;">' +
+            Ext.htmlEncode(gettext('Independent project, not affiliated with Proxmox Server Solutions GmbH.')) + '</span></div>' +
+            '<div style="color: #888; font-size: 12px; margin-top: 4px;">' +
+            Ext.htmlEncode(gettext('Report a problem, test feedback and questions open GitHub in a new tab. The issue form gets the plugin and Proxmox VE version; nothing is sent until you submit it.')) +
+            '</div>';
+    },
+
+    footerAction: function(action) {
+        var me = this;
+        var open = function(url) { window.open(url, '_blank', 'noopener'); };
+        switch (action) {
+            case 'manual': PVE.homelab.showDoc(me, PVE.homelab.manualDoc()); break;
+            case 'test-status': PVE.homelab.showDoc(me, 'test-status'); break;
+            case 'report': open(PVE.homelab.issueUrl('bug_report.yml', me.installedVersion())); break;
+            case 'feedback': open(PVE.homelab.issueUrl('test_feedback.yml', me.installedVersion())); break;
+            case 'discussions': open(PVE.homelab.repoUrl + '/discussions'); break;
+            default: break;
+        }
     },
 
     installedVersion: function() {
@@ -204,65 +267,82 @@ Ext.define('PVE.homelab.Overview', {
         var me = this;
         var node = PVE.homelab.getNode(me);
         var installed = data?.installed || PVE.homelab.version;
-        var badge, canUpdate = false;
+        var canUpdate = false;
         var extra = '';
+        var checked = data && data.checked_at
+            ? gettext('checked') + ' ' + PVE.homelab.formatTime(data.checked_at) : '';
+        var clusterNote = Ext.String.format(
+            gettext('An update applies only to node {0}. In a cluster, update every node separately.'), node);
+        var state;
 
         if (!data || data.error || !data.latest) {
-            badge = '<span style="color: #888;"><i class="fa fa-question-circle"></i> ' +
-                gettext('Check not possible (repository not reachable)') + '</span>';
+            state = PVE.homelab.pill('<i class="fa fa-question-circle"></i> ' + gettext('Check not possible'), '#888888',
+                gettext('The repository on GitHub could not be reached.') + (data && data.error ? ' ' + data.error : ''));
         } else if (data.update_available) {
             canUpdate = data.install_method === 'deb' && Proxmox.UserName === 'root@pam';
-            badge = '<span style="color: #e67e22; font-weight: bold;"><i class="fa fa-arrow-circle-up"></i> ' +
-                Ext.String.format(gettext('Update {0} available'), Ext.htmlEncode(data.latest)) +
-                (data.prerelease ? ' (' + gettext('pre-release') + ')' : '') + '</span>';
+            state = PVE.homelab.pill('<i class="fa fa-arrow-circle-up"></i> ' +
+                Ext.htmlEncode(Ext.String.format(gettext('Update {0} available'), data.latest)) +
+                (data.prerelease ? ' (' + gettext('pre-release') + ')' : ''), '#e67e22',
+                clusterNote + (checked ? ' (' + checked + ')' : ''));
             if (data.install_method !== 'deb') {
                 extra = gettext('Installed with install.sh: automatic update is only available for the .deb package. Download the new version and run install.sh again.');
             } else if (Proxmox.UserName !== 'root@pam') {
                 extra = gettext('Only root@pam can install the update.');
             }
         } else {
-            badge = '<span style="color: #27ae60;"><i class="fa fa-check-circle"></i> ' +
-                gettext('Up to date') + '</span>';
+            state = PVE.homelab.pill('<i class="fa fa-check-circle"></i> ' + gettext('Up to date'), '#27ae60',
+                clusterNote + (checked ? ' (' + checked + ')' : ''));
         }
 
-        var html = '<b>' + gettext('Installed version') + ':</b> ' + Ext.htmlEncode(installed) + ' &nbsp; ' + badge;
-        if (data && data.checked_at) {
-            html += ' <span style="color: #888;">(' + gettext('checked') + ' ' +
-                Ext.htmlEncode(PVE.homelab.formatTime(data.checked_at)) + ')</span>';
-        }
-        if (extra) {
-            html += '<br><span style="color: #888;">' + Ext.htmlEncode(extra) + '</span>';
-        }
-        html += '<br><span style="color: #888;">' + Ext.htmlEncode(Ext.String.format(
-            gettext('An update applies only to node {0}. In a cluster, update every node separately.'), node)) + '</span>';
-
+        var html = PVE.homelab.pill(Ext.htmlEncode(installed), '#888888', gettext('Installed version')) + state;
         if (data && data.channel === 'beta') {
-            html += '<br><span style="color: #e67e22;">' + Ext.htmlEncode(gettext('Beta channel: pre-releases are offered as updates. They are meant for testing, not for production hosts.')) + '</span>';
+            html += PVE.homelab.pill(gettext('Beta channel'), '#e67e22',
+                gettext('Pre-releases are offered as updates. They are meant for testing, not for production hosts.'));
         }
-
-        if (PVE.homelab.isTestVersion(installed)) {
-            html += '<br><span style="color: #e67e22;"><i class="fa fa-flask"></i> ' +
-                Ext.htmlEncode(gettext('You run a test version: it was only checked on one test host. Please tell us what worked and what did not - "it just worked" helps too.')) +
-                ' <a href="' + Ext.htmlEncode(PVE.homelab.issueUrl('test_feedback.yml', installed)) + '" target="_blank" rel="noopener noreferrer">' +
-                gettext('Give test feedback') + '</a> &middot; <a href="' + Ext.htmlEncode(PVE.homelab.repoUrl + '/blob/main/TESTING-STATUS.md') +
-                '" target="_blank" rel="noopener noreferrer">' + gettext('What still needs testing') + '</a></span>';
-        }
-
         me.down('#updateStatus').setHtml(html);
-        me.down('#updateBtn').setDisabled(!canUpdate);
+
+        var extraCmp = me.down('#updateExtra');
+        extraCmp.setHtml(extra ? '<span style="color: #888;">' + Ext.htmlEncode(extra) + '</span>' : '');
+        extraCmp.setHidden(!extra);
+
+        var banner = me.down('#testBanner');
+        if (PVE.homelab.isTestVersion(installed)) {
+            banner.setHtml('<div style="background: rgba(230,126,34,0.12); border: 1px solid rgba(230,126,34,0.45);' +
+                ' border-radius: 6px; padding: 7px 12px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center;">' +
+                '<span style="flex: 1; min-width: 260px;"><i class="fa fa-flask" style="color: #e67e22;"></i> ' +
+                Ext.htmlEncode(gettext('Test version: only checked on one test host. "It just worked" helps too.')) + '</span>' +
+                '<a href="#" data-hl-action="test-status">' + gettext('Test status') + '</a>' +
+                '<a href="#" data-hl-action="feedback">' + gettext('Give test feedback') + '</a></div>');
+            if (!me.bannerListener) {
+                me.bannerListener = true;
+                banner.getEl().on('click', function(e, target) {
+                    e.preventDefault();
+                    me.footerAction(target.getAttribute('data-hl-action'));
+                }, null, { delegate: '[data-hl-action]' });
+            }
+        }
+        banner.setHidden(!PVE.homelab.isTestVersion(installed));
+
+        var updateBtn = me.down('#updateBtn');
+        updateBtn.setHidden(!(data && data.update_available));
+        updateBtn.setDisabled(!canUpdate);
         me.updateData = data;
         var notesBtn = me.down('#notesBtn');
         notesBtn.setDisabled(!(data && (data.notes || data.release_url)));
         notesBtn.setText(data && data.update_available ? gettext("What's new in") + ' ' + Ext.htmlEncode(data.latest) : gettext("What's new"));
+
+        var menu = me.down('#settingsBtn').getMenu();
+        me.settingUsage = true;
         if (data && data.channel) {
-            me.down('#channel').setValue(data.channel);
+            menu.down(data.channel === 'beta' ? '#channelBeta' : '#channelStable').setChecked(true);
         }
         if (data && data.usage_ping !== undefined) {
-            me.settingUsage = true;
-            me.down('#usagePing').setValue(!!data.usage_ping);
-            if (data.auto_check !== undefined) { me.down('#autoCheck').setValue(!!data.auto_check); }
-            me.settingUsage = false;
+            menu.down('#usagePing').setChecked(!!data.usage_ping);
         }
+        if (data && data.auto_check !== undefined) {
+            menu.down('#autoCheck').setChecked(!!data.auto_check);
+        }
+        me.settingUsage = false;
         me.latestVersion = data?.latest;
     },
 
@@ -353,7 +433,9 @@ Ext.define('PVE.homelab.Overview', {
                 if (btn === 'yes') {
                     apply();
                 } else {
-                    me.down('#channel').setValue('stable');
+                    me.settingUsage = true;
+                    me.down('#settingsBtn').getMenu().down('#channelStable').setChecked(true);
+                    me.settingUsage = false;
                 }
             });
     },
@@ -566,60 +648,371 @@ PVE.homelab.hint = function(text, level) {
         '<i class="fa ' + c[2] + '"></i> ' + Ext.htmlEncode(text) + '</div>';
 };
 
-// Minimal markdown -> HTML for release notes. Everything is HTML-escaped first; only headings, lists,
-// rules, **bold**, *italic*, `code` and https links are turned into markup.
-PVE.homelab.miniMarkdown = function(text) {
-    var inline = function(s) {
-        return Ext.htmlEncode(s)
-            .replace(/`([^`]+)`/g, '<code>$1</code>')
-            .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
-            .replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
-            .replace(/\[([^\]]+)\]\((https:\/\/[^\s)"]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-    };
-    var out = [];
-    var list = false;
-    var para = [];
-    var flushPara = function() {
-        if (para.length) {
-            out.push('<p style="margin: 0 0 8px 0;">' + para.map(inline).join(' ') + '</p>');
-            para = [];
+// GitHub-style heading anchor: lower case, punctuation removed, spaces -> "-"
+PVE.homelab.mdSlug = function(text) {
+    return String(text || '')
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/[`*]/g, '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}\s_-]/gu, '')
+        .replace(/\s/g, '-');
+};
+
+/*
+ * Markdown -> HTML for release notes and the shipped docs. Everything is HTML-escaped first;
+ * only headings, lists (nested, numbered), quotes, rules, tables, code blocks, **bold**, *italic*,
+ * `code` and links are turned into markup.
+ * opts (all optional):
+ *   headingOffset  added to the heading level (default 2: "#" -> h3)
+ *   anchors        give headings ids (prefix opts.idPrefix) and collect them in opts.toc = []
+ *   base           https URL the relative links/images are resolved against (e.g. the GitHub folder)
+ *   docLinks       { 'MANUAL.md': 'manual', ... }: links to these files become data-hl-doc links
+ * Links: https -> new tab; "#anchor" -> data-hl-anchor (no hash change: PVE uses the URL hash);
+ * images are shown as a link (nothing is loaded from other sites).
+ */
+PVE.homelab.miniMarkdown = function(text, opts) {
+    opts = opts || {};
+    var offset = opts.headingOffset === undefined ? 2 : opts.headingOffset;
+    var prefix = opts.idPrefix || 'hl-md-';
+    var used = {};
+
+    var resolve = function(url) {
+        if (/^https:\/\//.test(url)) {
+            return url;
+        }
+        if (!opts.base || /^[a-z][a-z0-9+.-]*:/i.test(url)) {
+            return null; // other schemes (javascript:, mailto: ...) are dropped
+        }
+        try {
+            var abs = new URL(url, opts.base).href;
+            return /^https:\/\//.test(abs) ? abs : null;
+        } catch (e) {
+            return null;
         }
     };
-    var closeList = function() {
-        if (list) {
-            out.push('</li></ul>');
-            list = false;
-        }
-    };
-    String(text || '').replace(/\r/g, '').split('\n').forEach(function(line) {
+    var link = function(label, rawUrl) {
+        var url = Ext.String.htmlDecode(rawUrl);
         var m;
-        if ((m = /^(#{1,4})\s+(.*)$/.exec(line))) {
-            flushPara();
-            closeList();
-            var lvl = Math.min(m[1].length + 2, 5);
-            out.push('<h' + lvl + ' style="margin: 12px 0 6px 0;">' + inline(m[2]) + '</h' + lvl + '>');
-        } else if (/^-{3,}\s*$/.test(line)) {
-            flushPara();
-            closeList();
-            out.push('<hr>');
-        } else if ((m = /^\s{0,2}[-*]\s+(.*)$/.exec(line))) {
-            flushPara();
-            out.push(list ? '</li><li>' : '<ul style="margin: 0 0 8px 0; padding-left: 20px;"><li>');
-            list = true;
-            out.push(inline(m[1]));
-        } else if (list && /^\s{2,}\S/.test(line)) {
-            out.push(' ' + inline(line.trim()));
-        } else if (!line.trim()) {
-            flushPara();
-            closeList();
-        } else {
-            closeList();
-            para.push(line.trim());
+        if ((m = /^#(.+)$/.exec(url))) {
+            return '<a href="#" data-hl-anchor="' + Ext.htmlEncode(prefix + m[1]) + '">' + label + '</a>';
         }
+        if (opts.docLinks && (m = /^(?:\.\/|\.\.\/(?:docs\/)?)?([A-Za-z-]+\.md)(?:#(.*))?$/.exec(url)) && opts.docLinks[m[1]]) {
+            return '<a href="#" data-hl-doc="' + Ext.htmlEncode(opts.docLinks[m[1]]) + '"' +
+                (m[2] ? ' data-hl-anchor="' + Ext.htmlEncode(prefix + m[2]) + '"' : '') + '>' + label + '</a>';
+        }
+        var abs = resolve(url);
+        return abs
+            ? '<a href="' + Ext.htmlEncode(abs) + '" target="_blank" rel="noopener noreferrer">' + label + '</a>'
+            : label;
+    };
+    var image = function(alt, rawUrl) {
+        var abs = resolve(Ext.String.htmlDecode(rawUrl));
+        var text = '<i class="fa fa-picture-o"></i> ' + (alt || gettext('Screenshot'));
+        return abs
+            ? '<a href="' + Ext.htmlEncode(abs) + '" target="_blank" rel="noopener noreferrer" style="font-size: 12px;">' +
+                text + ' (GitHub)</a>'
+            : text;
+    };
+    var inline = function(s) {
+        return String(s).split(/(`[^`]+`)/).map(function(part, i) {
+            if (i % 2) {
+                return '<code>' + Ext.htmlEncode(part.slice(1, -1)) + '</code>';
+            }
+            return Ext.htmlEncode(part)
+                .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, function(all, alt, url) { return image(alt, url); })
+                .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function(all, label, url) { return link(label, url); })
+                .replace(/\*\*([^*]+)\*\*/g, '<b style="font-weight: bold;">$1</b>')
+                .replace(/(^|[^\w*])\*([^*\s][^*]*?)\*(?!\w)/g, '$1<i>$2</i>');
+        }).join('');
+    };
+    var headingId = function(raw) {
+        var id = PVE.homelab.mdSlug(raw);
+        if (used[id] !== undefined) {
+            used[id]++;
+            id += '-' + used[id];
+        } else {
+            used[id] = 0;
+        }
+        return id;
+    };
+    var splitRow = function(line) {
+        return line.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map(function(c) {
+            return c.trim().replace(/\\\|/g, '|');
+        });
+    };
+
+    var block = function(lines) {
+        var out = [];
+        var para = [];
+        var stack = []; // open lists: { type, indent }
+        var blank = false;
+        var flushPara = function() {
+            if (para.length) {
+                out.push('<p style="margin: 0 0 8px 0;">' + inline(para.join(' ')) + '</p>');
+                para = [];
+            }
+        };
+        var closeLists = function(minIndent) {
+            while (stack.length && stack[stack.length - 1].indent >= minIndent) {
+                out.push('</li></' + stack.pop().type + '>');
+            }
+        };
+        var i = 0, m;
+        while (i < lines.length) {
+            var line = lines[i];
+            if ((m = /^(\s*)(```|~~~)/.exec(line))) {
+                var ind = m[1].length;
+                if (!(stack.length && ind >= 2)) {
+                    closeLists(0);
+                }
+                flushPara();
+                var code = [];
+                i++;
+                while (i < lines.length && !/^\s*(```|~~~)\s*$/.test(lines[i])) {
+                    code.push(lines[i].replace(new RegExp('^ {0,' + ind + '}'), ''));
+                    i++;
+                }
+                i++;
+                out.push('<pre style="margin: 4px 0 8px 0; padding: 6px 8px; overflow-x: auto;' +
+                    ' background: rgba(128,128,128,0.12); border-radius: 4px;">' + Ext.htmlEncode(code.join('\n')) + '</pre>');
+                blank = false;
+                continue;
+            }
+            if ((m = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line))) {
+                flushPara();
+                closeLists(0);
+                var lvl = Math.min(m[1].length + offset, 6);
+                var idAttr = '';
+                if (opts.anchors) {
+                    var id = headingId(m[2]);
+                    idAttr = ' id="' + Ext.htmlEncode(prefix + id) + '"';
+                    if (opts.toc) {
+                        opts.toc.push({ level: m[1].length, id: prefix + id, html: inline(m[2]) });
+                    }
+                }
+                out.push('<h' + lvl + idAttr + ' style="margin: 14px 0 6px 0;">' + inline(m[2]) + '</h' + lvl + '>');
+            } else if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+                flushPara();
+                closeLists(0);
+                out.push('<hr>');
+            } else if (/^\s*>/.test(line)) {
+                flushPara();
+                closeLists(0);
+                var quote = [];
+                while (i < lines.length && /^\s*>/.test(lines[i])) {
+                    quote.push(lines[i].replace(/^\s*>\s?/, ''));
+                    i++;
+                }
+                out.push('<blockquote style="margin: 4px 0 10px 0; padding: 4px 12px; border-left: 4px solid rgba(128,128,128,0.45);">' +
+                    block(quote) + '</blockquote>');
+                blank = false;
+                continue;
+            } else if (/^\s*\|/.test(line) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+                flushPara();
+                closeLists(0);
+                var head = splitRow(line);
+                var rows = [];
+                i += 2;
+                while (i < lines.length && /^\s*\|/.test(lines[i])) {
+                    rows.push(splitRow(lines[i]));
+                    i++;
+                }
+                var cell = function(tag, c) {
+                    return '<' + tag + ' style="border: 1px solid rgba(128,128,128,0.35); padding: 3px 6px; text-align: left; vertical-align: top;">' +
+                        inline(c) + '</' + tag + '>';
+                };
+                out.push('<table style="border-collapse: collapse; margin: 4px 0 10px 0;"><tr>' +
+                    head.map(function(c) { return cell('th', c); }).join('') + '</tr>' +
+                    rows.map(function(r) { return '<tr>' + r.map(function(c) { return cell('td', c); }).join('') + '</tr>'; }).join('') +
+                    '</table>');
+                blank = false;
+                continue;
+            } else if ((m = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(line))) {
+                flushPara();
+                var indent = m[1].length;
+                var type = /\d/.test(m[2]) ? 'ol' : 'ul';
+                closeLists(indent + 1);
+                var top = stack[stack.length - 1];
+                if (top && top.indent === indent && top.type !== type) {
+                    closeLists(indent);
+                    top = stack[stack.length - 1];
+                }
+                if (top && top.indent === indent) {
+                    out.push('</li><li>');
+                } else {
+                    var start = type === 'ol' && parseInt(m[2], 10) !== 1 ? ' start="' + parseInt(m[2], 10) + '"' : '';
+                    out.push('<' + type + start + ' style="margin: 2px 0 8px 0; padding-left: 22px;"><li>');
+                    stack.push({ type: type, indent: indent });
+                }
+                out.push(inline(m[3]));
+            } else if (!line.trim()) {
+                flushPara();
+                if (stack.length) {
+                    blank = true;
+                }
+                i++;
+                continue;
+            } else if (stack.length && /^\s{2,}\S/.test(line)) {
+                out.push((blank ? '<br>' : ' ') + inline(line.trim()));
+            } else {
+                closeLists(0);
+                para.push(line.trim());
+            }
+            blank = false;
+            i++;
+        }
+        flushPara();
+        closeLists(0);
+        return out.join('');
+    };
+    return '<div style="line-height: 1.5;">' + block(String(text || '').replace(/\r/g, '').split('\n')) + '</div>';
+};
+
+// Manual in the language of the Proxmox VE GUI: German -> HANDBUCH.md, everything else -> MANUAL.md
+PVE.homelab.manualDoc = function() {
+    var lang = (Proxmox.Utils.getUiLanguage ? Proxmox.Utils.getUiLanguage() : '') || '';
+    return /^de/i.test(lang) ? 'manual-de' : 'manual';
+};
+
+PVE.homelab.docInfo = {
+    'manual': { title: gettext('User manual'), path: 'docs/MANUAL.md' },
+    'manual-de': { title: 'Benutzerhandbuch', path: 'docs/HANDBUCH.md' },
+    'test-status': { title: gettext('Test status'), path: 'TESTING-STATUS.md' },
+};
+
+/*
+ * Window with a document shipped with the plugin (GET plugin-docs: the version installed on the
+ * node, works offline). Table of contents on the left, links between the manuals stay in the window.
+ */
+PVE.homelab.showDoc = function(view, doc, anchor) {
+    var win;
+    var prefix = 'hl-doc-';
+    var load = function(name, target) {
+        var info = PVE.homelab.docInfo[name];
+        var githubUrl = PVE.homelab.repoUrl + '/blob/main/' + info.path;
+        win.docName = name;
+        win.setTitle(info.title);
+        win.down('#github').setHref(githubUrl);
+        var lang = win.down('#lang');
+        lang.setHidden(name === 'test-status');
+        lang.setValue(name === 'manual-de' ? 'manual-de' : 'manual');
+        var content = win.down('#content');
+        var toc = win.down('#toc');
+        content.setHtml('<i class="fa fa-spinner fa-spin"></i> ' + gettext('Loading...'));
+        toc.setHtml('');
+        Proxmox.Utils.API2Request({
+            url: PVE.homelab.api(view, 'plugin-docs'),
+            method: 'GET',
+            params: { doc: name },
+            success: function(response) {
+                if (win.destroyed || win.docName !== name) { return; }
+                var entries = [];
+                var base = PVE.homelab.repoUrl + '/blob/main/' + info.path.replace(/[^/]*$/, '');
+                var html = PVE.homelab.miniMarkdown(response.result.data.text, {
+                    headingOffset: 0,
+                    anchors: true,
+                    idPrefix: prefix,
+                    toc: entries,
+                    base: base,
+                    docLinks: { 'MANUAL.md': 'manual', 'HANDBUCH.md': 'manual-de', 'TESTING-STATUS.md': 'test-status' },
+                });
+                content.setHtml('<div style="max-width: 900px;">' + html + '</div>');
+                toc.setHtml(entries.filter(function(e) { return e.level >= 2 && e.level <= 3; }).map(function(e) {
+                    return '<div style="padding: 2px 0 2px ' + (e.level === 3 ? 18 : 4) + 'px;' +
+                        (e.level === 2 ? ' margin-top: 6px; font-weight: bold;' : '') + '">' +
+                        '<a href="#" data-hl-anchor="' + Ext.htmlEncode(e.id) + '">' + e.html.replace(/<a [^>]*>|<\/a>/g, '') + '</a></div>';
+                }).join(''));
+                content.body.dom.scrollTop = 0;
+                if (target) { scrollTo(target); }
+            },
+            failure: function(response) {
+                if (win.destroyed) { return; }
+                content.setHtml(PVE.homelab.hint(
+                    gettext('The document could not be loaded from the node (older plugin version on this node?).') + ' ' +
+                    (response.htmlStatus ? Ext.String.htmlDecode(String(response.htmlStatus).replace(/<[^>]+>/g, '')) : ''), 'warn') +
+                    '<p style="margin-top: 10px;"><a href="' + Ext.htmlEncode(githubUrl) + '" target="_blank" rel="noopener noreferrer">' +
+                    gettext('Open on GitHub') + '</a></p>');
+            },
+        });
+    };
+    var scrollTo = function(id) {
+        var el = win.down('#content').body.dom.querySelector('[id="' + String(id).replace(/["\\]/g, '') + '"]');
+        if (el) { el.scrollIntoView({ block: 'start' }); }
+    };
+    var onClick = function(e, target) {
+        var docAttr = target.getAttribute('data-hl-doc');
+        var anchorAttr = target.getAttribute('data-hl-anchor');
+        e.preventDefault();
+        if (docAttr && docAttr !== win.docName) {
+            load(docAttr, anchorAttr);
+        } else if (anchorAttr) {
+            scrollTo(anchorAttr);
+        }
+    };
+    win = Ext.create('Ext.window.Window', {
+        title: PVE.homelab.docInfo[doc].title,
+        modal: true,
+        width: Math.min(1250, Ext.getBody().getViewSize().width - 40),
+        height: Math.max(400, Ext.getBody().getViewSize().height - 80),
+        layout: 'border',
+        maximizable: true,
+        items: [
+            {
+                region: 'west',
+                itemId: 'toc',
+                width: 270,
+                split: true,
+                collapsible: true,
+                header: false,
+                scrollable: true,
+                bodyPadding: '6 10',
+                html: '',
+                listeners: {
+                    click: { element: 'body', delegate: 'a[data-hl-anchor], a[data-hl-doc]', fn: onClick },
+                },
+            },
+            {
+                region: 'center',
+                itemId: 'content',
+                scrollable: true,
+                bodyPadding: '8 20',
+                html: '',
+                listeners: {
+                    click: { element: 'body', delegate: 'a[data-hl-anchor], a[data-hl-doc]', fn: onClick },
+                },
+            },
+        ],
+        tbar: [
+            {
+                xtype: 'segmentedbutton',
+                itemId: 'lang',
+                items: [
+                    { text: 'English', value: 'manual' },
+                    { text: 'Deutsch', value: 'manual-de' },
+                ],
+                listeners: {
+                    change: function(btn, value) {
+                        if (value && value !== win.docName && win.docName !== 'test-status') { load(value); }
+                    },
+                },
+            },
+            '->',
+            {
+                xtype: 'component',
+                html: '<span style="color: #888; font-size: 12px;">' +
+                    Ext.htmlEncode(gettext('Shipped with the installed version. Screenshots: on GitHub.')) + '</span>',
+            },
+        ],
+        buttons: [
+            { xtype: 'button', itemId: 'github', text: gettext('Open on GitHub'), iconCls: 'fa fa-external-link', hrefTarget: '_blank', href: PVE.homelab.repoUrl },
+            '->',
+            { text: gettext('Close'), handler: function() { win.close(); } },
+        ],
     });
-    flushPara();
-    closeList();
-    return '<div style="line-height: 1.5;">' + out.join('') + '</div>';
+    win.show();
+    load(doc, anchor);
+    return win;
 };
 
 PVE.homelab.resultHtml = function(ok, msg) {

@@ -78,6 +78,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   guests only with br_netfilter, i.e. PVE firewall on). Each variant has its own `actname`; when the actions change
   fail2ban is restarted instead of reloaded (fail2ban 1.1 `reload` leaves the jail without a working action). The
   addresses of the cluster nodes (`PVE::Cluster::get_members`) are always on the ignore list.
+- **English user manual** `docs/MANUAL.md` (translation of `docs/HANDBUCH.md`, both are maintained).
+- **Docs in the plugin:** `GET plugin-docs?doc=manual|manual-de|test-status` (all users, `proxyto` node) returns the
+  markdown of the installed version from `/usr/share/pve-manager/js/homelab/docs/` (copied by `install.sh`; the .deb
+  ships `MANUAL.md`, `HANDBUCH.md` and `TESTING-STATUS.md` under `/usr/share/hotte-pve-tools/docs/`). The overview
+  opens *User manual* and *Test status* in a window (`PVE.homelab.showDoc`) with a table of contents, English/German
+  switch (default from the PVE GUI language) and in-window links, instead of GitHub.
 
 ### Security
 - An access list is only accepted together with a certificate and *Force SSL* (`proxy-route`, `proxy-pve-route`,
@@ -123,6 +129,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Create NPMplus LXC: the SSH tunnel hint in the log showed the CT address with prefix (`-L 8081:10.0.0.2/24:81`).
 
 ### Changed
+- **Overview page redesigned:** version, update status and beta channel as small badges in one line (details as
+  tooltips), *Update* only shown when an update exists, update settings (channel, daily check, usage count, GitHub
+  note) in a gear menu, a one-line test-version banner, the tools as clickable tiles (only tabs the user can open), help
+  links (manual, test status, report a problem, test feedback, discussions) at the bottom.
+- `PVE.homelab.miniMarkdown` renders nested and numbered lists, block quotes, tables, code blocks, heading anchors and
+  relative links (resolved against GitHub; images become links, nothing is loaded from other sites; `#anchor` links
+  scroll inside the window instead of changing the PVE URL hash). Bold text sets `font-weight` (the PVE theme resets `<b>`).
 - `/0` in an address list is refused with a neutral message ("matches every address").
 - root@pam-only endpoints refuse other users and API tokens with **HTTP 403** instead of 500 (`PVE::Exception`);
   `plugin-update` and `plugin-update-channel` use `_require_root_pam` too. `tests/smoke-test.sh` checks the 403.

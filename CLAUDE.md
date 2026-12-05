@@ -8,15 +8,17 @@ GUI-Plugin für **Proxmox VE 9.x**, das HomeLab-Funktionen als zusätzliche Tabs
 Stand: **v0.12.0-rc1** (2026-12-05: Backup Coverage, NPMplus-Zugriffsschutz, Quell-Einschränkung für Forwards, Meine Adressen, Login-Schutz/fail2ban), danach Bug-Review + Security-Audit (rc2) und optionaler Bann-Umfang alle Ports/Forwards (rc3), danach 1:1-NAT und Routing für Zusatz-IPs (rc4), Teststand + Rückmelde-Knöpfe (rc5); letzte finale Version v0.11.2 — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
 **teilweise auf dem Testhost geprüft** (was offen ist: Abschnitt „Bekannte Probleme“) → `docs/TESTING.md`,
 `tests/smoke-test.sh`, `tests/safe-apply-test.sh`.
-Release-Stand 2026-12-05: v0.11.2 ist „latest“, v0.12.0-rc5 Vorabversion (1:1-NAT, Routing, Teststand + Rückmelde-Knöpfe); Testhost läuft 0.12.0~rc5 als .deb (Update-Worker per `pvesh`, Task OK, Smoke-Test 55/55, Reiter *Test status* im Browser geprüft) auf dem **Beta-Kanal**, Zählung an. Vor `v0.12.0`: TESTING 87, 90 und 98 (Cluster) prüfen; Issue-Formulare einmal angemeldet auf GitHub ansehen.
+Release-Stand 2026-12-05: v0.11.2 ist „latest“, v0.12.0-rc5 Vorabversion (1:1-NAT, Routing, Teststand + Rückmelde-Knöpfe), danach (noch ohne Tag) neue Übersicht + Doku-Fenster + englisches Handbuch (geplant rc6, auf dem Testhost per Kopie geprüft, TESTING 103); Testhost läuft 0.12.0~rc5 als .deb (+ Dateien von rc6 kopiert) (Update-Worker per `pvesh`, Task OK, Smoke-Test 55/55, Reiter *Test status* im Browser geprüft) auf dem **Beta-Kanal**, Zählung an. Vor `v0.12.0`: TESTING 87, 90 und 98 (Cluster) prüfen; Issue-Formulare einmal angemeldet auf GitHub ansehen; `docs/screenshots/overview.png` neu aufnehmen (neue Übersicht, 1600x1000 – Browser-Pane lieferte am 2026-12-05 nur 800x500).
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
-**Ausnahme: Benutzerhandbuch `docs/HANDBUCH.md` (Deutsch)** – bei jeder Änderung an Bedienung, GUI oder Installation mitpflegen.
+**Ausnahme: Benutzerhandbuch `docs/HANDBUCH.md` (Deutsch)** – bei jeder Änderung an Bedienung, GUI oder Installation mitpflegen,
+**zusammen mit der englischen Fassung `docs/MANUAL.md`** (seit 2026-12-05, Nutzerentscheidung „A“: beide pflegen,
+im GUI nach PVE-Sprache gewählt; gleiche Gliederung/Nummern, Englisch zuerst, Deutsch im selben Commit).
 
 **Doku-Pflicht (Wunsch des Nutzers, 2026-12-03):** Jede Änderung pflegt im selben Commit `CHANGELOG.md`
 (Abschnitt `[Unreleased]` bzw. die neue Version), **`WHATS-NEW.md`** (seit 2026-12-04: gleiche Abschnitte, kurz und in
 einfacher Nutzersprache, Englisch, nur was Nutzer merken), diese `CLAUDE.md` (Architektur, Regeln, offene Punkte) und
-je nach Thema `docs/HANDBUCH.md`, `docs/API.md`, `docs/TESTING.md`, `README.md`.
+je nach Thema `docs/HANDBUCH.md` + `docs/MANUAL.md`, `docs/API.md`, `docs/TESTING.md`, `README.md`.
 
 **Testhost:** PVE 9.3.1 mit dem Plugin als .deb; Zugangsdaten nur lokal beim Betreuer (nicht im Repo).
 Nur ungefährliche Tests (kein echtes Aussperren); Rollback nur mit harmlosen Änderungen prüfen.
@@ -86,7 +88,16 @@ danach wieder löschen) – **nicht nur `pvesh`**, siehe Taint-Regel.
   lief der Check (und der Ping) nur beim Öffnen der Übersicht. GUI zeigt den Hinweis zur GitHub-Verbindung (IP sieht
   GitHub, Autor nur öffentliche Zähler) – bei Änderungen an Update/Zählung mitpflegen.
 - **Menü (seit 0.9.0):** alle Tabs unter Gruppen-Eintrag `homelab` („Hotte Lab Tools“, `PVE.homelab.Overview`),
-  `addNodeTab` setzt `groups: ['homelab']`. Neue Tabs zusätzlich in die Übersichtsliste in `00-HomelabCommon.js`.
+  `addNodeTab` setzt `groups: ['homelab']`. Neue Tabs zusätzlich in `PVE.homelab.overviewTools` in `00-HomelabCommon.js`
+  (itemId, Icon, Name, Kurzbeschreibung ≤ 4 Wörter).
+- **Übersicht + Doku-Fenster (seit 2026-12-05, Nutzerwunsch):** Kopfzeile mit Kennzeichen (`PVE.homelab.pill`, Details als
+  `data-qtip`), Update-Einstellungen im Zahnrad-Menü (menucheckitems, `settingUsage` verhindert Rückkopplung beim Setzen),
+  Kacheln nur für Tabs in `savedItems` (Klick = `selectById`), Hilfe-Links unten. *User manual*/*Test status* öffnen
+  `PVE.homelab.showDoc` → `GET plugin-docs` (Dateien der installierten Version unter
+  `/usr/share/pve-manager/js/homelab/docs/`, kopiert von `install_gui`; .deb: `/usr/share/hotte-pve-tools/docs/`).
+  `miniMarkdown(text, opts)` kann Tabellen, verschachtelte Listen, Zitate, Code, Anker; `#anker`-Links nie als echte
+  `href` (PVE nutzt den URL-Hash für die Navigation) → `data-hl-anchor`. PVE-Theme setzt `<b>` auf 400 → `font-weight` inline.
+  JSON-Ausgabe von Dateiinhalten: erst `Encode::decode('UTF-8', ...)` (sonst Umlaute doppelt kodiert).
 - **Persistente Daten** liegen in `/etc/pve/homelab-tools/` (pmxcfs, clusterweit synchron).
 
 ## Dateien
@@ -115,6 +126,7 @@ packaging/debian/, build-deb.sh, .github/workflows/build.yml   .deb-Paket
 docs/API.md                   REST-Referenz
 docs/TESTING.md               Testanleitung für PVE-Testhost
 docs/HANDBUCH.md              Benutzerhandbuch (Deutsch, Installation + Bedienung)
+docs/MANUAL.md                User manual (Englisch, Übersetzung von HANDBUCH.md, gleiche Gliederung)
 tests/smoke-test.sh           automatischer Smoke-Test (auf dem PVE-Host als root)
 tests/safe-apply-test.sh      Safe-Apply-Test über HTTPS (harmlose Änderungen, ~6 Min, als root auf dem Host)
 README.md, CHANGELOG.md
@@ -142,7 +154,7 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Backup Coverage | keine eigenen (native API mit Nutzerrechten) | VM.Audit (Tab), Rest wie PVE |
 | IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET guest-ips`, `GET disk-health`, `GET certificates` | Sys.Audit (IP-Listen filtern Gäste nach VM.Audit) |
 | Safe Apply (Rollback) | `GET safe-pending`, `POST safe-begin/-arm/-confirm/-revert` | Sys.Audit / Sys.Modify auf `/nodes/{node}` (+ `/` bei kind `firewall`) |
-| Plugin Update | `GET plugin-update` (Version + Cache, `force=1`, `channel`, `usage_ping`), `POST plugin-update` (Worker-Task `homelabupdate`, UPID), `POST plugin-update-channel` (`channel` stable\|beta, `usage_ping`, `auto_check`) | Sys.Audit / **nur root@pam** |
+| Plugin Update | `GET plugin-update` (Version + Cache, `force=1`, `channel`, `usage_ping`), `POST plugin-update` (Worker-Task `homelabupdate`, UPID), `POST plugin-update-channel` (`channel` stable\|beta, `usage_ping`, `auto_check`), `GET plugin-docs` (`doc` manual\|manual-de\|test-status) | Sys.Audit / **nur root@pam**; plugin-docs alle Nutzer |
 | My Addresses | `GET my-addresses` (+ `client_ip`), `POST my-addresses` | Sys.Audit / Sys.Modify auf `/` (protected) |
 | Login Protection | `GET/POST login-protection`, `POST login-protection-install` (Worker `homelabfail2ban`, UPID), `POST login-protection-unban` (protected, proxyto node) | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
 | Community Scripts | `GET community-scripts[?force=1]` (protected, proxyto node, Cache 24 h) | Sys.Audit auf `/nodes/{node}` (Shell-Knopf im GUI: Sys.Console) |

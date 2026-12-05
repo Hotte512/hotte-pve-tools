@@ -65,6 +65,14 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
   address itself (good for mail servers or VPNs). The preview shows the guest settings. The guest is fully reachable
   from the internet - switch on its firewall.
 
+- **Tidier overview page.** Version and update status fit in one line, the update settings moved behind the gear
+  button, and the tools are tiles you can click to open them.
+
+- **User manual and test status inside Proxmox VE.** *User manual* and *Test status* on the overview page now open
+  in a window, with a table of contents - no internet needed, and always for the version you have installed. The
+  manual is now also available in English; the window picks the language of your Proxmox VE interface and has a
+  switch for English/German.
+
 - **Tell us what works.** The overview page has new buttons: *Report a problem* and *Give test feedback* open a
   form on GitHub with your versions already filled in. *What's new* now also shows what was checked on the author's test
   host before the release and what was not checked at all (nothing has been proven in production yet) - if you use

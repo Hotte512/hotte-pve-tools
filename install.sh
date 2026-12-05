@@ -143,6 +143,14 @@ install_gui() {
         command install -m 0644 "$js_file" "${PLUGIN_JS_DIR}/$(basename "$js_file")"
         log_ok "Installed $(basename "$js_file")"
     done
+
+    # user manual + test status, shown in the GUI (GET plugin-docs); the .deb keeps them in docs/
+    mkdir -p "${PLUGIN_JS_DIR}/docs"
+    local doc
+    for doc in docs/MANUAL.md docs/HANDBUCH.md docs/TESTING-STATUS.md TESTING-STATUS.md; do
+        [[ -f "${SCRIPT_DIR}/${doc}" ]] || continue
+        command install -m 0644 "${SCRIPT_DIR}/${doc}" "${PLUGIN_JS_DIR}/docs/$(basename "$doc")"
+    done
 }
 
 # ============================================================
