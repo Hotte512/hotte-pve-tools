@@ -66,7 +66,8 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
   from the internet - switch on its firewall.
 
 - **Tidier overview page.** Version and update status fit in one line, the update settings moved behind the gear
-  button, and the tools are tiles you can click to open them.
+  button, and the tools are tiles you can click to open them. At the bottom, one line still tells you what the plugin
+  sends to GitHub and how the update check and installation count are set.
 
 - **User manual and test status inside Proxmox VE.** *User manual* and *Test status* on the overview page now open
   in a window, with a table of contents - no internet needed, and always for the version you have installed. The

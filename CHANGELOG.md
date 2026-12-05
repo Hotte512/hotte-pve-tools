@@ -132,7 +132,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Overview page redesigned:** version, update status and beta channel as small badges in one line (details as
   tooltips), *Update* only shown when an update exists, update settings (channel, daily check, usage count, GitHub
   note) in a gear menu, a one-line test-version banner, the tools as clickable tiles (only tabs the user can open), help
-  links (manual, test status, report a problem, test feedback, discussions) at the bottom.
+  links (manual, test status, report a problem, test feedback, discussions) at the bottom, below them a short note
+  what is sent to GitHub with the current settings (daily check, usage count) and a link that opens the gear menu.
 - `PVE.homelab.miniMarkdown` renders nested and numbered lists, block quotes, tables, code blocks, heading anchors and
   relative links (resolved against GitHub; images become links, nothing is loaded from other sites; `#anchor` links
   scroll inside the window instead of changing the PVE URL hash). Bold text sets `font-weight` (the PVE theme resets `<b>`).

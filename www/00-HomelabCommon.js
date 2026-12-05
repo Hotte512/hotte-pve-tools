@@ -178,6 +178,22 @@ Ext.define('PVE.homelab.Overview', {
                 },
             },
         ];
+        me.items.push({
+            xtype: 'component',
+            itemId: 'privacy',
+            margin: '6 0 0 0',
+            html: me.privacyHtml(null),
+            listeners: {
+                click: {
+                    element: 'el',
+                    delegate: '[data-hl-action]',
+                    fn: function(e) {
+                        e.preventDefault();
+                        me.down('#settingsBtn').showMenu();
+                    },
+                },
+            },
+        });
         me.callParent();
         me.on('afterrender', function() {
             me.renderTiles();
@@ -245,6 +261,22 @@ Ext.define('PVE.homelab.Overview', {
             '</div>';
     },
 
+    // Short, always visible note what the plugin sends to GitHub, with the current settings
+    privacyHtml: function(data) {
+        var check = data && data.auto_check !== undefined
+            ? (data.auto_check ? gettext('daily in the background') : gettext('only when this page is opened'))
+            : '';
+        var count = data && data.usage_ping !== undefined ? (data.usage_ping ? gettext('on') : gettext('off')) : '';
+        var state = check
+            ? Ext.String.format(gettext('Update check: {0}. Anonymous installation count: {1}.'), check, count) + ' '
+            : '';
+        return '<div style="color: #888; font-size: 12px;"><i class="fa fa-globe"></i> ' +
+            Ext.htmlEncode(gettext('Connections to GitHub:') + ' ' + state +
+                gettext('GitHub sees the IP address of the host; the author only sees public download numbers, no IP addresses.')) +
+            ' <a href="#" data-hl-action="settings">' + Ext.htmlEncode(gettext('Change in the settings')) + '</a>' +
+            ' (<i class="fa fa-cog"></i> ' + Ext.htmlEncode(gettext('top right')) + ').</div>';
+    },
+
     footerAction: function(action) {
         var me = this;
         var open = function(url) { window.open(url, '_blank', 'noopener'); };
@@ -310,7 +342,7 @@ Ext.define('PVE.homelab.Overview', {
             banner.setHtml('<div style="background: rgba(230,126,34,0.12); border: 1px solid rgba(230,126,34,0.45);' +
                 ' border-radius: 6px; padding: 7px 12px; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center;">' +
                 '<span style="flex: 1; min-width: 260px;"><i class="fa fa-flask" style="color: #e67e22;"></i> ' +
-                Ext.htmlEncode(gettext('Test version: only checked on one test host. "It just worked" helps too.')) + '</span>' +
+                Ext.htmlEncode(gettext('Test version: only checked on one test host so far. Please tell us how it works for you - a short "it worked" helps too.')) + '</span>' +
                 '<a href="#" data-hl-action="test-status">' + gettext('Test status') + '</a>' +
                 '<a href="#" data-hl-action="feedback">' + gettext('Give test feedback') + '</a></div>');
             if (!me.bannerListener) {
@@ -343,6 +375,7 @@ Ext.define('PVE.homelab.Overview', {
             menu.down('#autoCheck').setChecked(!!data.auto_check);
         }
         me.settingUsage = false;
+        me.down('#privacy').setHtml(me.privacyHtml(data));
         me.latestVersion = data?.latest;
     },
 
@@ -400,6 +433,12 @@ Ext.define('PVE.homelab.Overview', {
         PVE.homelab.request({
             url: PVE.homelab.api(me, 'plugin-update-channel'),
             params: params,
+            success: function() {
+                if (me.destroyed) { return; }
+                me.updateData = Ext.apply({}, me.updateData || {});
+                me.updateData[key] = value ? 1 : 0;
+                me.down('#privacy').setHtml(me.privacyHtml(me.updateData));
+            },
             failure: function() {
                 if (me.destroyed) { return; }
                 me.loadUpdate(false);

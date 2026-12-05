@@ -175,7 +175,8 @@ Kennung, kein Hostname und keine Konfiguration übertragen – GitHub sieht nur,
 Uhrzeit, Programmkennung `hotte-pve-tools/<Version>`). *Check now* zählt nicht mit. Häkchen im Zahnrad-Menü entfernen
 schaltet es ab.
 
-**Verbindung zu GitHub** (steht auch im Zahnrad-Menü): Update-Prüfung, Update und Zählung verbinden sich mit GitHub (`api.github.com`,
+**Verbindung zu GitHub** (steht im Zahnrad-Menü; eine Kurzfassung mit den aktuellen Einstellungen und einem Link zu den
+Einstellungen steht immer unten auf der Übersicht): Update-Prüfung, Update und Zählung verbinden sich mit GitHub (`api.github.com`,
 `github.com`). Wie bei jedem Download sieht GitHub dabei die IP-Adresse des Hosts und die Uhrzeit (es gilt die
 Datenschutzerklärung von GitHub). Der Autor bekommt keine IP-Adressen, nur die Zahl der Downloads je Release – und
 diese Zahlen sind öffentlich (GitHub-API). Wer keinerlei Verbindung möchte, schaltet beide Häkchen ab und öffnet die

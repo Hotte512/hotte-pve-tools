@@ -175,7 +175,8 @@ GitHub counts these downloads; this way the author sees roughly how many install
 identifier, no host name and no configuration is sent – GitHub only sees what every download shows (IP address,
 time, program identifier `hotte-pve-tools/<version>`). *Check now* is not counted. Untick it in the gear menu to switch it off.
 
-**Connection to GitHub** (also shown in the gear menu): Update check, update and counting connect to GitHub (`api.github.com`,
+**Connection to GitHub** (shown in the gear menu; a short version with the current settings and a link to the
+settings is always at the bottom of the overview): Update check, update and counting connect to GitHub (`api.github.com`,
 `github.com`). As with any download, GitHub sees the IP address of the host and the time (GitHub's privacy
 statement applies). The author gets no IP addresses, only the number of downloads per release – and
 these numbers are public (GitHub API). If you want no connection at all, untick both boxes and do not open the
