@@ -137,6 +137,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `PVE.homelab.miniMarkdown` renders nested and numbered lists, block quotes, tables, code blocks, heading anchors and
   relative links (resolved against GitHub; images become links, nothing is loaded from other sites; `#anchor` links
   scroll inside the window instead of changing the PVE URL hash). Bold text sets `font-weight` (the PVE theme resets `<b>`).
+- Screenshots in README and manuals renewed (new overview, 1:1 NAT/routing in Port Forwarding), new Backup Coverage
+  screenshot; README gallery listed Disk Health twice.
 - `/0` in an address list is refused with a neutral message ("matches every address").
 - root@pam-only endpoints refuse other users and API tokens with **HTTP 403** instead of 500 (`PVE::Exception`);
   `plugin-update` and `plugin-update-channel` use `_require_root_pam` too. `tests/smoke-test.sh` checks the 403.

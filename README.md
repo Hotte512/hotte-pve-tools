@@ -57,7 +57,8 @@ In a cluster install the plugin on **every** node: node-local endpoints are forw
 | ![Simple Firewall](docs/screenshots/simple-firewall.png)<br>Simple Firewall | ![Network Wizard](docs/screenshots/network-wizard.png)<br>Network Wizard |
 | ![Single Node](docs/screenshots/single-node.png)<br>Single Node | ![Disk Health](docs/screenshots/disk-health.png)<br>Disk Health |
 | ![Host Backup](docs/screenshots/host-backup.png)<br>Host Backup | ![Certificates](docs/screenshots/certificates.png)<br>Certificates |
-| ![Login Protection](docs/screenshots/login-protection.png)<br>Login Protection | ![Disk Health](docs/screenshots/disk-health.png)<br>Disk Health |
+| ![Login Protection](docs/screenshots/login-protection.png)<br>Login Protection | ![Backup Coverage](docs/screenshots/backup-coverage.png)<br>Backup Coverage |
+| ![Backup Tasks](docs/screenshots/backup-tasks.png)<br>Backup Tasks | ![Network Storage](docs/screenshots/storage-reconnect.png)<br>Network Storage |
 
 More pictures and a description of every tab: [docs/MANUAL.md](docs/MANUAL.md) (German: [docs/HANDBUCH.md](docs/HANDBUCH.md)).
 

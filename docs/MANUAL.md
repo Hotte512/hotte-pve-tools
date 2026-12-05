@@ -633,6 +633,8 @@ and all certificates in NPMplus. Less than 30 days remaining is shown in orange,
 
 ### 2.14 Backup Coverage (backup gaps)
 
+![Backup Coverage](screenshots/backup-coverage.png)
+
 Shows for every guest whether it is really backed up:
 
 - **No backup job** (red): the guest is not in any backup job (*Datacenter → Backup*).

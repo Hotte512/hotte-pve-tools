@@ -8,7 +8,7 @@ GUI-Plugin für **Proxmox VE 9.x**, das HomeLab-Funktionen als zusätzliche Tabs
 Stand: **v0.12.0-rc1** (2026-12-05: Backup Coverage, NPMplus-Zugriffsschutz, Quell-Einschränkung für Forwards, Meine Adressen, Login-Schutz/fail2ban), danach Bug-Review + Security-Audit (rc2) und optionaler Bann-Umfang alle Ports/Forwards (rc3), danach 1:1-NAT und Routing für Zusatz-IPs (rc4), Teststand + Rückmelde-Knöpfe (rc5); letzte finale Version v0.11.2 — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
 **teilweise auf dem Testhost geprüft** (was offen ist: Abschnitt „Bekannte Probleme“) → `docs/TESTING.md`,
 `tests/smoke-test.sh`, `tests/safe-apply-test.sh`.
-Release-Stand 2026-12-05: v0.11.2 ist „latest“, v0.12.0-rc6 Vorabversion (rc4/rc5: 1:1-NAT, Routing, Teststand + Rückmelde-Knöpfe; rc6: neue Übersicht, Doku-Fenster, englisches Handbuch, TESTING 103); Testhost läuft 0.12.0~rc6 als .deb (1-Klick-Update per `pvesh` von rc5, Task OK, Smoke-Test 55/55, Übersicht + Doku-Fenster im Browser ohne Konsolenfehler) auf dem **Beta-Kanal**, Zählung an. Vor `v0.12.0`: TESTING 87, 90 und 98 (Cluster) prüfen; Issue-Formulare einmal angemeldet auf GitHub ansehen; `docs/screenshots/overview.png` neu aufnehmen (neue Übersicht, 1600x1000 – Browser-Pane lieferte am 2026-12-05 nur 800x500).
+Release-Stand 2026-12-05: v0.11.2 ist „latest“, v0.12.0-rc6 Vorabversion (rc4/rc5: 1:1-NAT, Routing, Teststand + Rückmelde-Knöpfe; rc6: neue Übersicht, Doku-Fenster, englisches Handbuch, TESTING 103); Testhost läuft 0.12.0~rc6 als .deb (1-Klick-Update per `pvesh` von rc5, Task OK, Smoke-Test 55/55, Übersicht + Doku-Fenster im Browser ohne Konsolenfehler) auf dem **Beta-Kanal**, Zählung an. Vor `v0.12.0`: TESTING 87, 90 und 98 (Cluster) prüfen; Issue-Formulare einmal angemeldet auf GitHub ansehen.
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
 **Ausnahme: Benutzerhandbuch `docs/HANDBUCH.md` (Deutsch)** – bei jeder Änderung an Bedienung, GUI oder Installation mitpflegen,
@@ -384,8 +384,10 @@ Weitere Regeln (seit 0.8.0):
 - **Pflichthinweise** (seit 2026-12-04, Nutzerwunsch): README oben Alpha- + KI-Hinweis, Abschnitt *Disclaimer* mit
   Haftungsausschluss (AGPL 15/16, Vorsatz/grobe Fahrlässigkeit unberührt); HANDBUCH-Kopf auf Deutsch. Beim Ende der
   Alpha-Phase (z. B. 1.0) Hinweise anpassen, nicht stillschweigend entfernen.
-- **Screenshots** (`docs/screenshots/*.png`, 1600x1000, im README + HANDBUCH): bei sichtbaren GUI-Änderungen neu aufnehmen
-  (Testhost, Browser-Viewport 1600x1000; Seriennummern o. Ä. schwärzen).
+- **Screenshots** (`docs/screenshots/*.png`, 1600x1000, im README + HANDBUCH + MANUAL): bei sichtbaren GUI-Änderungen neu aufnehmen.
+  Bewährt (2026-12-05): lokales headless Chrome (`--remote-debugging-port`) + kleines CDP-Skript (Node, `Emulation.setDeviceMetricsOverride`
+  1600x1000, Cookie `PVEAuthCookie` aus `PVE::AccessControl::assemble_ticket('root@pam')` auf dem Host, Datei danach löschen),
+  je Tab `about:blank` → `#v1:0:=node%2Fpve:4:=<itemId>`; jedes Bild ansehen, Disk-Seriennummer schwärzen. Das Browser-Pane liefert oft nur 800x500.
 - **Lokaler Test ohne PVE:** echte `pve-common`-Quellen (`git clone github.com/proxmox/pve-common`) + Stubs für
   `PVE::Cluster`/`PVE::RPCEnvironment`/`PVE::Storage`, dann `PVE::RESTHandler::validate_method_schemas()` und die Methoden direkt aufrufen (`PVE::API2::HomelabTools->firewall_preset({...})`). JS: `node --check www/*.js`.
   **Seit 2026-12-04 fest eingebaut:** `tests/perl-check.sh` (Stubs in `tests/stubs/PVE/`, pve-common gepinnt per

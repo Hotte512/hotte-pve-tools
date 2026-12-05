@@ -633,6 +633,8 @@ und alle Zertifikate in NPMplus. Weniger als 30 Tage Restlaufzeit werden orange,
 
 ### 2.14 Backup Coverage (Backup-Lücken)
 
+![Backup Coverage](screenshots/backup-coverage.png)
+
 Zeigt für jeden Gast, ob er wirklich gesichert wird:
 
 - **No backup job** (rot): der Gast steckt in keinem Backup-Job (*Datacenter → Backup*).
