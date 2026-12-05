@@ -29,16 +29,16 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 | [Single Node Mode](#-single-node-mode) | 0.3.0 | ✅ Active | Cluster/quorum status, disable HA services |
 | [Simple Firewall](#-simple-firewall) | 0.4.0 | ✅ Active | Preset-based firewall rules + overview |
 | [Reverse Proxy](#-reverse-proxy-manager) | 0.9.0 | ✅ Active | NPMplus LXC + proxy host GUI, PVE route with ACME pass-through for the node certificate |
-| [Host Backup](#-host-backup-pbs) | 0.9.0 | 🆕 New | Host paths to Proxmox Backup Server, scheduled, PVE notifications |
-| [Port Forwarding](#-port-forwarding--nat) | 0.9.0 | 🆕 New | DNAT/masquerade for guests (nftables), presets, hairpin NAT, IPv6 forwarding, 1:1 NAT and routing of additional public IPs; shows forwards set up outside the plugin (iptables/nftables) and warns about overlaps |
-| [Network Wizard](#-port-forwarding--nat) | 0.9.0 | 🆕 New | Private NAT network for hosted servers (e.g. Hetzner) in one step |
-| [IP Overview](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | All guest/host IPs, duplicate detection |
-| [Disk Health](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | SMART + ZFS pool summary |
+| [Host Backup](#-host-backup-pbs) | 0.9.0 | ✅ Active | Host paths to Proxmox Backup Server, scheduled, PVE notifications |
+| [Port Forwarding](#-port-forwarding--nat) | 0.9.0 | ✅ Active | DNAT/masquerade for guests (nftables), presets, hairpin NAT, IPv6 forwarding, 1:1 NAT and routing of additional public IPs; shows forwards set up outside the plugin (iptables/nftables) and warns about overlaps |
+| [Network Wizard](#-port-forwarding--nat) | 0.9.0 | ✅ Active | Private NAT network for hosted servers (e.g. Hetzner) in one step |
+| [IP Overview](#-ip-overview-disk-health-certificates) | 0.8.0 | ✅ Active | All guest/host IPs, duplicate detection |
+| [Disk Health](#-ip-overview-disk-health-certificates) | 0.8.0 | ✅ Active | SMART + ZFS pool summary |
 | [Login Protection](#-ip-overview-disk-health-certificates) | 0.12.0 | 🆕 New | fail2ban for the PVE login (port 8006) and SSH: install, settings, banned addresses, failed logins |
-| [Certificates](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | Expiry of PVE and NPMplus certificates |
+| [Certificates](#-ip-overview-disk-health-certificates) | 0.8.0 | ✅ Active | Expiry of PVE and NPMplus certificates |
 | [Backup Coverage](#-ip-overview-disk-health-certificates) | 0.12.0 | 🆕 New | Guests without backup job, only in disabled jobs, never backed up or with old backups |
-| Plugin update | 0.10.0 | 🆕 New | Update check against GitHub Releases + 1-click update of the .deb on the Overview page; channel *Stable* or *Beta (pre-releases)* |
-| [Community Scripts](#-community-scripts) | 0.10.0 | 🆕 New | Catalog of community-scripts.org: copy the install command, open the node shell (nothing is run for you) |
+| Plugin update | 0.10.0 | ✅ Active | Update check against GitHub Releases + 1-click update of the .deb on the Overview page; channel *Stable* or *Beta (pre-releases)* |
+| [Community Scripts](#-community-scripts) | 0.10.0 | ✅ Active | Catalog of community-scripts.org: copy the install command, open the node shell (nothing is run for you) |
 
 All tools are grouped under one node menu entry **Hotte Lab Tools**.
 Tabs are only shown to users with the matching privilege (`Sys.Audit` on the node, `Datastore.Audit` for storage).
@@ -494,18 +494,23 @@ hotte-pve-tools/
 ├── install.sh                  # Install/uninstall/repatch script
 ├── build-deb.sh                # Builds dist/hotte-pve-tools_<version>_all.deb
 ├── packaging/debian/           # control, postinst, prerm, triggers (re-patch after pve-manager updates)
+├── packaging/release-notes.sh  # Release text from WHATS-NEW, TESTING-STATUS and CHANGELOG
 ├── templates/                  # PVE notification templates (host backup)
 ├── .github/workflows/build.yml # CI: syntax checks, .deb artifact, release on v* tags (v*-rcN = pre-release)
 ├── README.md                   # This file
 ├── CHANGELOG.md                # Version history
 ├── WHATS-NEW.md                # Version history in plain language (shown in the plugin)
+├── TESTING-STATUS.md           # Per version: what was checked on the test host, what was not
+├── .github/ISSUE_TEMPLATE/     # Issue forms: bug report, test feedback
 ├── docs/
 │   ├── API.md                  # REST API reference
 │   ├── MANUAL.md               # User manual (English)
 │   ├── HANDBUCH.md             # User manual (German)
 │   └── TESTING.md              # Test guide for a PVE test host
 ├── tests/
-│   └── smoke-test.sh           # Automated smoke test (run on the host)
+│   ├── smoke-test.sh           # Automated smoke test (run on the host)
+│   ├── safe-apply-test.sh      # Safe apply / rollback test over HTTPS (harmless changes, on the host)
+│   └── perl-check.sh           # CI: taint check, API schemas, permissions (with stubs, no PVE needed)
 ├── tools/
 │   └── usage.sh                # Download counts of the release asset "ping" (rough usage count)
 ├── PVE/
@@ -525,6 +530,7 @@ hotte-pve-tools/
     ├── DiskHealth.js           # ExtJS panel: Disk Health
     ├── Certificates.js         # ExtJS panel: Certificates
     ├── BackupCoverage.js       # ExtJS panel: Backup Coverage (GUI only)
+    ├── LoginProtection.js      # ExtJS panel: Login Protection (fail2ban)
     └── CommunityScripts.js     # ExtJS panel: Community Scripts catalog
 ```
 
@@ -557,9 +563,8 @@ problems: please report them privately via *Security → Report a vulnerability*
 
 | PVE Version | Status |
 |-------------|--------|
-| 9.3.x | ✅ Tested (test host 9.3.1, not every module) |
-| 9.1.x | ✅ Tested |
-| 9.0.x | ✅ Should work |
+| 9.3.x | ✅ Checked on one test host (9.3.1), not every module - see [TESTING-STATUS.md](TESTING-STATUS.md) |
+| 9.0.x - 9.2.x | ❔ Should work, not checked with the current version |
 | 8.x | ⚠️ Untested (installer warns) |
 
 ---

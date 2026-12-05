@@ -9,6 +9,11 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- README: compatibility table no longer claims tests on PVE 9.1 (never checked with current versions), modules
+  from 0.8-0.10 marked active instead of new, file tree lists Login Protection, TESTING-STATUS, issue forms and test
+  scripts.
+
 ## [0.12.0] - 2026-12-05
 
 ### Added
