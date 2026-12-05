@@ -8,7 +8,10 @@ GUI-Plugin für **Proxmox VE 9.x**, das HomeLab-Funktionen als zusätzliche Tabs
 Stand: **v0.12.0-rc1** (2026-12-05: Backup Coverage, NPMplus-Zugriffsschutz, Quell-Einschränkung für Forwards, Meine Adressen, Login-Schutz/fail2ban), danach Bug-Review + Security-Audit (rc2) und optionaler Bann-Umfang alle Ports/Forwards (rc3), danach 1:1-NAT und Routing für Zusatz-IPs (rc4), Teststand + Rückmelde-Knöpfe (rc5); letzte finale Version v0.11.2 — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
 **teilweise auf dem Testhost geprüft** (was offen ist: Abschnitt „Bekannte Probleme“) → `docs/TESTING.md`,
 `tests/smoke-test.sh`, `tests/safe-apply-test.sh`.
-Release-Stand 2026-12-05: v0.11.2 ist „latest“, v0.12.0-rc6 Vorabversion (rc4/rc5: 1:1-NAT, Routing, Teststand + Rückmelde-Knöpfe; rc6: neue Übersicht, Doku-Fenster, englisches Handbuch, TESTING 103); Testhost läuft 0.12.0~rc6 als .deb (1-Klick-Update per `pvesh` von rc5, Task OK, Smoke-Test 55/55, Übersicht + Doku-Fenster im Browser ohne Konsolenfehler) auf dem **Beta-Kanal**, Zählung an. Vor `v0.12.0`: TESTING 87, 90 und 98 (Cluster) prüfen; Issue-Formulare einmal angemeldet auf GitHub ansehen.
+Release-Stand 2026-12-05 (abends): **v0.12.0 ist „latest“** (veröffentlicht auf Nutzerwunsch nach dem ersten Reddit-Post,
+damit die README-Installation per `wget` funktioniert); Testhost per 1-Klick-Update (`pvesh`) von rc6 auf 0.12.0, Task OK,
+Smoke-Test 55/55, Beta-Kanal, Zählung an. **Ohne** die geplanten Prüfungen TESTING 87, 90 und 98 (Cluster) – bleiben offen
+(TESTING-STATUS nennt Cluster als ungeprüft); Issue-Formulare einmal angemeldet auf GitHub ansehen (Nutzer).
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
 **Ausnahme: Benutzerhandbuch `docs/HANDBUCH.md` (Deutsch)** – bei jeder Änderung an Bedienung, GUI oder Installation mitpflegen,
