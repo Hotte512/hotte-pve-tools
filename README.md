@@ -537,9 +537,10 @@ Both patches are marked blocks; uninstall removes only these blocks. Calls that 
 
 ## Feedback and testing
 
-Every release is tested on a real Proxmox VE host first, but one test host cannot cover every setup.
-[TESTING-STATUS.md](TESTING-STATUS.md) lists per version what was tested and what was **not** - if you use one of
-those features, please [tell us whether it worked](https://github.com/Hotte512/hotte-pve-tools/issues/new?template=test_feedback.yml),
+Before a release, new features are only tried on the author's **single test host** (one node, harmless test
+settings, no production use) - that is no guarantee, and many setups were never tried.
+[TESTING-STATUS.md](TESTING-STATUS.md) lists per version what was checked there and what was **not checked at all** -
+if you use a feature, please [tell us whether it worked](https://github.com/Hotte512/hotte-pve-tools/issues/new?template=test_feedback.yml),
 also if it just worked. Problems: [report a problem](https://github.com/Hotte512/hotte-pve-tools/issues/new?template=bug_report.yml).
 The overview page in the plugin has buttons for both (with your plugin and Proxmox VE version filled in). Security
 problems: please report them privately via *Security → Report a vulnerability*, not as a public issue.

@@ -52,7 +52,9 @@ danach wieder löschen) – **nicht nur `pvesh`**, siehe Taint-Regel.
   `/releases/latest` (Update-Check im Plugin) ignoriert Vorabversionen → Nutzer bekommen sie nicht angeboten.
   Auf dem Testhost prüfen, dann `v<ver>` taggen.
 - **Teststand + Rückmeldungen (seit 2026-12-05, Nutzerwunsch):** `TESTING-STATUS.md` (Englisch, Abschnitte
-  `## [<ver>]` wie WHATS-NEW: getestete Umgebung + „Not tested yet - feedback welcome“) **bei jedem Release/rc pflegen**
+  `## [<ver>]` wie WHATS-NEW: „Checked on“ + „Not checked at all yet - feedback especially welcome“) **bei jedem Release/rc pflegen**.
+  **Vorsichtig formulieren (Nutzerwunsch 2026-12-05):** nur ein Testhost, harmlose Testeinstellungen, kein
+  Produktivbetrieb – nie „tested“/„works“ als Zusage schreiben
   (Offenes aus TESTING/„Bekannte Probleme“ in Nutzersprache, ohne Testhost-Details). Release-Text bekommt daraus
   `## Test status` (eigener Reiter im GUI). Issue-Formulare `.github/ISSUE_TEMPLATE/` (Feld-IDs `plugin-version`,
   `pve-version` werden per URL vorbelegt – bei Umbenennung `PVE.homelab.issueUrl` anpassen). Übersicht: Knöpfe

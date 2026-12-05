@@ -176,7 +176,7 @@ diese Zahlen sind öffentlich (GitHub-API). Wer keinerlei Verbindung möchte, sc
 Übersicht nicht bzw. drückt nicht *Check now*.
 
 - **What's new** – zeigt die Änderungen der neuesten Version in einem Fenster: Reiter *What's new* (kurz, in
-  einfacher Sprache), *Test status* (was vor dem Release getestet wurde und was noch nicht) und *Technical changes*
+  einfacher Sprache), *Test status* (was vor dem Release auf dem Testhost des Autors geprüft wurde und was noch gar nicht) und *Technical changes*
   (technische Details), dazu der Link zum Release auf GitHub.
 - **Grün „Up to date“** – aktuelle Version.
 - **Orange „Update x.y.z available“** – neue Version; *What's new in x.y.z* zeigt vorher, was sich ändert.
@@ -199,7 +199,9 @@ diese Zahlen sind öffentlich (GitHub-API). Wer keinerlei Verbindung möchte, sc
   oder privaten IP-Adressen/Hostnamen hineinschreiben.
 - **Give test feedback** – kurze Rückmeldung, ob eine Funktion bei dir funktioniert hat. Auch „hat einfach
   funktioniert“ hilft, weil ein Testhost nicht jede Umgebung abdeckt (Cluster, echte Zusatz-IPs beim Provider …).
-- **Test status** – Liste `TESTING-STATUS.md`: was vor dem Release getestet wurde und was noch nicht.
+- **Test status** – Liste `TESTING-STATUS.md`: was vor dem Release auf **einem** Testhost (ein Knoten, kein
+  Produktivbetrieb, nur harmlose Testeinstellungen) ausprobiert wurde und was noch gar nicht. Das ist keine Garantie:
+  im Produktivbetrieb ist noch keine Funktion erprobt.
 - **User manual (German)** – dieses Handbuch.
 
 Läuft eine **Testversion** (z. B. `0.12.0~rc4`), zeigt die Übersicht zusätzlich einen orangefarbenen Hinweis mit

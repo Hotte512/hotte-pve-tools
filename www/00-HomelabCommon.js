@@ -171,7 +171,7 @@ Ext.define('PVE.homelab.Overview', {
                     },
                     {
                         text: gettext('Test status'), iconCls: 'fa fa-list-ul',
-                        tooltip: gettext('What was tested before a release and what still needs testing'),
+                        tooltip: gettext('What was checked on the author\'s test host before a release and what not yet - no production experience yet'),
                         handler: function() { window.open(PVE.homelab.repoUrl + '/blob/main/TESTING-STATUS.md', '_blank', 'noopener'); },
                     },
                     {
@@ -242,7 +242,7 @@ Ext.define('PVE.homelab.Overview', {
 
         if (PVE.homelab.isTestVersion(installed)) {
             html += '<br><span style="color: #e67e22;"><i class="fa fa-flask"></i> ' +
-                Ext.htmlEncode(gettext('You run a test version. Please tell us what worked and what did not - "it just worked" helps too.')) +
+                Ext.htmlEncode(gettext('You run a test version: it was only checked on one test host. Please tell us what worked and what did not - "it just worked" helps too.')) +
                 ' <a href="' + Ext.htmlEncode(PVE.homelab.issueUrl('test_feedback.yml', installed)) + '" target="_blank" rel="noopener noreferrer">' +
                 gettext('Give test feedback') + '</a> &middot; <a href="' + Ext.htmlEncode(PVE.homelab.repoUrl + '/blob/main/TESTING-STATUS.md') +
                 '" target="_blank" rel="noopener noreferrer">' + gettext('What still needs testing') + '</a></span>';

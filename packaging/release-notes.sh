@@ -2,7 +2,7 @@
 # Release notes for one version from WHATS-NEW.md (plain language) and CHANGELOG.md (technical).
 # Usage: packaging/release-notes.sh <version>   e.g. 0.11.0 or 0.11.0-rc1
 # Section lookup per file: "## [<version>]", then "## [<version without -rcN>]", then "## [Unreleased]".
-# Optional "## Test status" from TESTING-STATUS.md (tested setup, what is not tested yet, request for feedback).
+# Optional "## Test status" from TESTING-STATUS.md (what was checked on the test host, what not, request for feedback).
 # The plugin splits the result at the headings "## Test status" and "## Technical changes" (keep the headings).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -38,7 +38,7 @@ if [ "$tests" != "(no entry)" ]; then
 
 %s
 
-Used one of these features? Please tell us whether it worked - also if it just worked:
+This is a check on one test host, not proof for production use. Used one of these features? Please tell us whether it worked and in which setup - also if it just worked:
 [give test feedback](https://github.com/%s/issues/new?template=test_feedback.yml). Thank you!
 
 ' "$tests" "$repo")"
