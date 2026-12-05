@@ -1,0 +1,65 @@
+name: Report a problem
+description: Something does not work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please do not post passwords, keys, public IP addresses or host names you want to keep private.
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      description: Shown on the overview page (Hotte Lab Tools in the node menu).
+      placeholder: 0.12.0
+    validations:
+      required: true
+  - type: input
+    id: pve-version
+    attributes:
+      label: Proxmox VE version
+      placeholder: 9.3.1
+    validations:
+      required: true
+  - type: dropdown
+    id: tab
+    attributes:
+      label: Tab
+      options:
+        - Overview / update
+        - Network Storage
+        - Backup Tasks
+        - Single Node
+        - Simple Firewall
+        - Reverse Proxy
+        - Host Backup
+        - Port Forwarding
+        - Network Wizard
+        - IP Overview
+        - Disk Health
+        - Login Protection
+        - Backup Coverage
+        - Certificates
+        - Community Scripts
+        - Installation / package
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, what happened instead? Error messages help a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup
+      description: Single node or cluster, hoster (e.g. Hetzner) or home, anything special.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs (optional)
+      description: e.g. the task log, or `journalctl -u pvedaemon -u pveproxy --since "-10min"`
+      render: text

@@ -8,6 +8,21 @@ Ext.ns('PVE.homelab');
 
 PVE.homelab.version = '0.12.0'; // keep in sync with install.sh PLUGIN_VERSION
 PVE.homelab.groupId = 'homelab';
+PVE.homelab.repoUrl = 'https://github.com/Hotte512/hotte-pve-tools';
+
+// GitHub issue form with the versions filled in (template: bug_report.yml | test_feedback.yml).
+// Opened in the user's browser only; nothing is sent before the user submits the form on GitHub.
+PVE.homelab.issueUrl = function(template, installed) {
+    var q = 'template=' + encodeURIComponent(template) +
+        '&plugin-version=' + encodeURIComponent(installed || PVE.homelab.version);
+    var pve = (PVE.VersionInfo || {}).version;
+    if (pve) { q += '&pve-version=' + encodeURIComponent(pve); }
+    return PVE.homelab.repoUrl + '/issues/new?' + q;
+};
+
+PVE.homelab.isTestVersion = function(v) {
+    return /[~-](?:rc|beta|alpha)\d*$/.test(String(v || ''));
+};
 
 /*
  * Parent entry "Hotte Lab Tools" in the node menu; all plugin tabs are
@@ -140,6 +155,36 @@ Ext.define('PVE.homelab.Overview', {
                     '</span>',
             },
             {
+                xtype: 'container',
+                layout: { type: 'hbox', align: 'middle' },
+                margin: '0 0 12 10',
+                defaults: { xtype: 'button', margin: '0 8 0 0' },
+                items: [
+                    {
+                        text: gettext('Report a problem'), iconCls: 'fa fa-bug',
+                        handler: function() { window.open(PVE.homelab.issueUrl('bug_report.yml', me.installedVersion()), '_blank', 'noopener'); },
+                    },
+                    {
+                        text: gettext('Give test feedback'), iconCls: 'fa fa-check-square-o',
+                        tooltip: gettext('Tried a feature? Tell us whether it worked - "it just worked" helps too.'),
+                        handler: function() { window.open(PVE.homelab.issueUrl('test_feedback.yml', me.installedVersion()), '_blank', 'noopener'); },
+                    },
+                    {
+                        text: gettext('Test status'), iconCls: 'fa fa-list-ul',
+                        tooltip: gettext('What was tested before a release and what still needs testing'),
+                        handler: function() { window.open(PVE.homelab.repoUrl + '/blob/main/TESTING-STATUS.md', '_blank', 'noopener'); },
+                    },
+                    {
+                        text: gettext('User manual (German)'), iconCls: 'fa fa-book',
+                        handler: function() { window.open(PVE.homelab.repoUrl + '/blob/main/docs/HANDBUCH.md', '_blank', 'noopener'); },
+                    },
+                    {
+                        xtype: 'component', flex: 1,
+                        html: '<span style="color: #888;">' + Ext.htmlEncode(gettext('Opens GitHub in a new tab. The issue form gets the plugin and Proxmox VE version; nothing is sent until you submit it.')) + '</span>',
+                    },
+                ],
+            },
+            {
                 xtype: 'component',
                 html: '<table>' + rows.join('') + '</table>' +
                     '<p style="margin-top: 15px; color: #888;">' +
@@ -148,6 +193,10 @@ Ext.define('PVE.homelab.Overview', {
         ];
         me.callParent();
         me.on('afterrender', function() { me.loadUpdate(false); });
+    },
+
+    installedVersion: function() {
+        return (this.updateData || {}).installed || PVE.homelab.version;
     },
 
     // Show the update state (data = result of GET plugin-update, or null if the call failed)
@@ -191,6 +240,14 @@ Ext.define('PVE.homelab.Overview', {
             html += '<br><span style="color: #e67e22;">' + Ext.htmlEncode(gettext('Beta channel: pre-releases are offered as updates. They are meant for testing, not for production hosts.')) + '</span>';
         }
 
+        if (PVE.homelab.isTestVersion(installed)) {
+            html += '<br><span style="color: #e67e22;"><i class="fa fa-flask"></i> ' +
+                Ext.htmlEncode(gettext('You run a test version. Please tell us what worked and what did not - "it just worked" helps too.')) +
+                ' <a href="' + Ext.htmlEncode(PVE.homelab.issueUrl('test_feedback.yml', installed)) + '" target="_blank" rel="noopener noreferrer">' +
+                gettext('Give test feedback') + '</a> &middot; <a href="' + Ext.htmlEncode(PVE.homelab.repoUrl + '/blob/main/TESTING-STATUS.md') +
+                '" target="_blank" rel="noopener noreferrer">' + gettext('What still needs testing') + '</a></span>';
+        }
+
         me.down('#updateStatus').setHtml(html);
         me.down('#updateBtn').setDisabled(!canUpdate);
         me.updateData = data;
@@ -215,7 +272,9 @@ Ext.define('PVE.homelab.Overview', {
         var data = this.updateData || {};
         var notes = String(data.notes || '');
         var parts = notes.split(/^## Technical changes[ \t]*$/m);
-        var user = parts[0].replace(/^## What's new[ \t]*$/m, '');
+        var head = parts[0].split(/^## Test status[ \t]*$/m);
+        var user = head[0].replace(/^## What's new[ \t]*$/m, '');
+        var testing = head.length > 1 ? head.slice(1).join('') : '';
         var tech = parts.length > 1 ? parts.slice(1).join('') : '';
         var footer = /^https:\/\/github\.com\//.test(data.release_url || '')
             ? '<a href="' + Ext.htmlEncode(data.release_url) + '" target="_blank" rel="noopener noreferrer">' +
@@ -242,7 +301,9 @@ Ext.define('PVE.homelab.Overview', {
             items: [{
                 xtype: 'tabpanel',
                 items: tech
-                    ? [tab(gettext("What's new"), user), tab(gettext('Technical changes'), tech)]
+                    ? [tab(gettext("What's new"), user)]
+                        .concat(testing.trim() ? [tab(gettext('Test status'), testing)] : [])
+                        .concat([tab(gettext('Technical changes'), tech)])
                     : [tab(gettext("What's new"), notes)],
             }],
             bbar: footer ? [{ xtype: 'component', html: footer, padding: '0 8' }] : undefined,

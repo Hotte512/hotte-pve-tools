@@ -65,6 +65,10 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
   address itself (good for mail servers or VPNs). The preview shows the guest settings. The guest is fully reachable
   from the internet - switch on its firewall.
 
+- **Tell us what works.** The overview page has new buttons: *Report a problem* and *Give test feedback* open a
+  form on GitHub with your versions already filled in. *What's new* now also shows what was tested before the release
+  and what still needs testing - if you use one of those features, a short "it worked" helps a lot.
+
 ## [0.11.2] - 2026-12-04
 
 - **Security update.** A code review found several ways in which PVE users with limited rights (not `root@pam`) could

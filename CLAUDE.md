@@ -51,9 +51,16 @@ danach wieder löschen) – **nicht nur `pvesh`**, siehe Taint-Regel.
   Dateiname `hotte-pve-tools_<ver>-rcN_all.deb` passend zum Tag) und erstellt das Release mit `--prerelease`.
   `/releases/latest` (Update-Check im Plugin) ignoriert Vorabversionen → Nutzer bekommen sie nicht angeboten.
   Auf dem Testhost prüfen, dann `v<ver>` taggen.
+- **Teststand + Rückmeldungen (seit 2026-12-05, Nutzerwunsch):** `TESTING-STATUS.md` (Englisch, Abschnitte
+  `## [<ver>]` wie WHATS-NEW: getestete Umgebung + „Not tested yet - feedback welcome“) **bei jedem Release/rc pflegen**
+  (Offenes aus TESTING/„Bekannte Probleme“ in Nutzersprache, ohne Testhost-Details). Release-Text bekommt daraus
+  `## Test status` (eigener Reiter im GUI). Issue-Formulare `.github/ISSUE_TEMPLATE/` (Feld-IDs `plugin-version`,
+  `pve-version` werden per URL vorbelegt – bei Umbenennung `PVE.homelab.issueUrl` anpassen). Übersicht: Knöpfe
+  *Report a problem*, *Give test feedback*, *Test status*, *User manual*; Hinweis bei Testversion. Offen: Label
+  `test feedback`, Private vulnerability reporting und ggf. Discussions im Repo (Nutzer entscheidet).
 - **Release-Text (seit 2026-12-04):** Workflow baut ihn mit `packaging/release-notes.sh <tag ohne v>` (Abschnitt
-  `[<ver>]`, sonst `[<ver ohne -rcN>]`, sonst `[Unreleased]` aus WHATS-NEW.md und CHANGELOG.md). Überschriften
-  `## What's new` / `## Technical changes` nicht ändern – die GUI teilt daran (`showNotes`, `PVE.homelab.miniMarkdown`:
+  `[<ver>]`, sonst `[<ver ohne -rcN>]`, sonst `[Unreleased]` aus WHATS-NEW.md, TESTING-STATUS.md und CHANGELOG.md). Überschriften
+  `## What's new` / `## Test status` / `## Technical changes` nicht ändern – die GUI teilt daran (`showNotes`, `PVE.homelab.miniMarkdown`:
   erst escapen, dann nur Listen/Überschriften/**fett**/`code`/https-Links). Plugin liefert ihn als `notes` (max. 30000
   Zeichen, im Update-Cache). Alte Releases nachträglich: `gh release edit vX --notes-file <(bash packaging/release-notes.sh X)`.
 - **Update-Kanal (Stufe 2, seit 0.11.0):** `/etc/pve/homelab-tools/update-channel.json` `{channel: stable|beta}`
@@ -109,6 +116,8 @@ tests/smoke-test.sh           automatischer Smoke-Test (auf dem PVE-Host als roo
 tests/safe-apply-test.sh      Safe-Apply-Test über HTTPS (harmlose Änderungen, ~6 Min, als root auf dem Host)
 README.md, CHANGELOG.md
 WHATS-NEW.md                  Nutzer-Changelog (einfache Sprache), gleiche Abschnitte wie CHANGELOG
+TESTING-STATUS.md             je Version: getestet / noch nicht getestet (Bitte um Rückmeldung), im Release-Text
+.github/ISSUE_TEMPLATE/       Issue-Formulare: bug_report, test_feedback, config (Sicherheit privat)
 tools/usage.sh                Nutzungszählung: Downloads des Release-Assets `ping` je Release (gh api), optional Delta per State-Datei
 packaging/release-notes.sh    Release-Text = WHATS-NEW + CHANGELOG der Version (Workflow, Plugin zeigt ihn an)
 ```

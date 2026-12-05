@@ -2,7 +2,8 @@
 # Release notes for one version from WHATS-NEW.md (plain language) and CHANGELOG.md (technical).
 # Usage: packaging/release-notes.sh <version>   e.g. 0.11.0 or 0.11.0-rc1
 # Section lookup per file: "## [<version>]", then "## [<version without -rcN>]", then "## [Unreleased]".
-# The plugin splits the result at the heading "## Technical changes" (keep the two headings as they are).
+# Optional "## Test status" from TESTING-STATUS.md (tested setup, what is not tested yet, request for feedback).
+# The plugin splits the result at the headings "## Test status" and "## Technical changes" (keep the headings).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -31,15 +32,31 @@ pick() {
     echo "(no entry)"
 }
 
+tests="$(pick TESTING-STATUS.md)"
+if [ "$tests" != "(no entry)" ]; then
+    tests="$(printf '## Test status
+
+%s
+
+Used one of these features? Please tell us whether it worked - also if it just worked:
+[give test feedback](https://github.com/%s/issues/new?template=test_feedback.yml). Thank you!
+
+' "$tests" "$repo")"
+else
+    tests=""
+fi
+
 cat <<EOF
 ## What's new
 
 $(pick WHATS-NEW.md)
+
+$tests
 
 ## Technical changes
 
 $(pick CHANGELOG.md)
 
 ---
-Full history: [WHATS-NEW.md](https://github.com/$repo/blob/main/WHATS-NEW.md) · [CHANGELOG.md](https://github.com/$repo/blob/main/CHANGELOG.md)
+Full history: [WHATS-NEW.md](https://github.com/$repo/blob/main/WHATS-NEW.md) · [CHANGELOG.md](https://github.com/$repo/blob/main/CHANGELOG.md) · [Test status](https://github.com/$repo/blob/main/TESTING-STATUS.md)
 EOF

@@ -176,7 +176,8 @@ diese Zahlen sind öffentlich (GitHub-API). Wer keinerlei Verbindung möchte, sc
 Übersicht nicht bzw. drückt nicht *Check now*.
 
 - **What's new** – zeigt die Änderungen der neuesten Version in einem Fenster: Reiter *What's new* (kurz, in
-  einfacher Sprache) und *Technical changes* (technische Details), dazu der Link zum Release auf GitHub.
+  einfacher Sprache), *Test status* (was vor dem Release getestet wurde und was noch nicht) und *Technical changes*
+  (technische Details), dazu der Link zum Release auf GitHub.
 - **Grün „Up to date“** – aktuelle Version.
 - **Orange „Update x.y.z available“** – neue Version; *What's new in x.y.z* zeigt vorher, was sich ändert.
 - **Grau „Check not possible (repository not reachable)“** – GitHub war nicht erreichbar (z. B. kein Internet
@@ -191,6 +192,19 @@ diese Zahlen sind öffentlich (GitHub-API). Wer keinerlei Verbindung möchte, sc
   interrupt“ – das ist dort erwartet, die Installation läuft im Hintergrund fertig.
 - **Cluster:** ein Update gilt nur für den ausgewählten Knoten (steht auch so in der Oberfläche). Auf jedem
   Knoten einzeln aktualisieren.
+
+**Rückmeldung geben** (Knöpfe unter den Häkchen, öffnen GitHub in einem neuen Tab):
+- **Report a problem** – Formular für eine Fehlermeldung; Plugin- und Proxmox-VE-Version sind schon eingetragen.
+  Abgeschickt wird erst, wenn du auf GitHub auf *Create* klickst (GitHub-Konto nötig). Keine Passwörter, Schlüssel
+  oder privaten IP-Adressen/Hostnamen hineinschreiben.
+- **Give test feedback** – kurze Rückmeldung, ob eine Funktion bei dir funktioniert hat. Auch „hat einfach
+  funktioniert“ hilft, weil ein Testhost nicht jede Umgebung abdeckt (Cluster, echte Zusatz-IPs beim Provider …).
+- **Test status** – Liste `TESTING-STATUS.md`: was vor dem Release getestet wurde und was noch nicht.
+- **User manual (German)** – dieses Handbuch.
+
+Läuft eine **Testversion** (z. B. `0.12.0~rc4`), zeigt die Übersicht zusätzlich einen orangefarbenen Hinweis mit
+denselben Links. Sicherheitsprobleme bitte **nicht** als öffentliches Issue melden, sondern über *Security → Report
+a vulnerability* im GitHub-Repository.
 
 ### 2.3 Network Storage
 

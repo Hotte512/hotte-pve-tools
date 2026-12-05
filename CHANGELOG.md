@@ -51,6 +51,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Refuses private ranges, overlaps with host routes, other entries or 1:1 NAT, the uplink and networks containing the
   caller's address; preview and `rollback` (the snapshot includes `routes.sh`, revert re-runs it). GUI table *Routed
   public addresses (no NAT)* with guest settings in the preview.
+- **Feedback and test status.** `TESTING-STATUS.md` (per version: tested setup, what is not tested yet);
+  `packaging/release-notes.sh` adds it as `## Test status` with a request for feedback, the *What's new* window shows
+  it as its own tab. GitHub issue forms `bug_report.yml` and `test_feedback.yml` (+ `config.yml`: security reports
+  privately). Overview page: buttons *Report a problem*, *Give test feedback* (issue form with plugin and PVE version
+  prefilled via URL, opened in the browser only), *Test status*, *User manual*; a hint with the same links when a
+  test version (`~rcN`, `~betaN`, `~alphaN`) is installed.
 - **My addresses** (`GET`/`POST my-addresses`, `/etc/pve/homelab-tools/my-addresses.json`, cluster-wide): fixed
   addresses of the admin, stored once. Address fields (forward sources, access protection) get *Insert my addresses*,
   *Insert current IP* (client IP as seen by the host) and *Save as my addresses* (`PVE.homelab.addressField`).

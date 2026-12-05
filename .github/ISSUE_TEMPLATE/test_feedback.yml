@@ -1,0 +1,43 @@
+name: Give test feedback
+description: You tried a feature (e.g. from a test version) - tell us whether it worked. "It just worked" helps too!
+labels: [test feedback]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing! The list of features that still need testing is in [TESTING-STATUS.md](https://github.com/Hotte512/hotte-pve-tools/blob/main/TESTING-STATUS.md).
+        Please do not post passwords, keys, public IP addresses or host names you want to keep private.
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      placeholder: 0.12.0~rc4
+    validations:
+      required: true
+  - type: input
+    id: pve-version
+    attributes:
+      label: Proxmox VE version
+      placeholder: 9.3.1
+  - type: input
+    id: feature
+    attributes:
+      label: What did you test?
+      placeholder: e.g. Routed public addresses with a Hetzner subnet
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - Worked
+        - Worked, but something was unclear
+        - Did not work
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Your setup (single node / cluster, hoster), what you did, anything that was unclear or went wrong.
