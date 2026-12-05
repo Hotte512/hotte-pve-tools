@@ -129,6 +129,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Create NPMplus LXC: the SSH tunnel hint in the log showed the CT address with prefix (`-L 8081:10.0.0.2/24:81`).
 
 ### Changed
+- Docs: install instructions in README, HANDBUCH and MANUAL download the `.deb` of the release directly on the host
+  (`wget` + `apt install`) instead of naming the 0.10.0 package and GitHub Actions artifacts.
 - **Overview page redesigned:** version, update status and beta channel as small badges in one line (details as
   tooltips), *Update* only shown when an update exists, update settings (channel, daily check, usage count, GitHub
   note) in a gear menu, a one-line test-version banner, the tools as clickable tiles (only tabs the user can open), help

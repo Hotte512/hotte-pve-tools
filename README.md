@@ -69,10 +69,15 @@ More pictures and a description of every tab: [docs/MANUAL.md](docs/MANUAL.md) (
 **Recommended: Debian package** (re-applies the patches automatically after pve-manager updates):
 
 ```bash
-# hotte-pve-tools_<version>_all.deb from GitHub Actions (artifact) / Releases, or ./build-deb.sh
-apt install ./hotte-pve-tools_0.10.0_all.deb
-# Reload browser (Ctrl+Shift+R)
+# On the PVE host as root. Use the version of the latest release:
+# https://github.com/Hotte512/hotte-pve-tools/releases/latest
+wget https://github.com/Hotte512/hotte-pve-tools/releases/download/v0.12.0/hotte-pve-tools_0.12.0_all.deb
+apt install ./hotte-pve-tools_0.12.0_all.deb
+# Reload the browser (Ctrl+Shift+R)
 ```
+
+Later updates: *Hotte Lab Tools → Update* in the GUI (root@pam), or install the new `.deb` the same way.
+You can also build the package yourself with `./build-deb.sh` (file in `dist/`).
 
 **Manual:**
 

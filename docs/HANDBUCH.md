@@ -30,20 +30,29 @@ Technische Details: `README.md`, `docs/API.md`; Testablauf: `docs/TESTING.md`.
 Das Paket übersteht PVE-Updates: Wenn ein Update von `pve-manager` die gepatchten Dateien ersetzt, trägt das Paket
 die Patches automatisch wieder ein.
 
-1. Paket holen: auf GitHub unter *Actions → Build → letzter Lauf → Artifacts* (`hotte-pve-tools-deb`, ZIP mit der
-   `.deb`) oder bei einem Release unter *Releases*. Alternativ selbst bauen: `./build-deb.sh` im Plugin-Ordner auf
-   einem Debian/PVE-System, die Datei liegt dann in `dist/`.
-2. Auf den Host kopieren und installieren:
+Am einfachsten direkt auf dem Host (Shell als `root`, z. B. *Knoten → Shell*). Die Versionsnummer steht beim
+neuesten Release unter https://github.com/Hotte512/hotte-pve-tools/releases/latest:
+
+```bash
+wget https://github.com/Hotte512/hotte-pve-tools/releases/download/v0.12.0/hotte-pve-tools_0.12.0_all.deb
+apt install ./hotte-pve-tools_0.12.0_all.deb
+```
+
+Hat der Host keinen Zugang zu GitHub: die `.deb` im Browser bei *Releases* herunterladen, auf den Host kopieren und
+dort installieren:
 
 ```powershell
-scp hotte-pve-tools_0.10.0_all.deb root@192.168.1.10:/root/
+scp hotte-pve-tools_0.12.0_all.deb root@192.168.1.10:/root/
 ```
 ```bash
-apt install /root/hotte-pve-tools_0.10.0_all.deb
+apt install /root/hotte-pve-tools_0.12.0_all.deb
 ```
 
-Das Paket ruft dabei denselben Installer auf wie unten (mit allen Prüfungen). Update: neue `.deb` genauso
-installieren. Entfernen: `apt remove hotte-pve-tools` (Einstellungen bleiben erhalten, siehe 1.7).
+Alternativ selbst bauen: `./build-deb.sh` im Plugin-Ordner auf einem Debian/PVE-System, die Datei liegt dann in
+`dist/`.
+
+Das Paket ruft dabei denselben Installer auf wie unten (mit allen Prüfungen). Update: in der Übersicht mit *Update*
+(nur root@pam) oder die neue `.deb` genauso installieren. Entfernen: `apt remove hotte-pve-tools` (Einstellungen bleiben erhalten, siehe 1.7).
 
 Die Abschnitte 1.3 bis 1.4 beschreiben den Weg ohne Paket.
 
