@@ -51,6 +51,10 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 
 - **Fix:** *Add Host* with access list "none" was refused.
 
+- **Login protection: block more than the login port (optional).** In *Settings* a ban can now block all ports of
+  the node and/or the port forwards to your guests (e.g. NPMplus) for the banned address. Both are off by default:
+  with *all ports*, a typo that locks you out also takes away SSH. Your cluster nodes are never banned.
+
 ## [0.11.2] - 2026-12-04
 
 - **Security update.** A code review found several ways in which PVE users with limited rights (not `root@pam`) could

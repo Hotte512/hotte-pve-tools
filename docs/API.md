@@ -711,8 +711,11 @@ fail2ban per node (all calls are forwarded to `{node}`). Settings parameters (PO
 min, `bantime` 1-10080 min, `increment` (longer bans for repeat offenders, at most 1 week), `ignore_mine` (*my
 addresses*), `ignore_private` (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7, fe80::/10), `ignore` (more
 addresses/networks, comma or space separated, max. 32, nothing larger than /8 (IPv4) or /16 (IPv6); empty clears).
-Defaults: on, on, 5, 10, 60, on, on, on.
-Loopback and the addresses of the NPMplus CT on this node are always ignored. `ignoreip` is set per jail (`hotte-pve`,
+`all_ports` (a ban blocks every tcp/udp port of the host instead of the jail's port), `forwards` (a ban also blocks
+forwarded traffic of the address: port forwards/DNAT to guests, routed traffic; chain `f2b-forward` on the `forward`
+hook). Defaults: on, on, 5, 10, 60, on, on, on, off, off. A change of `all_ports`/`forwards` restarts fail2ban (bans
+are kept).
+Loopback, the addresses of the NPMplus CT on this node and the cluster node addresses are always ignored. `ignoreip` is set per jail (`hotte-pve`,
 `sshd`), not in `[DEFAULT]`. The filter only matches the first `rhost=` right after the `pvedaemon[pid]:` prefix, so
 logged user names cannot choose the address to ban. The `sshd` jail gets `journalmatch` with `_COMM=sshd-session`
 (OpenSSH 10). Writes run under the lock `/run/lock/hotte-pve-tools-login.lck`.

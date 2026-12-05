@@ -261,6 +261,13 @@ Login-Schutz (seit 2026-12-05, Nutzerwunsch, Block `# MODULE: Login Protection` 
 - `GET login-protection`: `recent_failures` (Adressen + probierte Benutzernamen) nur mit `Sys.Syslog` (`$rpcenv->check(..., 1)`),
   sonst `recent_failures_hidden`. Param `client`: die GUI holt `client_ip` aus `my-addresses` des eigenen Knotens (mit
   `proxyto` sähe der Zielknoten nur den weiterleitenden Knoten), ungültig → Aufrufer-Adresse.
+- **Bann-Umfang** (Nutzerwunsch 2026-12-05, beides optional, aus): `all_ports` → `nftables[type=allports]`, `forwards` →
+  zweite Aktion mit eigenem Set in Kette `f2b-forward` (Hook `forward`, nach DNAT, Quelle = Angreifer). Jede Variante hat
+  eigenes `actname` (`hotte-port`/`hotte-allports`/`hotte-forward`): fail2ban hält eine Aktion pro Name. **fail2ban 1.1
+  `reload` mit geänderten Aktionen ließ die Jails ohne wirksame Aktion (Schutz aus, auf dem Testhost gesehen)** →
+  `_lp_apply` vergleicht die `action`-Zeilen alt/neu und macht dann `systemctl restart fail2ban` (Bans aus der DB).
+  Aktionen starten bei fail2ban erst beim ersten Bann (`f2b-table` fehlt bis dahin). Cluster-Knoten-IPs
+  (`get_members`) stehen immer auf der Ausnahmeliste. Ohne Option bleibt `banaction` des Nutzers (Debian: nftables).
 - Bekannte Grenze (akzeptiert): CT mit DHCP → seine aktuelle Live-IP steht auf der Ausnahmeliste.
 - Uninstall des Plugins lässt fail2ban + Dateien aktiv (wie NAT). Testhost hat fail2ban seit 2026-12-05.
 - Ideen: Benachrichtigung bei Bann (PVE::Notify), Lockdown-Quelle = Meine Adressen.

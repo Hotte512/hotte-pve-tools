@@ -632,10 +632,17 @@ Port 8006) und für SSH. Wichtig für Knoten, die aus dem Internet erreichbar si
      eintragen.
    - *Failed logins until ban* / *Within* / *Ban for*: Standard 5 Fehlversuche in 10 Minuten → 60 Minuten Sperre.
      *Ban repeat offenders longer* verdoppelt die Sperre bei Wiederholungstätern (höchstens 1 Woche).
+   - *A ban blocks*: normalerweise nur den angegriffenen Port (8006 bzw. SSH). Optional:
+     - *All ports of this node*: die gesperrte Adresse erreicht keinen Dienst des Knotens mehr. Vorsicht: sperrst du
+       dich versehentlich selbst aus, ist auch SSH zu – dann hilft nur die Konsole des Hosters/IPMI.
+     - *Also forwarded traffic*: die Adresse erreicht auch weitergeleitete Dienste nicht mehr (Port-Weiterleitungen an
+       Gäste, z. B. 80/443 an NPMplus). Gäste direkt an einer Bridge ohne NAT erfasst das nur bei eingeschalteter
+       Proxmox-VE-Firewall.
+     Beides ist standardmäßig aus. Beim Umschalten startet fail2ban neu (bestehende Sperren bleiben).
    - *Never ban*: deine gespeicherten Adressen (*Meine Adressen*, siehe 2.9), private Netze (10.x, 172.16-31.x,
      192.168.x, 100.64.x, IPv6 fc00::/7 und fe80::/10) und weitere Adressen. Mit **Insert current IP** trägst du die
      Adresse ein, von der du gerade zugreifst. Bereiche größer als /8 (IPv4) bzw. /16 (IPv6) lehnt der Tab ab. Der
-     Knoten selbst (localhost) und der NPMplus-Container werden nie gesperrt.
+     Knoten selbst (localhost), der NPMplus-Container und die Knoten des Clusters werden nie gesperrt.
 3. Oben siehst du, ob fail2ban läuft, und je Schutz, wie viele Adressen gesperrt sind. Steht deine aktuelle Adresse
    nicht auf der Ausnahmeliste, zeigt der Tab eine Warnung.
 4. *Banned addresses*: gesperrte Adressen mit Ende der Sperre. **Unban** hebt eine Sperre auf, **Unban all** alle.

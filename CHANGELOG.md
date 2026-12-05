@@ -51,6 +51,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `/etc/pve/homelab-tools/login-protection/<node>.json`. Status: jails, banned addresses with end time, failed logins
   of the last 24 hours from the journal, warning if the browser's address could be banned. Saving *my addresses*
   re-applies the ignore list on every node that uses it.
+- **Login Protection: ban scope** (settings `all_ports`, `forwards`, both off by default): a ban can block every tcp/udp
+  port of the host (`nftables[type=allports]`) and/or forwarded traffic of the address (second nftables set in chain
+  `f2b-forward` on the `forward` hook of `inet f2b-table`: port forwards/DNAT to guests and routed traffic; bridged
+  guests only with br_netfilter, i.e. PVE firewall on). Each variant has its own `actname`; when the actions change
+  fail2ban is restarted instead of reloaded (fail2ban 1.1 `reload` leaves the jail without a working action). The
+  addresses of the cluster nodes (`PVE::Cluster::get_members`) are always on the ignore list.
 
 ### Security
 - An access list is only accepted together with a certificate and *Force SSL* (`proxy-route`, `proxy-pve-route`,

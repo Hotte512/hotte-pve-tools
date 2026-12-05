@@ -6366,7 +6366,7 @@ my @LP_PRIVATE = qw(10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::
 
 my $LP_DEFAULTS = {
     enabled => 1, ssh => 1, maxretry => 5, findtime => 10, bantime => 60, increment => 1,
-    ignore_mine => 1, ignore_private => 1, ignore => [],
+    ignore_mine => 1, ignore_private => 1, ignore => [], all_ports => 0, forwards => 0,
 };
 
 my $LP_PARAMS = {
@@ -6385,6 +6385,10 @@ my $LP_PARAMS = {
         description => 'Never ban private networks (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7, fe80::/10).' },
     ignore => { type => 'string', maxLength => 4096, optional => 1,
         description => 'More addresses/networks that are never banned, comma or space separated.' },
+    all_ports => { type => 'boolean', optional => 1,
+        description => 'A ban blocks every port of the host (tcp and udp), not only the protected one.' },
+    forwards => { type => 'boolean', optional => 1,
+        description => 'A ban also blocks forwarded traffic of the address (port forwards to guests, routed traffic).' },
 };
 
 sub _lp_config_file { my ($node) = @_; return "$LP_CONFIG_DIR/$node.json"; }
@@ -6397,7 +6401,7 @@ sub _lp_get_config {
     my $raw = -f $file ? eval { decode_json(file_get_contents($file)) } : undef;
     $raw = {} if ref($raw) ne 'HASH';
     my $cfg = { %$LP_DEFAULTS };
-    foreach my $k (qw(enabled ssh increment ignore_mine ignore_private)) {
+    foreach my $k (qw(enabled ssh increment ignore_mine ignore_private all_ports forwards)) {
         $cfg->{$k} = $raw->{$k} ? 1 : 0 if exists($raw->{$k});
     }
     foreach my $k (qw(maxretry findtime bantime)) {
@@ -6419,7 +6423,7 @@ sub _lp_merge_params {
     my ($node, $param) = @_;
     my $cfg = _lp_get_config($node);
     delete $cfg->{configured};
-    foreach my $k (qw(enabled ssh increment ignore_mine ignore_private)) {
+    foreach my $k (qw(enabled ssh increment ignore_mine ignore_private all_ports forwards)) {
         $cfg->{$k} = $param->{$k} ? 1 : 0 if defined($param->{$k});
     }
     foreach my $k (qw(maxretry findtime bantime)) {
@@ -6463,6 +6467,13 @@ sub _lp_proxy_ips {
     return [ grep { $_ ne '' && !$seen{$_}++ } map { $ips->{$_} // '' } qw(private_ip lan_ip) ];
 }
 
+# Addresses of the cluster nodes: a wrong ban (all ports, forwards) must never cut the cluster traffic.
+sub _lp_cluster_ips {
+    my $members = eval { PVE::Cluster::get_members() } // {};
+    return [] if ref($members) ne 'HASH';
+    return [ grep { defined && m!^[0-9A-Fa-f:.]+\z! } map { ref($_) eq 'HASH' ? $_->{ip} : undef } values %$members ];
+}
+
 # Effective ignore list (without the always-present loopback).
 sub _lp_ignore_list {
     my ($node, $cfg) = @_;
@@ -6471,6 +6482,7 @@ sub _lp_ignore_list {
     push @list, @{ _my_addresses() } if $cfg->{ignore_mine};
     push @list, @{ $cfg->{ignore} // [] };
     push @list, @{ _lp_proxy_ips($node) };
+    push @list, @{ _lp_cluster_ips() };
     my %seen;
     # only plain addresses/networks end up in the file
     return [ grep { m!^[0-9A-Fa-f:.]+(?:/[0-9]{1,3})?\z! && !$seen{lc($_)}++ } @list ];
@@ -6499,6 +6511,21 @@ sub _lp_jail_text {
     $common .= "bantime.increment = true\nbantime.maxtime = 1w\n" if $cfg->{increment};
     my $pve = $cfg->{enabled} ? 'true' : 'false';
     my $ssh = $cfg->{ssh} ? 'true' : 'false';
+    # Ban actions (fail2ban's nftables action, inet table f2b-table). Default: only the jail's port.
+    # all_ports: every tcp/udp port of the host. forwards: a second set in its own chain on the forward
+    # hook (after DNAT, the source is still the attacker) for port forwards and routed traffic.
+    my $action = '';
+    if ($cfg->{all_ports} || $cfg->{forwards}) {
+        # actname: one name per variant - fail2ban keeps one action per name and 'reload' does not
+        # restart an action whose name stays, so a changed variant must change the name.
+        my @a = $cfg->{all_ports}
+            ? ('nftables[actname=hotte-allports, type=allports, name=%(__name__)s, protocol="tcp,udp"]')
+            : ('nftables[actname=hotte-port, type=multiport, name=%(__name__)s, port="%(port)s", '
+                . 'protocol="%(protocol)s"]');
+        push @a, 'nftables[actname=hotte-forward, type=allports, name=%(__name__)s-fwd, protocol="tcp,udp", '
+            . 'chain=f2b-forward, chain_hook=forward]' if $cfg->{forwards};
+        $action = 'action = ' . join("\n         ", @a) . "\n";
+    }
     return <<"EOF";
 # Managed by Hotte Lab Tools for Proxmox VE - this file is overwritten.
 # Change the settings in the GUI: node -> Hotte Lab Tools -> Login Protection.
@@ -6511,15 +6538,15 @@ filter = $LP_JAIL
 port = 8006
 usedns = no
 ignoreip = $ignore
-${common}
+${action}${common}
 [sshd]
 enabled = $ssh
 backend = systemd
-# Debian's defaults-debian.conf matches only _COMM=sshd, but OpenSSH >= 9.8 logs failed logins
-# from sshd-session: without it the jail never sees a failure.
+# OpenSSH >= 9.8 logs failed logins from sshd-session; Debian's defaults-debian.conf finds them only
+# through the unit ssh.service (this is the default of Debian's filter.d/sshd.conf).
 journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd + _COMM=sshd-session
 ignoreip = $ignore
-${common}
+${action}${common}
 EOF
 }
 
@@ -6541,7 +6568,8 @@ sub _lp_apply {
         $old{$f} = -f $f ? file_get_contents($f) : undef;
     }
     PVE::Tools::file_set_contents($LP_FILTER_FILE, _lp_filter_text());
-    PVE::Tools::file_set_contents($LP_JAIL_FILE, _lp_jail_text($node, $cfg));
+    my $jail = _lp_jail_text($node, $cfg);
+    PVE::Tools::file_set_contents($LP_JAIL_FILE, $jail);
     eval { _lp_run([$LP_CLIENT, '--test'], 60) };
     if (my $err = $@) {
         foreach my $f (keys %old) {
@@ -6556,8 +6584,14 @@ sub _lp_apply {
     my $active = '';
     run_command(['systemctl', 'is-active', 'fail2ban.service'], outfunc => sub { $active = $_[0]; },
         errfunc => sub {}, noerr => 1, timeout => 10);
-    if ($active eq 'active') {
+    # fail2ban 1.1 'reload' drops removed actions but does not start changed ones (the jail ends up
+    # without a working action): a changed ban scope needs a restart (bans are restored from its db).
+    my $actions = sub { join("\n", grep { /^action = |^\s+nftables\[/ } split(/\n/, $_[0] // '')) };
+    my $changed = $actions->($old{$LP_JAIL_FILE}) ne $actions->($jail);
+    if ($active eq 'active' && !$changed) {
         _lp_run([$LP_CLIENT, 'reload'], 60);
+    } elsif ($active eq 'active') {
+        _lp_run(['systemctl', 'restart', 'fail2ban.service'], 90);
     } else {
         _lp_run(['systemctl', 'enable', '--now', 'fail2ban.service'], 60);
     }

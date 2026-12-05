@@ -95,6 +95,14 @@ Ext.define('PVE.homelab.LoginProtectionPanel', {
                 hints.push(PVE.homelab.hint(Ext.String.format(gettext('Your current address {0} is not on the never-ban list: after {1} wrong passwords you would lock yourself out for {2} minutes. Add it in "Settings" (Never ban) or save it as "my address".'),
                     d.client_ip, cfg.maxretry, cfg.bantime), 'warn'));
             }
+            if (d.managed) {
+                var scope = [cfg.all_ports ? gettext('all ports of this node') : gettext('the protected port')];
+                if (cfg.forwards) {
+                    scope.push(gettext('forwarded traffic'));
+                }
+                hints.push('<div style="color: #666; margin-top: 6px;">' + Ext.htmlEncode(
+                    Ext.String.format(gettext('A ban blocks: {0}.'), scope.join(' + '))) + '</div>');
+            }
             hints.push('<div style="color: #666; margin-top: 6px;">' + Ext.htmlEncode(gettext(
                 'Locked out? On the console or via SSH: fail2ban-client unban --all. Behind the reverse proxy (NPMplus) Proxmox VE sees the proxy as client: its addresses are never banned, so logins through the proxy are not limited here. fail2ban works per node: set it up on every node reachable from outside.')) + '</div>');
 
@@ -147,6 +155,11 @@ Ext.define('PVE.homelab.LoginProtectionPanel', {
                 num('findtime', gettext('Within (minutes)'), 1, 1440),
                 num('bantime', gettext('Ban for (minutes)'), 1, 10080),
                 check('increment', gettext('Ban repeat offenders longer (doubling, at most 1 week)')),
+                { xtype: 'displayfield', fieldLabel: gettext('A ban blocks'), value: gettext('the protected port (8006 or SSH), optionally also:') },
+                check('all_ports', gettext('All ports of this node (tcp and udp)'),
+                    gettext('A banned address cannot reach any service of the host. If you lock yourself out, SSH is blocked too: only the console helps then.')),
+                check('forwards', gettext('Also forwarded traffic (port forwards to guests, routed traffic)'),
+                    gettext('Port forwards (e.g. 80/443 to NPMplus) bypass the host ports: with this the banned address cannot reach the forwarded services either. Guests on a bridge without NAT are only covered when the Proxmox VE firewall is on.')),
                 { xtype: 'displayfield', fieldLabel: gettext('Never ban'), value: '' },
                 check('ignore_mine', gettext("My addresses (stored with 'Save as my addresses')")),
                 check('ignore_private', gettext('Private networks (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7, fe80::/10)'),
@@ -158,7 +171,7 @@ Ext.define('PVE.homelab.LoginProtectionPanel', {
                 }),
                 {
                     xtype: 'component', margin: '0 0 0 155', style: 'color: #666; font-size: 0.9em;',
-                    html: Ext.htmlEncode(gettext('Always never banned: localhost and the NPMplus container on this node. A ban blocks the port of the jail (8006 or SSH) for that address via nftables.')),
+                    html: Ext.htmlEncode(gettext('Always never banned: localhost, the NPMplus container on this node and the cluster nodes. Bans use nftables (Debian default of fail2ban).')),
                 },
             ], install ? gettext('Install and enable') : gettext('Save and apply'), function(values, win) {
                 values.ignore = values.ignore || '';
