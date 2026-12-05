@@ -543,7 +543,7 @@ checked with `nft -c` and only saved if it applies.
 
 ### `GET nat-status` — `Sys.Audit`
 
-`{ forwards[], masquerade[], applied, nft_installed, ip_forward, interfaces[{ name, ips[], default_route }], presets[],
+`{ forwards[], onetoone[], masquerade[], applied, nft_installed, ip_forward, interfaces[{ name, ips[], default_route }], presets[],
 hairpin, ipv6_forward, ipv6_uplink, ipv6_forward_active, external[], external_errors[] }`
 
 `external[]` lists **DNAT rules outside the plugin** (read only, never changed): IPv4 `nat` table of
@@ -580,6 +580,33 @@ uplink forward and applies it with `rollback=60`.
 Changes the allowed sources of an existing forward (empty = from everywhere) and applies the rules.
 
 ### `DELETE nat-forward` — parameter `id`
+
+### `POST nat-onetoone` — `Sys.Modify`
+
+**1:1 NAT** for an additional public IPv4 (e.g. a Hetzner additional IP routed to the host's main address): all ports
+and protocols of `public_ip` go to `to_ip`, and the guest's outgoing traffic leaves with `public_ip` instead of the
+host address.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `iface` | string | yes | interface the additional address arrives on (usually the uplink, e.g. `vmbr0`) |
+| `public_ip` | string | yes | additional public IPv4 |
+| `to_ip` | string | yes | private IPv4 of the guest |
+| `comment` | string | no | |
+| `preview` | boolean | no | dry run: `{ preview: 1, rules[], uplink, external[], local[], masquerade, hairpin, forwards_on_iface, message }` |
+| `force` | boolean | no | allow an address that is also configured on the host (`local[]` names the interfaces) |
+| `ignore_external` | boolean | no | add it although DNAT rules outside the plugin exist on the interface (`external[]`) |
+| `rollback` | integer | no | as for `nat-forward`; the GUI sends `rollback=60` on the uplink |
+
+Rules (table `ip pve_homelab_nat`): `iifname <if> ip daddr <public> dnat to <guest>` **before** the port forwards
+(port forwards to the main address keep working, the additional address never reaches them), `ip saddr <guest>
+oifname <if> snat to <public>` **before** the masquerade rules, and with the hairpin option
+`iifname != <if> ip daddr <public> dnat to <guest>`. Refused: the main address of the default-route interface, a
+public or guest address that is already mapped. Each entry in `nat-status` `onetoone[]`:
+`{ id, iface, public_ip, to_ip, comment, enabled }`. The host firewall does not filter this traffic (forwarded, not
+for the host): use the PVE firewall of the guest or a firewall inside the guest.
+
+### `DELETE nat-onetoone` — parameter `id`
 
 ### `POST nat-masquerade` — parameters `source` (CIDR), `oif`, `comment`
 

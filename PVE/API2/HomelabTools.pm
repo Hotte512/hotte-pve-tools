@@ -131,6 +131,7 @@ __PACKAGE__->register_method({
             { subdir => 'host-backup-key' },
             { subdir => 'nat-status' },
             { subdir => 'nat-forward' },
+            { subdir => 'nat-onetoone' },
             { subdir => 'nat-masquerade' },
             { subdir => 'nat-options' },
             { subdir => 'my-addresses' },
@@ -3676,6 +3677,7 @@ sub _nat_get_config {
     $cfg = {} if ref($cfg) ne 'HASH';
     $cfg->{forwards} //= [];
     $cfg->{masquerade} //= [];
+    $cfg->{onetoone} = [] if ref($cfg->{onetoone}) ne 'ARRAY';
     $cfg->{options} = {} if ref($cfg->{options}) ne 'HASH';
     return $cfg;
 }
@@ -3927,10 +3929,44 @@ sub _nat_external_overlaps {
     return \@list;
 }
 
+# 1:1 NAT entries as they end up in the ruleset; the values come from the JSON config, so they are
+# checked again here.
+sub _nat_onetoone_list {
+    my ($cfg) = @_;
+    my @list;
+    foreach my $o (@{ $cfg->{onetoone} // [] }) {
+        next if ref($o) ne 'HASH' || (defined($o->{enabled}) && !$o->{enabled});
+        foreach my $k (qw(public_ip to_ip)) {
+            die "Invalid address in 1:1 NAT entry $o->{id}.\n" if ($o->{$k} // '') !~ /^\d{1,3}(?:\.\d{1,3}){3}\z/;
+        }
+        die "Invalid interface in 1:1 NAT entry $o->{id}.\n" if ($o->{iface} // '') !~ $nat_iface_re;
+        die "Invalid id in 1:1 NAT entry.\n" if ($o->{id} // '') !~ /^\d{1,6}\z/;
+        push @list, $o;
+    }
+    return \@list;
+}
+
 sub _nat_ruleset {
     my ($cfg, $hairpin_ips) = @_;
     my $q = sub { my $c = shift // ''; $c =~ s/"//g; return qq("$c"); };
     my @pre;
+    my @post1;
+    # 1:1 NAT first: the port forwards match the incoming interface without a destination address
+    # and would otherwise catch traffic to the additional address as well.
+    my $one = _nat_onetoone_list($cfg);
+    foreach my $o (@$one) {
+        my $c = join(' ', grep { length } ('1to1', $o->{id}, $o->{comment}));
+        push @pre, "        iifname " . $q->($o->{iface}) . " ip daddr $o->{public_ip} dnat to $o->{to_ip}"
+            . " comment " . $q->($c);
+        push @post1, "        ip saddr $o->{to_ip} oifname " . $q->($o->{iface}) . " snat to $o->{public_ip}"
+            . " comment " . $q->("1to1-snat $o->{id}");
+    }
+    if ($cfg->{options}->{hairpin}) {
+        foreach my $o (@$one) {
+            push @pre, "        iifname != " . $q->($o->{iface}) . " ip daddr $o->{public_ip} dnat to $o->{to_ip}"
+                . " comment " . $q->("1to1-hairpin $o->{id}");
+        }
+    }
     foreach my $f (@{ $cfg->{forwards} }) {
         next if defined($f->{enabled}) && !$f->{enabled};
         my $l4 = $f->{proto} eq 'both' ? 'meta l4proto { tcp, udp }' : "meta l4proto $f->{proto}";
@@ -3938,7 +3974,7 @@ sub _nat_ruleset {
         push @pre, "        iifname " . $q->($f->{iface}) . _nat_saddr_match($f) . " $l4 th dport $f->{dport} dnat to $to"
             . " comment " . $q->(join(' ', grep { length } ('fwd', $f->{id}, $f->{comment})));
     }
-    my @post;
+    my @post = @post1; # 1:1 SNAT before the masquerade of the guest network
     foreach my $m (@{ $cfg->{masquerade} }) {
         push @post, "        ip saddr $m->{source} oifname " . $q->($m->{oif}) . " masquerade"
             . " comment " . $q->(join(' ', grep { length } ('masq', $m->{id}, $m->{comment})));
@@ -4007,7 +4043,7 @@ sub _nat_apply {
     my ($cfg) = @_;
     _nat_apply_ipv6($cfg);
     die "nftables is not installed (apt install nftables).\n" if !-x $NFT;
-    my $active = @{ $cfg->{forwards} } || @{ $cfg->{masquerade} };
+    my $active = @{ $cfg->{forwards} } || @{ $cfg->{masquerade} } || @{ $cfg->{onetoone} // [] };
     my $unit = "/etc/systemd/system/$NAT_UNIT.service";
 
     if (!$active) {
@@ -4127,6 +4163,7 @@ __PACKAGE__->register_method({
             external_errors => $ext->{errors},
             forwards     => $cfg->{forwards},
             masquerade   => $cfg->{masquerade},
+            onetoone     => $cfg->{onetoone},
             applied      => $applied,
             nft_installed => -x $NFT ? 1 : 0,
             ip_forward   => $fwd eq '1' ? 1 : 0,
@@ -4351,6 +4388,146 @@ __PACKAGE__->register_method({
             die "Port forward $param->{id} not found.\n" if @{ $cfg->{forwards} } == $before;
         });
         return { success => 1, message => "Port forward removed." };
+    },
+});
+
+# ============================================================
+# POST /api2/json/nodes/{node}/homelab-tools/nat-onetoone
+# 1:1 NAT: an additional public IPv4 of the host goes completely (all ports) to one guest, and the
+# guest's outgoing traffic leaves with that address. The guest keeps its private address.
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'nat_onetoone_add',
+    path      => 'nat-onetoone',
+    method    => 'POST',
+    proxyto   => 'node',
+    protected => 1,
+    description => 'Map an additional public IPv4 1:1 (all ports, both directions) to a guest IP and apply the rules.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            iface => { type => 'string', maxLength => 15, description => 'Interface the additional address arrives on (e.g. vmbr0).' },
+            public_ip => { type => 'string', maxLength => 15, description => 'Additional public IPv4 address.' },
+            to_ip => { type => 'string', maxLength => 15, description => 'Private IPv4 of the guest.' },
+            comment => { type => 'string', optional => 1, maxLength => 64 },
+            preview => { type => 'boolean', optional => 1, default => 0,
+                description => 'Only return the nftables rules that would be added, change nothing.' },
+            force => { type => 'boolean', optional => 1, default => 0,
+                description => 'Allow an address that is also configured on the host (all its ports go to the guest).' },
+            ignore_external => { type => 'boolean', optional => 1, default => 0,
+                description => 'Add the entry although DNAT rules outside the plugin exist on the interface.' },
+            rollback => { type => 'integer', minimum => 0, maximum => 600, optional => 1, default => 0,
+                description => 'Revert automatically after this many seconds unless confirmed with safe-confirm. 0 = no rollback.' },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        die "Invalid interface '$param->{iface}'.\n" if $param->{iface} !~ $nat_iface_re;
+        _nat_check_ipv4($param->{public_ip}, 0);
+        _nat_check_ipv4($param->{to_ip}, 0);
+        die "Public and guest address must differ.\n" if $param->{public_ip} eq $param->{to_ip};
+        my $comment = $param->{comment} // '';
+        die "Comment may only contain letters, digits and ' _.,:()/+-'.\n" if $comment !~ $nat_comment_re;
+
+        # An address of the host itself would send all its ports (SSH, GUI) to the guest. The main
+        # address of the default-route interface is refused, other host addresses need 'force'.
+        my $ifs = _host_ipv4_ifaces();
+        my ($uplink) = grep { $_->{default_route} } @$ifs;
+        my $is_uplink = $uplink && $uplink->{name} eq $param->{iface} ? 1 : 0;
+        my $main = $uplink && @{ $uplink->{ips} } ? (split('/', $uplink->{ips}->[0]))[0] : '';
+        die "$param->{public_ip} is the main address of this host ($uplink->{name}): all its ports, also SSH and"
+            . " the GUI, would go to the guest.\n" if $main ne '' && $param->{public_ip} eq $main;
+        my @local = map { $_->{name} } grep { my $i = $_; grep { (split('/', $_))[0] eq $param->{public_ip} } @{ $i->{ips} } } @$ifs;
+
+        my $external = _nat_external_overlaps($param->{iface}, [{ proto => 'both', dport => '1-65535' }]);
+
+        my $add = sub {
+            my $cfg = shift;
+            foreach my $o (@{ $cfg->{onetoone} }) {
+                die "$param->{public_ip} is already mapped (to $o->{to_ip}).\n" if $o->{public_ip} eq $param->{public_ip};
+                die "$param->{to_ip} already has the additional address $o->{public_ip}.\n" if $o->{to_ip} eq $param->{to_ip};
+            }
+            my $id = _nat_next_id($cfg->{onetoone});
+            push @{ $cfg->{onetoone} }, {
+                id => $id, iface => $param->{iface}, public_ip => $param->{public_ip}, to_ip => $param->{to_ip},
+                comment => $comment, enabled => 1,
+            };
+            return $id;
+        };
+
+        if ($param->{preview}) {
+            my $cfg = _nat_get_config($param->{node});
+            my $id = $add->($cfg);
+            my $pub = {};
+            if ($cfg->{options}->{hairpin}) {
+                foreach my $i (@$ifs) { $pub->{ $i->{name} } = [map { (split('/', $_))[0] } @{ $i->{ips} }]; }
+            }
+            my @lines = grep { /comment "1to1(?:-snat|-hairpin)? (\d+)\b/ && $1 == $id } split(/\n/, _nat_ruleset($cfg, $pub));
+            s/^\s+// foreach @lines;
+            my @fwd = grep { $_->{iface} eq $param->{iface} } @{ $cfg->{forwards} };
+            return {
+                success => 1, preview => 1, rules => \@lines, uplink => $is_uplink, external => $external,
+                local => \@local, masquerade => scalar(@{ $cfg->{masquerade} }) ? 1 : 0,
+                hairpin => $cfg->{options}->{hairpin} ? 1 : 0, forwards_on_iface => scalar(@fwd),
+                message => "1:1 NAT $param->{public_ip} <-> $param->{to_ip} would be added.",
+            };
+        }
+        die "$param->{public_ip} is also configured on the host (" . join(', ', @local) . "): all its ports would go to"
+            . " the guest. Use 'force' to do it anyway.\n" if @local && !$param->{force};
+        die "DNAT rules outside the plugin exist on $param->{iface}: " . join('; ', @$external)
+            . ". They may catch traffic to the additional address. Use 'ignore_external' to add it anyway.\n"
+            if @$external && !$param->{ignore_external};
+
+        my $rb = $param->{rollback}
+            ? _safe_begin('nat', $param->{node}, "1:1 NAT $param->{public_ip} on $param->{iface}", $param->{rollback})
+            : undef;
+        eval { _nat_update($param->{node}, sub { $add->(shift) }) };
+        if (my $err = $@) {
+            _safe_discard($rb->{id}) if $rb;
+            die $err;
+        }
+        return {
+            success => 1, rollback => $rb,
+            message => "1:1 NAT $param->{public_ip} <-> $param->{to_ip} added and applied.",
+        };
+    },
+});
+
+# ============================================================
+# DELETE /api2/json/nodes/{node}/homelab-tools/nat-onetoone
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'nat_onetoone_delete',
+    path      => 'nat-onetoone',
+    method    => 'DELETE',
+    proxyto   => 'node',
+    protected => 1,
+    description => 'Delete a 1:1 NAT entry and apply the rules.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            id => { type => 'integer', minimum => 1 },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        _nat_update($param->{node}, sub {
+            my $cfg = shift;
+            my $before = @{ $cfg->{onetoone} };
+            $cfg->{onetoone} = [grep { $_->{id} != $param->{id} } @{ $cfg->{onetoone} }];
+            die "1:1 NAT entry $param->{id} not found.\n" if @{ $cfg->{onetoone} } == $before;
+        });
+        return { success => 1, message => '1:1 NAT entry removed.' };
     },
 });
 

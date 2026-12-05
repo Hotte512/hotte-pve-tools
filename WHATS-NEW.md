@@ -55,6 +55,11 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
   the node and/or the port forwards to your guests (e.g. NPMplus) for the banned address. Both are off by default:
   with *all ports*, a typo that locks you out also takes away SSH. Your cluster nodes are never banned.
 
+- **Additional public IP for a guest (1:1 NAT).** Booked an extra IP address, e.g. at Hetzner? *Port Forwarding →
+  1:1 NAT → Add* sends all traffic for this address to one guest in your private network, and the guest uses it to
+  reach the internet. No virtual MAC needed. The guest is then fully reachable from the internet - switch on its
+  firewall.
+
 ## [0.11.2] - 2026-12-04
 
 - **Security update.** A code review found several ways in which PVE users with limited rights (not `root@pam`) could

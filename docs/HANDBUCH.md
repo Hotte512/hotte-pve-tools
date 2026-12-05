@@ -495,6 +495,20 @@ Für Gäste in einem privaten Netz hinter einer öffentlichen IP, z. B. ein Root
   (TCP 22, 8006, 3128, 5900-5999, 60000-60050 – auch als Teil eines Bereichs), werden dort abgelehnt; nur mit dem
   Haken *I know what I am doing* möglich. Tipp: SSH eines Gastes z. B. über das Preset *SSH on 2222 → 22*.
 
+**Zusätzliche öffentliche IP (1:1 NAT)**, z. B. eine bei Hetzner gebuchte Zusatz-IP: Tabelle *1:1 NAT (additional
+public IPs)* → **Add**. Eingehende Schnittstelle (meist `vmbr0`), die Zusatz-IP und die private IP des Gastes (über
+*Guest*/*Guest address* auswählbar). Dann gehen **alle Ports** der Zusatz-IP an diesen Gast, und der Gast geht mit der
+Zusatz-IP ins Internet (statt mit der Haupt-IP des Hosts). Der Gast bleibt im privaten Netz (Gateway = Host), eine
+virtuelle MAC ist nicht nötig. Voraussetzungen:
+- Der Provider leitet die Zusatz-IP an den Host (bei Hetzner Dedicated ist das bei Zusatz-IPs ohne eigene MAC so).
+  Die Zusatz-IP **nicht** zusätzlich am Host eintragen – sonst landet sie beim Host (das Plugin fragt dann nach).
+- Masquerading für das private Netz und – falls Gäste die Zusatz-IP von innen erreichen sollen – *Hairpin NAT*.
+- Der Gast ist mit allen Ports offen im Internet: Firewall im Gast oder Gast-Firewall in PVE einschalten. Die
+  Firewall des Hosts filtert diesen Verkehr nicht.
+
+Abgelehnt werden die Haupt-IP des Hosts und doppelte Zuordnungen (eine Zusatz-IP je Gast). Auf dem Uplink gibt es wie
+bei Weiterleitungen Vorschau und 60-Sekunden-Countdown. Portweiterleitungen auf die Haupt-IP gelten weiter.
+
 **Weiterleitungen außerhalb des Plugins** (z. B. von Hand gesetzte `post-up iptables -t nat ... -j DNAT`-Zeilen in
 `/etc/network/interfaces`, andere nftables-Tabellen) erkennt das Plugin und zeigt sie in der Tabelle *Port forwards
 outside this plugin (read only)* mit einem Hinweis oben. Es ändert oder löscht sie nie. Willst du denselben Port

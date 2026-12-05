@@ -37,6 +37,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   stays unrestricted; IPv6 and `/0` refused, host bits cleared). Port Forwarding shows a *From* column and an *Allowed
   sources* button. `proxy-forward` takes `sources` for port 443 (80 stays open for Let's Encrypt); the admin UI forward
   has the field too.
+- **Port Forwarding: 1:1 NAT for additional public IPv4 addresses** (e.g. a Hetzner additional IP routed to the
+  host). `POST`/`DELETE nat-onetoone`, `nat-status` returns `onetoone[]` (stored in `nat/<node>.json`). Rules in
+  `ip pve_homelab_nat`: DNAT `iifname <if> ip daddr <public>` before the port forwards, SNAT `ip saddr <guest> oifname
+  <if>` before masquerade, hairpin DNAT with the hairpin option. The main address of the default-route interface and
+  duplicate public/guest addresses are refused, host addresses need `force`, external DNAT rules on the interface
+  `ignore_external`; preview and `rollback` like `nat-forward`. GUI table *1:1 NAT (additional public IPs)* with guest
+  picker, preview and 60 s rollback on the uplink.
 - **My addresses** (`GET`/`POST my-addresses`, `/etc/pve/homelab-tools/my-addresses.json`, cluster-wide): fixed
   addresses of the admin, stored once. Address fields (forward sources, access protection) get *Insert my addresses*,
   *Insert current IP* (client IP as seen by the host) and *Save as my addresses* (`PVE.homelab.addressField`).

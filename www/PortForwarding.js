@@ -50,6 +50,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                     me.status = d;
                     view.down('#fwdGrid').getStore().loadData(d.forwards || []);
                     view.down('#masqGrid').getStore().loadData(d.masquerade || []);
+                    view.down('#o2oGrid').getStore().loadData(d.onetoone || []);
                     var ext = view.down('#extGrid');
                     ext.getStore().loadData(d.external || []);
                     ext.setHidden(!(d.external || []).length);
@@ -63,7 +64,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
 
         renderStatus: function(d) {
             var html = ['<div style="display: flex; gap: 12px; flex-wrap: wrap;">'];
-            var active = (d.forwards || []).length || (d.masquerade || []).length;
+            var active = (d.forwards || []).length || (d.masquerade || []).length || (d.onetoone || []).length;
             html.push(PVE.homelab.card(gettext('NAT rules'),
                 active ? (d.applied ? gettext('active') : gettext('not loaded!')) : gettext('none'),
                 'fa-random', active ? (d.applied ? '#27ae60' : '#e74c3c') : '#999'));
@@ -372,6 +373,140 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                 });
         },
 
+        // 1:1 NAT: an additional public IPv4 goes completely to one guest (preview, then rollback on the uplink)
+        onAddOneToOne: function() {
+            var me = this;
+            var ifs = me.ifaceItems();
+            PVE.homelab.formWindow(gettext('Add 1:1 NAT (additional public IP)'), 620, [
+                {
+                    xtype: 'component',
+                    html: '<div style="color: #666; margin-bottom: 10px;">' +
+                        gettext('All traffic to the additional address goes to the guest (all ports), and the guest\'s outgoing traffic leaves with this address. The guest keeps its private IP. Your provider must route the address to this host (e.g. Hetzner: additional IP without a separate MAC). Do not add the address to the host\'s network configuration.') +
+                        '</div>',
+                },
+                { xtype: 'proxmoxKVComboBox', name: 'iface', fieldLabel: gettext('Incoming interface'), comboItems: ifs.items, value: ifs.def, editable: true, allowBlank: false },
+                { xtype: 'textfield', name: 'public_ip', fieldLabel: gettext('Additional public IP'), allowBlank: false, emptyText: '203.0.113.20', vtype: 'IPAddress' },
+                {
+                    xtype: 'combobox', itemId: 'guestPick', fieldLabel: gettext('Guest'), submitValue: false,
+                    editable: false, queryMode: 'local', valueField: 'vmid', displayField: 'label',
+                    emptyText: gettext('Loading guests...'), disabled: true,
+                    store: { fields: ['vmid', 'label', 'icon', 'ips'], data: [] },
+                    tpl: Ext.create('Ext.XTemplate',
+                        '<tpl for="."><div class="x-boundlist-item"><i class="fa {icon}"></i> {label:htmlEncode}</div></tpl>'),
+                    listeners: {
+                        afterrender: function(f) { me.loadGuestPicker(f); },
+                        select: function(f, rec) { me.onGuestPicked(f, rec); },
+                    },
+                },
+                {
+                    xtype: 'combobox', itemId: 'ipPick', fieldLabel: gettext('Guest address'), submitValue: false,
+                    editable: false, queryMode: 'local', valueField: 'ip', displayField: 'label',
+                    emptyText: gettext('Select a guest first'), disabled: true,
+                    store: { fields: ['ip', 'label'], data: [] },
+                    listeners: {
+                        select: function(f, rec) { f.up('form').down('[name=to_ip]').setValue(rec.get('ip')); },
+                    },
+                },
+                { xtype: 'textfield', name: 'to_ip', fieldLabel: gettext('Guest IP (private)'), allowBlank: false, emptyText: '10.10.10.2', vtype: 'IPAddress' },
+                { xtype: 'textfield', name: 'comment', fieldLabel: gettext('Comment'), maxLength: 64, regex: /^[A-Za-z0-9 _.,:()/+-]*$/ },
+            ], gettext('Preview'), function(values, win) {
+                win.mask(gettext('Please wait...'));
+                Proxmox.Utils.API2Request({
+                    url: me.api('nat-onetoone'),
+                    method: 'POST',
+                    params: Ext.apply({ preview: 1 }, values),
+                    failure: function(r) {
+                        win.unmask();
+                        Ext.Msg.alert(gettext('Error'), r.htmlStatus);
+                    },
+                    success: function(r) {
+                        win.close();
+                        me.previewOneToOne(values, r.result.data || {});
+                    },
+                });
+            });
+        },
+
+        previewOneToOne: function(values, d) {
+            var me = this;
+            var local = d.local || [];
+            var external = d.external || [];
+            var warnings = [];
+            var level = 'info';
+            if (local.length) {
+                level = 'error';
+                warnings.push(Ext.String.format(gettext('{0} is also configured on the host ({1}): all its ports, also SSH and the GUI on this address, would go to the guest.'), values.public_ip, local.join(', ')));
+            }
+            if (external.length) {
+                level = level === 'error' ? level : 'warn';
+                warnings.push(Ext.String.format(gettext('DNAT rules outside this plugin exist on {0}: {1}. They may catch traffic to the additional address.'), values.iface, external.join('; ')));
+            }
+            warnings.push(gettext('The guest is reachable from the internet on all ports: protect it, e.g. with the Proxmox VE firewall on its network device.'));
+            if (!d.hairpin) {
+                warnings.push(gettext('Other guests reach it via the additional address only with hairpin NAT (Options).'));
+            }
+            if (d.uplink) {
+                warnings.push(gettext('After applying you have 60 seconds to confirm that the host is still reachable; otherwise the entry is removed automatically.'));
+            }
+            PVE.homelab.previewWindow({
+                title: gettext('1:1 NAT: preview'),
+                intro: gettext('These nftables rules will be added:'),
+                lines: d.rules || [],
+                warning: warnings.join(' '),
+                warnLevel: level,
+                forceLabel: local.length ? gettext('I know what I am doing: map this host address anyway')
+                    : external.length ? gettext('Add it anyway (the external rules stay)') : undefined,
+                onApply: function(pwin, force) {
+                    var extra = {};
+                    if (force && local.length) { extra.force = 1; }
+                    if (force && external.length) { extra.ignore_external = 1; }
+                    if (d.uplink) { extra.rollback = 60; }
+                    PVE.homelab.request({
+                        url: me.api('nat-onetoone'),
+                        params: Ext.apply(extra, values),
+                        win: pwin,
+                        success: function(data) {
+                            me.setStatus(PVE.homelab.resultHtml(true, data.message));
+                            me.load();
+                            if (data.rollback) {
+                                PVE.homelab.safeConfirm(data.rollback, {
+                                    title: gettext('Keep the 1:1 NAT?'),
+                                    text: data.message,
+                                    onDone: function(result) {
+                                        if (result !== 'kept') {
+                                            me.setStatus(PVE.homelab.resultHtml(false, gettext('1:1 NAT reverted.')));
+                                        }
+                                        me.load();
+                                    },
+                                });
+                            }
+                        },
+                    });
+                },
+            });
+        },
+
+        onDeleteOneToOne: function() {
+            var me = this;
+            var rec = me.getView().down('#o2oGrid').getSelection()[0];
+            if (!rec) { return; }
+            Ext.Msg.confirm(gettext('Delete 1:1 NAT'),
+                Ext.String.format(gettext('Remove {0} <-> {1}? The guest is no longer reachable via this address and goes out via the normal masquerading again.'),
+                    Ext.htmlEncode(rec.data.public_ip), Ext.htmlEncode(rec.data.to_ip)),
+                function(btn) {
+                    if (btn !== 'yes') { return; }
+                    PVE.homelab.request({
+                        url: me.api('nat-onetoone'),
+                        method: 'DELETE',
+                        params: { id: rec.data.id },
+                        success: function(data) {
+                            me.setStatus(PVE.homelab.resultHtml(true, data.message));
+                            me.load();
+                        },
+                    });
+                });
+        },
+
         onAddMasq: function() {
             var me = this;
             var ifs = me.ifaceItems();
@@ -520,6 +655,30 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                             : '<span style="color: #999;">' + gettext('everywhere') + '</span>';
                     },
                 },
+                { text: gettext('Comment'), dataIndex: 'comment', flex: 1, renderer: Ext.htmlEncode },
+            ],
+        },
+        {
+            xtype: 'grid',
+            itemId: 'o2oGrid',
+            title: gettext('1:1 NAT (additional public IPs)'),
+            minHeight: 110,
+            maxHeight: 220,
+            scrollable: true,
+            emptyText: gettext('No additional public IPs. An additional IPv4 from your provider can go completely to one guest.'),
+            viewConfig: { deferEmptyText: false },
+            store: { fields: ['id', 'iface', 'public_ip', 'to_ip', 'comment'], data: [] },
+            tbar: [
+                { text: gettext('Add'), iconCls: 'fa fa-plus', handler: 'onAddOneToOne' },
+                { text: gettext('Delete'), iconCls: 'fa fa-trash-o', itemId: 'o2oDel', disabled: true, handler: 'onDeleteOneToOne' },
+            ],
+            listeners: {
+                selectionchange: function(sm, sel) { this.down('#o2oDel').setDisabled(!sel.length); },
+            },
+            columns: [
+                { text: gettext('Interface'), dataIndex: 'iface', width: 110, renderer: Ext.htmlEncode },
+                { text: gettext('Public IP'), dataIndex: 'public_ip', width: 160, renderer: Ext.htmlEncode },
+                { text: gettext('Guest'), dataIndex: 'to_ip', width: 160, renderer: Ext.htmlEncode },
                 { text: gettext('Comment'), dataIndex: 'comment', flex: 1, renderer: Ext.htmlEncode },
             ],
         },
