@@ -60,6 +60,11 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
   reach the internet. No virtual MAC needed. The guest is then fully reachable from the internet - switch on its
   firewall.
 
+- **Additional IPs or a subnet used directly by guests (routing).** *Port Forwarding → Routed public addresses → Add*
+  routes an extra IP or a whole subnet from your provider to your private network. The guest then uses the public
+  address itself (good for mail servers or VPNs). The preview shows the guest settings. The guest is fully reachable
+  from the internet - switch on its firewall.
+
 ## [0.11.2] - 2026-12-04
 
 - **Security update.** A code review found several ways in which PVE users with limited rights (not `root@pam`) could

@@ -509,6 +509,24 @@ virtuelle MAC ist nicht nötig. Voraussetzungen:
 Abgelehnt werden die Haupt-IP des Hosts und doppelte Zuordnungen (eine Zusatz-IP je Gast). Auf dem Uplink gibt es wie
 bei Weiterleitungen Vorschau und 60-Sekunden-Countdown. Portweiterleitungen auf die Haupt-IP gelten weiter.
 
+**Zusatz-IP oder Subnetz direkt für Gäste (Routing, ohne NAT)**: Tabelle *Routed public addresses (no NAT)* →
+**Add**. Adresse (`203.0.113.20`) oder Netz (`203.0.113.16/29`, /24 bis /32) und die Bridge der Gäste (z. B. `vmbr1`
+aus dem Network Wizard). Der Host leitet die Adressen dann an diese Bridge weiter; der Gast verwendet die öffentliche
+Adresse selbst und sieht sie auch (wichtig z. B. für Mailserver, VPN, VoIP). Bei einem Subnetz sind alle Adressen
+nutzbar, keine virtuelle MAC nötig. Gast-Einstellungen (zeigt auch die Vorschau):
+- IPv4 `203.0.113.20/32`, Gateway = Adresse des Hosts auf der Bridge (z. B. `10.10.10.1`).
+- Container in Proxmox VE: einfach so eintragen, PVE setzt die nötige Route selbst. VM: im Gast das Gateway als
+  „on-link“ eintragen (Netplan `on-link: true`, `ip route add 10.10.10.1 dev eth0` + `default via 10.10.10.1`).
+- Der Gast ist mit allen Ports offen im Internet – Firewall im Gast oder Gast-Firewall in PVE einschalten.
+
+Voraussetzung wie bei 1:1 NAT: Der Provider routet die Adressen an den Host (Hetzner Dedicated: Zusatz-IPs und
+Subnetze ohne eigene MAC). Die Adressen **nicht** am Host eintragen. Die Route gilt sofort, nach jedem Neustart und
+wenn die Bridge neu startet; Spalte *Route* zeigt, ob sie gerade gesetzt ist. Vorschau und 60-Sekunden-Countdown wie
+oben. Abgelehnt werden private Netze, Überschneidungen mit Netzen des Hosts, anderen Routen oder 1:1 NAT und Netze,
+die deine eigene Adresse enthalten. **1:1 NAT oder Routing?** 1:1 NAT, wenn der Gast seine private IP behalten soll;
+Routing, wenn er die öffentliche Adresse selbst braucht oder du ein ganzes Subnetz hast. **IPv6** brauchst du hier
+nicht: dafür gibt es *IPv6 forwarding* (Optionen) bzw. den Network Wizard (2.10).
+
 **Weiterleitungen außerhalb des Plugins** (z. B. von Hand gesetzte `post-up iptables -t nat ... -j DNAT`-Zeilen in
 `/etc/network/interfaces`, andere nftables-Tabellen) erkennt das Plugin und zeigt sie in der Tabelle *Port forwards
 outside this plugin (read only)* mit einem Hinweis oben. Es ändert oder löscht sie nie. Willst du denselben Port

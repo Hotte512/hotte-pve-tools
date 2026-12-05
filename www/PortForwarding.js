@@ -51,6 +51,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                     view.down('#fwdGrid').getStore().loadData(d.forwards || []);
                     view.down('#masqGrid').getStore().loadData(d.masquerade || []);
                     view.down('#o2oGrid').getStore().loadData(d.onetoone || []);
+                    view.down('#routeGrid').getStore().loadData(d.routes || []);
                     var ext = view.down('#extGrid');
                     ext.getStore().loadData(d.external || []);
                     ext.setHidden(!(d.external || []).length);
@@ -64,7 +65,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
 
         renderStatus: function(d) {
             var html = ['<div style="display: flex; gap: 12px; flex-wrap: wrap;">'];
-            var active = (d.forwards || []).length || (d.masquerade || []).length || (d.onetoone || []).length;
+            var active = (d.forwards || []).length || (d.masquerade || []).length || (d.onetoone || []).length || (d.routes || []).length;
             html.push(PVE.homelab.card(gettext('NAT rules'),
                 active ? (d.applied ? gettext('active') : gettext('not loaded!')) : gettext('none'),
                 'fa-random', active ? (d.applied ? '#27ae60' : '#e74c3c') : '#999'));
@@ -507,6 +508,96 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                 });
         },
 
+        // Routed public addresses: host route of an additional IPv4/network to a private bridge
+        onAddRoute: function() {
+            var me = this;
+            var bridges = ((me.status || {}).interfaces || [])
+                .filter(function(i) { return !i.default_route && /^vmbr/.test(i.name); })
+                .map(function(i) { return [i.name, i.name + ' (' + (i.ips || []).join(', ') + ')']; });
+            PVE.homelab.formWindow(gettext('Add routed public address'), 620, [
+                {
+                    xtype: 'component',
+                    html: '<div style="color: #666; margin-bottom: 10px;">' +
+                        gettext('The host routes the additional address (or network) to a bridge. A guest there uses the public address directly, without NAT: it sees its real address, and all its ports are reachable from the internet. Your provider must route the address to this host (e.g. Hetzner: additional IP or subnet without a separate MAC). Do not add the address to the host\'s network configuration.') +
+                        '</div>',
+                },
+                { xtype: 'textfield', name: 'cidr', fieldLabel: gettext('Address or network'), allowBlank: false, emptyText: '203.0.113.20 or 203.0.113.16/29', regex: /^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/ },
+                { xtype: 'proxmoxKVComboBox', name: 'dev', fieldLabel: gettext('Bridge of the guests'), comboItems: bridges.length ? bridges : [['vmbr1', 'vmbr1']], value: bridges.length ? bridges[0][0] : 'vmbr1', editable: true, allowBlank: false },
+                { xtype: 'textfield', name: 'comment', fieldLabel: gettext('Comment'), maxLength: 64, regex: /^[A-Za-z0-9 _.,:()/+-]*$/ },
+            ], gettext('Preview'), function(values, win) {
+                win.mask(gettext('Please wait...'));
+                Proxmox.Utils.API2Request({
+                    url: me.api('nat-route'),
+                    method: 'POST',
+                    params: Ext.apply({ preview: 1 }, values),
+                    failure: function(r) {
+                        win.unmask();
+                        Ext.Msg.alert(gettext('Error'), r.htmlStatus);
+                    },
+                    success: function(r) {
+                        win.close();
+                        me.previewRoute(values, r.result.data || {});
+                    },
+                });
+            });
+        },
+
+        previewRoute: function(values, d) {
+            var me = this;
+            PVE.homelab.previewWindow({
+                title: gettext('Routed address: preview'),
+                intro: gettext('This route will be set (also after a reboot):'),
+                lines: (d.commands || []).concat(['', gettext('Guest settings:') + ' ' + (d.guest || '')]),
+                warning: gettext('The guest is reachable from the internet on all ports: protect it, e.g. with the Proxmox VE firewall on its network device. The gateway is outside the guest\'s /32: Proxmox VE containers handle that; in a VM add the gateway as an on-link route.') + ' ' +
+                    gettext('After applying you have 60 seconds to confirm that the host is still reachable; otherwise the route is removed automatically.'),
+                warnLevel: 'warn',
+                onApply: function(pwin) {
+                    PVE.homelab.request({
+                        url: me.api('nat-route'),
+                        params: Ext.apply({ rollback: 60 }, values),
+                        win: pwin,
+                        success: function(data) {
+                            me.setStatus(PVE.homelab.resultHtml(true, data.message + ' ' + gettext('Guest settings:') + ' ' + (data.guest || '')));
+                            me.load();
+                            if (data.rollback) {
+                                PVE.homelab.safeConfirm(data.rollback, {
+                                    title: gettext('Keep the route?'),
+                                    text: data.message,
+                                    onDone: function(result) {
+                                        if (result !== 'kept') {
+                                            me.setStatus(PVE.homelab.resultHtml(false, gettext('Route reverted.')));
+                                        }
+                                        me.load();
+                                    },
+                                });
+                            }
+                        },
+                    });
+                },
+            });
+        },
+
+        onDeleteRoute: function() {
+            var me = this;
+            var rec = me.getView().down('#routeGrid').getSelection()[0];
+            if (!rec) { return; }
+            Ext.Msg.confirm(gettext('Delete route'),
+                Ext.String.format(gettext('Remove the route of {0} to {1}? Guests using these addresses are no longer reachable.'),
+                    Ext.htmlEncode(rec.data.cidr), Ext.htmlEncode(rec.data.dev)),
+                function(btn) {
+                    if (btn !== 'yes') { return; }
+                    PVE.homelab.request({
+                        url: me.api('nat-route'),
+                        method: 'DELETE',
+                        params: { id: rec.data.id },
+                        success: function(data) {
+                            me.setStatus(PVE.homelab.resultHtml(true, data.message));
+                            me.load();
+                        },
+                    });
+                });
+        },
+
         onAddMasq: function() {
             var me = this;
             var ifs = me.ifaceItems();
@@ -679,6 +770,37 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                 { text: gettext('Interface'), dataIndex: 'iface', width: 110, renderer: Ext.htmlEncode },
                 { text: gettext('Public IP'), dataIndex: 'public_ip', width: 160, renderer: Ext.htmlEncode },
                 { text: gettext('Guest'), dataIndex: 'to_ip', width: 160, renderer: Ext.htmlEncode },
+                { text: gettext('Comment'), dataIndex: 'comment', flex: 1, renderer: Ext.htmlEncode },
+            ],
+        },
+        {
+            xtype: 'grid',
+            itemId: 'routeGrid',
+            title: gettext('Routed public addresses (no NAT)'),
+            minHeight: 110,
+            maxHeight: 220,
+            scrollable: true,
+            emptyText: gettext('No routed addresses. An additional IPv4 or subnet from your provider can be used directly by guests on a private bridge.'),
+            viewConfig: { deferEmptyText: false },
+            store: { fields: ['id', 'cidr', 'dev', 'gateway', 'active', 'comment'], data: [] },
+            tbar: [
+                { text: gettext('Add'), iconCls: 'fa fa-plus', handler: 'onAddRoute' },
+                { text: gettext('Delete'), iconCls: 'fa fa-trash-o', itemId: 'routeDel', disabled: true, handler: 'onDeleteRoute' },
+            ],
+            listeners: {
+                selectionchange: function(sm, sel) { this.down('#routeDel').setDisabled(!sel.length); },
+            },
+            columns: [
+                { text: gettext('Address / network'), dataIndex: 'cidr', width: 170, renderer: Ext.htmlEncode },
+                { text: gettext('Bridge'), dataIndex: 'dev', width: 90, renderer: Ext.htmlEncode },
+                { text: gettext('Guest gateway'), dataIndex: 'gateway', width: 130, renderer: Ext.htmlEncode },
+                {
+                    text: gettext('Route'), dataIndex: 'active', width: 90,
+                    renderer: function(v) {
+                        return v ? '<span style="color: #2a7;">' + gettext('active') + '</span>'
+                            : '<span style="color: #c33;" data-qtip="' + Ext.htmlEncode(gettext('Not set right now - is the bridge up?')) + '">' + gettext('missing') + '</span>';
+                    },
+                },
                 { text: gettext('Comment'), dataIndex: 'comment', flex: 1, renderer: Ext.htmlEncode },
             ],
         },

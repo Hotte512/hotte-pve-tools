@@ -543,7 +543,7 @@ checked with `nft -c` and only saved if it applies.
 
 ### `GET nat-status` — `Sys.Audit`
 
-`{ forwards[], onetoone[], masquerade[], applied, nft_installed, ip_forward, interfaces[{ name, ips[], default_route }], presets[],
+`{ forwards[], onetoone[], routes[], masquerade[], applied, nft_installed, ip_forward, interfaces[{ name, ips[], default_route }], presets[],
 hairpin, ipv6_forward, ipv6_uplink, ipv6_forward_active, external[], external_errors[] }`
 
 `external[]` lists **DNAT rules outside the plugin** (read only, never changed): IPv4 `nat` table of
@@ -607,6 +607,32 @@ public or guest address that is already mapped. Each entry in `nat-status` `onet
 for the host): use the PVE firewall of the guest or a firewall inside the guest.
 
 ### `DELETE nat-onetoone` — parameter `id`
+
+### `POST nat-route` — `Sys.Modify`
+
+**Routed public addresses** (no NAT): an additional public IPv4 or network routed by the provider to the host (e.g.
+Hetzner additional IP or subnet without own MAC) is routed on to a bridge; guests there use the public address
+directly.
+
+| Parameter | Type | Required | Description |
+|---|---|---|---|
+| `cidr` | string | yes | `a.b.c.d` (= `/32`) or a network `/24` to `/32` (network address, host bits refused) |
+| `dev` | string | yes | bridge of the guests (must have an IPv4 address = the guests' gateway; not the default-route interface) |
+| `comment` | string | no | |
+| `preview` | boolean | no | dry run: `{ preview: 1, cidr, dev, gateway, commands[], guest, message }` |
+| `rollback` | integer | no | as for `nat-forward`; the GUI always sends `rollback=60` |
+
+Refused: private/special ranges (10/8, 100.64/10, 127/8, 169.254/16, 172.16/12, 192.168/16, 0/8, 224/3), overlap with
+any existing route of the host (also its interface networks and local addresses, all tables), with another routed
+entry or a 1:1 NAT address, and networks that contain the caller's address. Applied as `ip -4 route replace <cidr> dev
+<bridge> proto 201` by the generated `/etc/pve-homelab-tools/routes.sh` (without argument: all routes, removes stale
+`proto 201` routes); `/etc/network/if-up.d/hotte-pve-routes` runs it for the interface that comes up (boot, `ifreload`).
+Guest: IPv4 `<address>/32`, gateway = the bridge's IPv4 (outside the /32: PVE containers add the on-link route
+themselves, VMs need it configured). `nat-status` `routes[]`: `{ id, cidr, dev, comment, enabled, gateway, active }`
+(`active` = route set right now). The masquerade rules only match the private source network, so routed guests keep
+their address. The host firewall does not filter this traffic.
+
+### `DELETE nat-route` — parameter `id`
 
 ### `POST nat-masquerade` — parameters `source` (CIDR), `oif`, `comment`
 

@@ -44,6 +44,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   duplicate public/guest addresses are refused, host addresses need `force`, external DNAT rules on the interface
   `ignore_external`; preview and `rollback` like `nat-forward`. GUI table *1:1 NAT (additional public IPs)* with guest
   picker, preview and 60 s rollback on the uplink.
+- **Port Forwarding: routed public addresses (no NAT).** `POST`/`DELETE nat-route`, `nat-status` returns `routes[]`
+  (stored in `nat/<node>.json`). An additional public IPv4 or network (/24-/32) is routed to a private bridge
+  (`ip -4 route replace ... proto 201` via the generated `/etc/pve-homelab-tools/routes.sh`, re-applied by
+  `/etc/network/if-up.d/hotte-pve-routes` when the bridge comes up); guests use it with gateway = bridge address.
+  Refuses private ranges, overlaps with host routes, other entries or 1:1 NAT, the uplink and networks containing the
+  caller's address; preview and `rollback` (the snapshot includes `routes.sh`, revert re-runs it). GUI table *Routed
+  public addresses (no NAT)* with guest settings in the preview.
 - **My addresses** (`GET`/`POST my-addresses`, `/etc/pve/homelab-tools/my-addresses.json`, cluster-wide): fixed
   addresses of the admin, stored once. Address fields (forward sources, access protection) get *Insert my addresses*,
   *Insert current IP* (client IP as seen by the host) and *Save as my addresses* (`PVE.homelab.addressField`).

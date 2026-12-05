@@ -5,7 +5,7 @@ Name gewählt 2026-11-27. Interne Kennungen bleiben bewusst `homelab`/`pve-homel
 „Proxmox“ nur als „for Proxmox VE“ verwenden (Marke).
 
 GUI-Plugin für **Proxmox VE 9.x**, das HomeLab-Funktionen als zusätzliche Tabs in der Node-Ansicht einbaut.
-Stand: **v0.12.0-rc1** (2026-12-05: Backup Coverage, NPMplus-Zugriffsschutz, Quell-Einschränkung für Forwards, Meine Adressen, Login-Schutz/fail2ban), danach Bug-Review + Security-Audit (rc2) und optionaler Bann-Umfang alle Ports/Forwards (rc3), danach 1:1-NAT für Zusatz-IPs (unreleased, auf dem Testhost per HTTPS und im Browser geprüft); letzte finale Version v0.11.2 — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
+Stand: **v0.12.0-rc1** (2026-12-05: Backup Coverage, NPMplus-Zugriffsschutz, Quell-Einschränkung für Forwards, Meine Adressen, Login-Schutz/fail2ban), danach Bug-Review + Security-Audit (rc2) und optionaler Bann-Umfang alle Ports/Forwards (rc3), danach 1:1-NAT und Routing für Zusatz-IPs (unreleased, auf dem Testhost per HTTPS und im Browser geprüft); letzte finale Version v0.11.2 — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
 **teilweise auf dem Testhost geprüft** (was offen ist: Abschnitt „Bekannte Probleme“) → `docs/TESTING.md`,
 `tests/smoke-test.sh`, `tests/safe-apply-test.sh`.
 Release-Stand 2026-12-05: v0.11.2 ist „latest“, v0.12.0-rc3 Vorabversion; Testhost läuft 0.12.0~rc3 als .deb (Update-Worker per `pvesh`, da der Browser abgemeldet war; Prüfsumme OK, Smoke-Test 55/55) auf dem **Beta-Kanal**, Zählung an. Vor `v0.12.0`: TESTING 87, 90 und 98 (Cluster) prüfen.
@@ -125,7 +125,7 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Single Node Mode | `GET single-node-status`, `POST single-node-apply` (disable-ha\|enable-ha) | Sys.Audit / Sys.Modify |
 | Simple Firewall | `GET firewall-overview`, `POST/DELETE firewall-preset` (scope cluster\|host, source) | Sys.Audit / Sys.Modify |
 | Host Backup | `GET host-backup-status/-snapshots/-fingerprint/-key`, `POST host-backup-config/-test/-run/-restore` (run/restore = Worker-Task) | Sys.Audit / Sys.Modify auf `/nodes/{node}`; **config/fingerprint/key nur root@pam** |
-| Port Forwarding | `GET nat-status`, `POST/PUT/DELETE nat-forward` (PUT = `sources`), `POST/DELETE nat-masquerade`, `POST/DELETE nat-onetoone`, `POST nat-options` | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
+| Port Forwarding | `GET nat-status`, `POST/PUT/DELETE nat-forward` (PUT = `sources`), `POST/DELETE nat-masquerade`, `POST/DELETE nat-onetoone`, `POST/DELETE nat-route`, `POST nat-options` | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
 | Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST proxy-access-protection`, `POST proxy-route-access`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück), `GET proxy-network`, `POST proxy-forward` | Sys.Audit / Sys.Modify; **create-lxc und proxy-config ctid/port nur root@pam** |
 | Backup Coverage | keine eigenen (native API mit Nutzerrechten) | VM.Audit (Tab), Rest wie PVE |
 | IP Overview / Disk Health / Certificates | `GET ip-overview`, `GET guest-ips`, `GET disk-health`, `GET certificates` | Sys.Audit (IP-Listen filtern Gäste nach VM.Audit) |
@@ -323,6 +323,13 @@ Weitere Regeln (seit 0.8.0):
   **vor** den Forwards, 1:1-SNAT **vor** Masquerade. Haupt-IP des Uplinks immer abgelehnt, andere Host-IPs nur mit
   `force`, fremde DNAT-Regeln auf dem Interface mit `ignore_external`; Rollback wie Forwards (GUI: nur Uplink).
   Bridged mit virtueller MAC (Hetzner) nur Doku, kein Code.
+- **Routing (seit 2026-12-05):** `routes[]` in `nat/<node>.json` (`_nat_route_list` prüft erneut), `_nat_apply_routes`
+  schreibt `/etc/pve-homelab-tools/routes.sh` (ohne Argument alle + veraltete `proto 201` löschen, mit Interface nur
+  dessen Routen) und einmalig den Hook `/etc/network/if-up.d/hotte-pve-routes` (ifupdown2 `addon_scripts_support=1`,
+  auf PVE Standard). Kein Eingriff in `/etc/network/interfaces`. Gast: `/32` + Gateway = Bridge-IP (PVE-LXC setzt die
+  on-link-Route selbst, `PVE::LXC::Setup::Debian`). Safe Apply sichert `routes.sh`, revert.sh führt es aus bzw. flusht
+  `proto 201`. Ablehnung: private Netze, Überschneidung mit allen Host-Routen (`table all`), 1:1, Client-IP, Uplink.
+  IPv6-Routing gab es schon (Network Wizard + `ipv6_forward`). Test-Gast: Netns an `vmbr1`, nicht CT 100.
 - **Safe Apply (seit 0.10.0, Block `# MODULE: Safe Apply` in HomelabTools.pm):** Schutz vor Aussperren für
   Network Wizard, Firewall-Lockdown und Port-Forwards auf dem Uplink (Schnittstelle mit Default-Route) – **nicht** für
   harmlose Presets, Masquerade, Optionen. Ablauf: Vorschau → zweite Bestätigung → `_safe_begin(kind, node, ...)`
@@ -512,8 +519,7 @@ GitHub-Konto), Rechteprüfung Storage/SDN in `proxy-create-lxc` (durch root@pam-
 - Community Scripts: Kopierfenster im Browser; Nutzer meldete, dass uBlock Origin etwas blockiert (vermutlich Logos) – offen.
 
 **Später**
-- Ideen: IPv6-Portweiterleitung (ip6-Tabelle). Als Nächstes (Nutzerwunsch 2026-12-05): Routing von Zusatz-IPv4/-Subnetzen
-  und IPv6-/64 an eine private Bridge (statt NAT).
+- Ideen: IPv6-Portweiterleitung (ip6-Tabelle); Proxy-ARP für Provider, die Zusatz-IPs nicht routen (OVH u. a.).
 - **apt-Quelle (optional, Nutzerentscheidung 2026-12-04: später):** signiertes Repo (z. B. GitHub Pages) statt .deb-Update.
   Vorteil: PVE-Updates-Tab/`apt upgrade`, Cluster, Signatur. Nachteil: GPG-Schlüsselverwaltung, Nutzer muss Quelle+Schlüssel
   einrichten; 1-Klick-Update gibt es schon. Günstigere Zwischenlösung für Echtheit: GPG-signierte `SHA256SUMS`.

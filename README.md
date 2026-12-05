@@ -30,7 +30,7 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 | [Simple Firewall](#-simple-firewall) | 0.4.0 | ✅ Active | Preset-based firewall rules + overview |
 | [Reverse Proxy](#-reverse-proxy-manager) | 0.9.0 | ✅ Active | NPMplus LXC + proxy host GUI, PVE route with ACME pass-through for the node certificate |
 | [Host Backup](#-host-backup-pbs) | 0.9.0 | 🆕 New | Host paths to Proxmox Backup Server, scheduled, PVE notifications |
-| [Port Forwarding](#-port-forwarding--nat) | 0.9.0 | 🆕 New | DNAT/masquerade for guests (nftables), presets, hairpin NAT, IPv6 forwarding; shows forwards set up outside the plugin (iptables/nftables) and warns about overlaps |
+| [Port Forwarding](#-port-forwarding--nat) | 0.9.0 | 🆕 New | DNAT/masquerade for guests (nftables), presets, hairpin NAT, IPv6 forwarding, 1:1 NAT and routing of additional public IPs; shows forwards set up outside the plugin (iptables/nftables) and warns about overlaps |
 | [Network Wizard](#-port-forwarding--nat) | 0.9.0 | 🆕 New | Private NAT network for hosted servers (e.g. Hetzner) in one step |
 | [IP Overview](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | All guest/host IPs, duplicate detection |
 | [Disk Health](#-ip-overview-disk-health-certificates) | 0.8.0 | 🆕 New | SMART + ZFS pool summary |
@@ -357,6 +357,9 @@ For guests on a private bridge (e.g. `vmbr1` with `10.10.10.1/24`) behind one pu
 - **Port forwards** (DNAT): incoming interface, TCP/UDP/both, port or range, target IP and port.
   Presets: Web (80+443), SSH 2222→22, WireGuard 51820/udp, Plex 32400, Minecraft 25565.
 - **Masquerading** (SNAT): private network → outgoing interface.
+- **Additional public IPv4 (0.12.0)**, e.g. a Hetzner additional IP or subnet routed to the host: **1:1 NAT** (all
+  ports of the address go to one guest, which also leaves with it) or **routing** (`/32` to `/24` routed to a private
+  bridge, the guest uses the public address itself; route re-applied by an if-up hook).
 - **Options:** hairpin NAT (guests reach forwards via the public IP) and IPv6 forwarding (routed, `accept_ra=2` on the
   uplink).
 - **Network Wizard** tab: creates the private bridge (next free `vmbrN`, IPv4 + optional IPv6) via the PVE network
