@@ -7,6 +7,15 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-06
+
+- **Routes you set up by hand are shown.** If you route addresses yourself (for example with an `up ip route add ...`
+  line in `/etc/network/interfaces`), the *Port Forwarding* tab now lists them in a read-only table. They are never
+  changed.
+- **Warning for 1:1 NAT on an address you already route by hand.** Before, the plugin accepted it silently, and the
+  1:1 NAT then took the traffic away from your route. Now the preview warns, and you can only add it with an extra
+  checkbox.
+
 ## [0.12.0] - 2026-12-05
 
 - **New tab "Backup Coverage".** Shows at a glance which guests are not really backed up: not in any backup job, only

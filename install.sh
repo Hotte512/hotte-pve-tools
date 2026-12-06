@@ -9,7 +9,7 @@ set -euo pipefail
 
 PLUGIN_NAME="pve-homelab-tools"   # internal id (markers/backups), keep for compatibility
 DISPLAY_NAME="Hotte Lab Tools for Proxmox VE"
-PLUGIN_VERSION="0.12.0"
+PLUGIN_VERSION="0.12.1"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Paths

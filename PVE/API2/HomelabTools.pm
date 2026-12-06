@@ -3938,6 +3938,44 @@ sub _nat_external_overlaps {
     return \@list;
 }
 
+# ---- IPv4 routes outside the plugin (read-only) ----
+# Routes of the host that neither the kernel set for an interface network nor the plugin itself
+# (proto $NAT_ROUTE_PROTO), e.g. 'up ip route add 203.0.113.8/29 dev vmbr1' in
+# /etc/network/interfaces. Only the current state: a route of an interface that is down is missing.
+# Never dies. Returns { routes => [{ dst, dev, via, proto, table }], error => '' }.
+my $NAT_EXT_ROUTES_MAX = 200;
+sub _nat_external_routes {
+    my $json = '';
+    eval { run_command(['ip', '-j', '-4', 'route', 'show', 'table', 'all'], outfunc => sub { $json .= $_[0]; }, timeout => 10); };
+    return { routes => [], error => "ip route: $@" } if $@;
+    my $cur = eval { decode_json($json) };
+    return { routes => [], error => 'ip route: unreadable output' } if ref($cur) ne 'ARRAY';
+    my (@list, %seen);
+    my $text = sub { my $v = shift // ''; return $v =~ /^([\w.:\/@-]{1,64})$/ ? $1 : ''; };
+    foreach my $r (@$cur) {
+        next if ref($r) ne 'HASH';
+        next if ($r->{type} // 'unicast') ne 'unicast';
+        my $proto = $text->($r->{protocol}) || 'boot'; # 'ip -j' leaves out the default 'proto boot'
+        next if $proto eq 'kernel' || $proto eq "$NAT_ROUTE_PROTO";
+        my $table = $text->($r->{table}) || 'main';
+        next if $table eq 'local';
+        next if ($r->{dst} // '') !~ m!^(\d{1,3}(?:\.\d{1,3}){3})(?:/(\d{1,2}))?$!;
+        my $dst = defined($2) ? "$1/$2" : "$1/32";
+        next if $dst =~ m!/0$!;
+        my $e = { dst => $dst, dev => $text->($r->{dev}), via => $text->($r->{gateway}), proto => $proto, table => $table };
+        next if $seen{ join('|', @$e{qw(dst dev via table)}) }++;
+        push @list, $e;
+        last if @list >= $NAT_EXT_ROUTES_MAX;
+    }
+    return { routes => \@list, error => '' };
+}
+
+sub _nat_route_text {
+    my ($r) = @_;
+    return $r->{dst} . ($r->{via} ? " via $r->{via}" : '') . ($r->{dev} ? " dev $r->{dev}" : '')
+        . ($r->{table} ne 'main' ? " table $r->{table}" : '') . ($r->{proto} ? " proto $r->{proto}" : '');
+}
+
 # 1:1 NAT entries as they end up in the ruleset; the values come from the JSON config, so they are
 # checked again here.
 sub _nat_onetoone_list {
@@ -4254,10 +4292,13 @@ __PACKAGE__->register_method({
         }
         my $fwd = PVE::Tools::file_read_firstline('/proc/sys/net/ipv4/ip_forward') // '0';
         my $ext = _nat_external_rules();
+        my $ext_routes = _nat_external_routes();
 
         return {
             external     => [map { my %r = %$_; delete $r{dports}; \%r } @{ $ext->{rules} }],
             external_errors => $ext->{errors},
+            external_routes => $ext_routes->{routes},
+            external_routes_error => $ext_routes->{error},
             forwards     => $cfg->{forwards},
             masquerade   => $cfg->{masquerade},
             onetoone     => $cfg->{onetoone},
@@ -4517,7 +4558,7 @@ __PACKAGE__->register_method({
             force => { type => 'boolean', optional => 1, default => 0,
                 description => 'Allow an address that is also configured on the host (all its ports go to the guest).' },
             ignore_external => { type => 'boolean', optional => 1, default => 0,
-                description => 'Add the entry although DNAT rules outside the plugin exist on the interface.' },
+                description => 'Add the entry although DNAT rules outside the plugin exist on the interface or the address is already routed outside the plugin.' },
             rollback => { type => 'integer', minimum => 0, maximum => 600, optional => 1, default => 0,
                 description => 'Revert automatically after this many seconds unless confirmed with safe-confirm. 0 = no rollback.' },
         },
@@ -4543,6 +4584,12 @@ __PACKAGE__->register_method({
         my @local = map { $_->{name} } grep { my $i = $_; grep { (split('/', $_))[0] eq $param->{public_ip} } @{ $i->{ips} } } @$ifs;
 
         my $external = _nat_external_overlaps($param->{iface}, [{ proto => 'both', dport => '1-65535' }]);
+        # Routes set outside the plugin (e.g. the address already routed to a guest by hand): the DNAT
+        # would catch the traffic before routing. Very broad routes (shorter than /8, e.g. the
+        # 0.0.0.0/1 + 128.0.0.0/1 of a VPN) are not taken as a conflict.
+        my @routes = map { _nat_route_text($_) }
+            grep { my ($len) = $_->{dst} =~ m!/(\d+)$!; $len >= 8 && _ipv4_overlap($_->{dst}, $param->{public_ip}) }
+            @{ _nat_external_routes()->{routes} };
 
         my $add = sub {
             my $cfg = shift;
@@ -4573,6 +4620,7 @@ __PACKAGE__->register_method({
             my @fwd = grep { $_->{iface} eq $param->{iface} } @{ $cfg->{forwards} };
             return {
                 success => 1, preview => 1, rules => \@lines, uplink => $is_uplink, external => $external,
+                external_routes => \@routes,
                 local => \@local, masquerade => scalar(@{ $cfg->{masquerade} }) ? 1 : 0,
                 hairpin => $cfg->{options}->{hairpin} ? 1 : 0, forwards_on_iface => scalar(@fwd),
                 message => "1:1 NAT $param->{public_ip} <-> $param->{to_ip} would be added.",
@@ -4583,6 +4631,10 @@ __PACKAGE__->register_method({
         die "DNAT rules outside the plugin exist on $param->{iface}: " . join('; ', @$external)
             . ". They may catch traffic to the additional address. Use 'ignore_external' to add it anyway.\n"
             if @$external && !$param->{ignore_external};
+        die "$param->{public_ip} is already routed outside the plugin: " . join('; ', @routes)
+            . ". The 1:1 NAT would take the traffic away from that route. Remove the route first (e.g. the up line"
+            . " in /etc/network/interfaces) or use 'ignore_external' to add it anyway.\n"
+            if @routes && !$param->{ignore_external};
 
         my $rb = $param->{rollback}
             ? _safe_begin('nat', $param->{node}, "1:1 NAT $param->{public_ip} on $param->{iface}", $param->{rollback})
@@ -5969,7 +6021,7 @@ __PACKAGE__->register_method({
 # ################################################################
 
 # Keep in sync with install.sh PLUGIN_VERSION, metadata.json and PVE.homelab.version (00-HomelabCommon.js).
-our $PLUGIN_VERSION = '0.12.0';
+our $PLUGIN_VERSION = '0.12.1';
 
 my $UPDATE_REPO      = 'Hotte512/hotte-pve-tools';
 my $UPDATE_PACKAGE   = 'hotte-pve-tools';

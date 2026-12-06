@@ -544,7 +544,7 @@ checked with `nft -c` and only saved if it applies.
 ### `GET nat-status` — `Sys.Audit`
 
 `{ forwards[], onetoone[], routes[], masquerade[], applied, nft_installed, ip_forward, interfaces[{ name, ips[], default_route }], presets[],
-hairpin, ipv6_forward, ipv6_uplink, ipv6_forward_active, external[], external_errors[] }`
+hairpin, ipv6_forward, ipv6_uplink, ipv6_forward_active, external[], external_errors[], external_routes[], external_routes_error }`
 
 `external[]` lists **DNAT rules outside the plugin** (read only, never changed): IPv4 `nat` table of
 `iptables-legacy-save` and `iptables-nft-save` (e.g. `post-up iptables -t nat ...` lines in `/etc/network/interfaces`;
@@ -553,6 +553,12 @@ with hook `output` skipped, iptables-nft compat rules read via iptables-nft-save
 `{ source, iface, proto, dport, to, rule }`; an empty `iface`/`proto`/`dport` means "any" (also for negated matches).
 `external_errors[]` names sources that could not be read. Two DNAT rules for the same port both hook into prerouting
 at priority `dstnat`: only one takes effect, which one is not predictable.
+
+`external_routes[]` lists **IPv4 routes outside the plugin** (read only, current state from `ip -j -4 route show table all`):
+unicast routes except `proto kernel` (interface networks), the plugin's own `proto 201`, the default route and table
+`local`, e.g. `up ip route add 203.0.113.8/29 dev vmbr1` in `/etc/network/interfaces` (`proto boot`). Each entry:
+`{ dst, via, dev, table, proto }` (`dst` always with prefix), max. 200. Routes of an interface that is down are missing.
+`external_routes_error` is set if the routes could not be read.
 
 ### `POST nat-forward` — `Sys.Modify`
 
@@ -593,9 +599,9 @@ host address.
 | `public_ip` | string | yes | additional public IPv4 |
 | `to_ip` | string | yes | private IPv4 of the guest |
 | `comment` | string | no | |
-| `preview` | boolean | no | dry run: `{ preview: 1, rules[], uplink, external[], local[], masquerade, hairpin, forwards_on_iface, message }` |
+| `preview` | boolean | no | dry run: `{ preview: 1, rules[], uplink, external[], external_routes[], local[], masquerade, hairpin, forwards_on_iface, message }` |
 | `force` | boolean | no | allow an address that is also configured on the host (`local[]` names the interfaces) |
-| `ignore_external` | boolean | no | add it although DNAT rules outside the plugin exist on the interface (`external[]`) |
+| `ignore_external` | boolean | no | add it although DNAT rules outside the plugin exist on the interface (`external[]`) or the public address is already routed outside the plugin (`external_routes[]`: texts of the routes from `nat-status` `external_routes[]` that contain it, /8 or longer, so the 0.0.0.0/1 routes of a VPN do not count) |
 | `rollback` | integer | no | as for `nat-forward`; the GUI sends `rollback=60` on the uplink |
 
 Rules (table `ip pve_homelab_nat`): `iifname <if> ip daddr <public> dnat to <guest>` **before** the port forwards

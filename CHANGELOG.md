@@ -9,6 +9,20 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-06
+
+### Added
+- Port Forwarding: **routes outside the plugin** (`nat-status` `external_routes[]`, read only): active IPv4 unicast
+  routes except `proto kernel`, the plugin's `proto 201`, default and table `local` (`_nat_external_routes`, from
+  `ip -j -4 route show table all`, max. 200), shown in the new table *Routes outside this plugin (read only)* with
+  gateway, interface, table and origin.
+
+### Fixed
+- `nat-onetoone`: an additional IP that is already routed outside the plugin (e.g. `up ip route add <ip>/32 dev vmbr1`)
+  was accepted without a warning; the DNAT would take the traffic away from that route. Now refused unless
+  `ignore_external`, the preview returns the routes as `external_routes[]` and the GUI warns. Routes shorter than /8
+  (VPN `0.0.0.0/1`) do not count.
+
 ### Changed
 - README: compatibility table no longer claims tests on PVE 9.1 (never checked with current versions), modules
   from 0.8-0.10 marked active instead of new, file tree lists Login Protection, TESTING-STATUS, issue forms and test

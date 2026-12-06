@@ -13,6 +13,21 @@ Thank you!
 
 ---
 
+## [0.12.1]
+
+Checked on: the author's single test host only (Proxmox VE 9.3.1, one node, no cluster, no production use), with
+harmless test routes to documentation addresses that were removed afterwards. The list of routes outside the plugin
+and the refusal of a 1:1 NAT entry for an address that is already routed by hand were tried through the API; the new
+table was looked at in the browser.
+
+Not checked at all yet - feedback especially welcome:
+- The **warning in the 1:1 NAT preview** window in the browser (the check itself was tried through the API).
+- Hosts with **many routes** (VPN, SDN/EVPN, policy routing with extra tables): the table could get long and show
+  routes you do not care about.
+- Routes you set by hand on a **real additional IP** from a provider.
+
+Everything listed as not checked for 0.12.0 is still open as well.
+
 ## [0.12.0]
 
 Checked on: the author's single test host only (Proxmox VE 9.3.1, one node, no cluster, no production use),

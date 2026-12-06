@@ -55,6 +55,9 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                     var ext = view.down('#extGrid');
                     ext.getStore().loadData(d.external || []);
                     ext.setHidden(!(d.external || []).length);
+                    var extRoutes = view.down('#extRouteGrid');
+                    extRoutes.getStore().loadData(d.external_routes || []);
+                    extRoutes.setHidden(!(d.external_routes || []).length);
                     me.renderStatus(d);
                 },
                 failure: function(response) {
@@ -88,6 +91,9 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
             }
             if ((d.external || []).length) {
                 html.push(PVE.homelab.hint(Ext.String.format(gettext('{0} port forward(s) outside this plugin found (iptables or other nftables tables, e.g. post-up lines in /etc/network/interfaces). They stay untouched; do not forward the same port here as well.'), d.external.length), 'warn'));
+            }
+            if (d.external_routes_error) {
+                html.push(PVE.homelab.hint(gettext('Could not read the routes of the host') + ': ' + Ext.htmlEncode(d.external_routes_error), 'warn'));
             }
             if ((d.external_errors || []).length) {
                 html.push(PVE.homelab.hint(gettext('Could not read all external NAT rules') + ': ' + d.external_errors.join('; '), 'warn'));
@@ -432,6 +438,8 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
             var me = this;
             var local = d.local || [];
             var external = d.external || [];
+            var routes = d.external_routes || [];
+            var ignorable = external.length || routes.length;
             var warnings = [];
             var level = 'info';
             if (local.length) {
@@ -441,6 +449,10 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
             if (external.length) {
                 level = level === 'error' ? level : 'warn';
                 warnings.push(Ext.String.format(gettext('DNAT rules outside this plugin exist on {0}: {1}. They may catch traffic to the additional address.'), values.iface, external.join('; ')));
+            }
+            if (routes.length) {
+                level = level === 'error' ? level : 'warn';
+                warnings.push(Ext.String.format(gettext('{0} is already routed outside this plugin: {1}. The 1:1 NAT would take the traffic away from that route. Better remove the route first (e.g. the up line in /etc/network/interfaces).'), values.public_ip, routes.join('; ')));
             }
             warnings.push(gettext('The guest is reachable from the internet on all ports: protect it, e.g. with the Proxmox VE firewall on its network device.'));
             if (!d.hairpin) {
@@ -456,11 +468,11 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                 warning: warnings.join(' '),
                 warnLevel: level,
                 forceLabel: local.length ? gettext('I know what I am doing: map this host address anyway')
-                    : external.length ? gettext('Add it anyway (the external rules stay)') : undefined,
+                    : ignorable ? gettext('Add it anyway (the external rules and routes stay)') : undefined,
                 onApply: function(pwin, force) {
                     var extra = {};
                     if (force && local.length) { extra.force = 1; }
-                    if (force && external.length) { extra.ignore_external = 1; }
+                    if (force && ignorable) { extra.ignore_external = 1; }
                     if (d.uplink) { extra.rollback = 60; }
                     PVE.homelab.request({
                         url: me.api('nat-onetoone'),
@@ -819,6 +831,28 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                 { text: gettext('Public port'), dataIndex: 'dport', width: 120, renderer: function(v) { return v ? Ext.htmlEncode(v) : gettext('any'); } },
                 { text: gettext('Target'), dataIndex: 'to', width: 160, renderer: Ext.htmlEncode },
                 { text: gettext('Rule'), dataIndex: 'rule', flex: 1, renderer: function(v) { return '<span style="font-family: monospace;" data-qtip="' + Ext.htmlEncode(Ext.htmlEncode(v)) + '">' + Ext.htmlEncode(v) + '</span>'; } },
+            ],
+        },
+        {
+            xtype: 'grid',
+            itemId: 'extRouteGrid',
+            title: gettext('Routes outside this plugin (read only)'),
+            hidden: true,
+            maxHeight: 180,
+            scrollable: true,
+            store: { fields: ['dst', 'via', 'dev', 'table', 'proto'], data: [] },
+            columns: [
+                { text: gettext('Address / network'), dataIndex: 'dst', width: 170, renderer: Ext.htmlEncode },
+                { text: gettext('Gateway'), dataIndex: 'via', width: 140, renderer: function(v) { return v ? Ext.htmlEncode(v) : '-'; } },
+                { text: gettext('Interface'), dataIndex: 'dev', width: 110, renderer: Ext.htmlEncode },
+                { text: gettext('Table'), dataIndex: 'table', width: 90, renderer: Ext.htmlEncode },
+                {
+                    text: gettext('Origin'), dataIndex: 'proto', flex: 1,
+                    renderer: function(v) {
+                        var hint = { boot: gettext('set at boot, e.g. an up line in /etc/network/interfaces'), static: gettext('added by hand or a tool'), dhcp: gettext('from DHCP') }[v];
+                        return Ext.htmlEncode(v || '-') + (hint ? ' (' + Ext.htmlEncode(hint) + ')' : '');
+                    },
+                },
             ],
         },
         {

@@ -542,7 +542,10 @@ virtual MAC is not needed. Requirements:
 - The guest is open to the internet on all ports: switch on a firewall in the guest or the guest firewall in PVE. The
   host firewall does not filter this traffic.
 
-The host's main IP and duplicate assignments (one additional IP per guest) are rejected. On the uplink, as
+The host's main IP and duplicate assignments (one additional IP per guest) are rejected. If the additional IP is
+already routed to a guest by hand (e.g. `up ip route add 203.0.113.20/32 dev vmbr1` in `/etc/network/interfaces`),
+the preview warns: the 1:1 NAT would catch the traffic before that route. Adding it then only works with the checkbox
+*Add it anyway*; better remove the route first. On the uplink, as
 with forwards, there is a preview and a 60-second countdown. Port forwards to the main IP keep working.
 
 **Additional IP or subnet directly for guests (routing, without NAT)**: table *Routed public addresses (no NAT)* →
@@ -570,6 +573,13 @@ outside this plugin (read only)* with a notice at the top. It never changes or d
 only one of the two rules applies, and which one is not predictable. Adding it only works with the checkbox *Add the
 forward anyway*. Recommendation: remove the manual rule (delete the line in `interfaces`, remove the rule with
 `iptables -t nat -D ...`) and create the forward here – or use different ports for the two.
+
+**Routes outside the plugin** (e.g. `up ip route add 203.0.113.8/29 dev vmbr1` in `/etc/network/interfaces`) are
+shown in the table *Routes outside this plugin (read only)*, with gateway, interface and origin (*boot* = set at
+start, e.g. an `up` line; *static* = by hand or by a tool; *dhcp* = from the DHCP server). The networks of the
+interfaces themselves and the default route are not listed. The plugin never changes these routes. It only reads the
+current state: routes of an interface that is not active right now are not seen. A routed address (above) that
+overlaps one of these routes is refused; for 1:1 NAT the preview warns.
 
 The rules are in a separate nftables table and apply immediately and after every restart. Forwarded ports
 bypass the host and go directly to the guest – protect the guest itself (firewall in the guest or guest firewall in PVE).

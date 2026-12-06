@@ -542,7 +542,10 @@ virtuelle MAC ist nicht nötig. Voraussetzungen:
 - Der Gast ist mit allen Ports offen im Internet: Firewall im Gast oder Gast-Firewall in PVE einschalten. Die
   Firewall des Hosts filtert diesen Verkehr nicht.
 
-Abgelehnt werden die Haupt-IP des Hosts und doppelte Zuordnungen (eine Zusatz-IP je Gast). Auf dem Uplink gibt es wie
+Abgelehnt werden die Haupt-IP des Hosts und doppelte Zuordnungen (eine Zusatz-IP je Gast). Ist die Zusatz-IP schon
+von Hand an einen Gast geroutet (z. B. `up ip route add 203.0.113.20/32 dev vmbr1` in `/etc/network/interfaces`),
+warnt die Vorschau: Das 1:1 NAT würde den Verkehr vor dieser Route abfangen. Anlegen geht dann nur mit dem Haken
+*Add it anyway*; besser die Route vorher entfernen. Auf dem Uplink gibt es wie
 bei Weiterleitungen Vorschau und 60-Sekunden-Countdown. Portweiterleitungen auf die Haupt-IP gelten weiter.
 
 **Zusatz-IP oder Subnetz direkt für Gäste (Routing, ohne NAT)**: Tabelle *Routed public addresses (no NAT)* →
@@ -570,6 +573,13 @@ outside this plugin (read only)* mit einem Hinweis oben. Es ändert oder löscht
 greift nur eine der beiden Regeln, und welche, ist nicht vorhersehbar. Anlegen geht nur mit dem Haken *Add the
 forward anyway*. Empfehlung: die manuelle Regel entfernen (Zeile in `interfaces` löschen, Regel mit
 `iptables -t nat -D ...` entfernen) und die Weiterleitung hier anlegen – oder beides nur mit verschiedenen Ports.
+
+**Routen außerhalb des Plugins** (z. B. `up ip route add 203.0.113.8/29 dev vmbr1` in `/etc/network/interfaces`)
+zeigt die Tabelle *Routes outside this plugin (read only)*, mit Gateway, Schnittstelle und Herkunft (*boot* = beim
+Start gesetzt, z. B. eine `up`-Zeile; *static* = von Hand oder von einem Werkzeug; *dhcp* = vom DHCP-Server). Die
+Netze der Schnittstellen selbst und die Standardroute fehlen dort. Das Plugin ändert diese Routen nie. Es liest nur
+den aktuellen Zustand: Routen einer Schnittstelle, die gerade nicht aktiv ist, sieht es nicht. Eine geroutete Adresse
+(oben), die sich mit einer dieser Routen überschneidet, lehnt es ab; bei 1:1 NAT warnt die Vorschau.
 
 Die Regeln liegen in einer eigenen nftables-Tabelle und gelten sofort und nach jedem Neustart. Weitergeleitete Ports
 gehen am Host vorbei direkt zum Gast – den Gast selbst schützen (Firewall im Gast oder Gast-Firewall in PVE).

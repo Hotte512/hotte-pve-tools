@@ -6,7 +6,7 @@
  */
 Ext.ns('PVE.homelab');
 
-PVE.homelab.version = '0.12.0'; // keep in sync with install.sh PLUGIN_VERSION
+PVE.homelab.version = '0.12.1'; // keep in sync with install.sh PLUGIN_VERSION
 PVE.homelab.groupId = 'homelab';
 PVE.homelab.repoUrl = 'https://github.com/Hotte512/hotte-pve-tools';
 

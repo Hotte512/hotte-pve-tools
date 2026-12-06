@@ -12,6 +12,8 @@ Release-Stand 2026-12-05 (abends): **v0.12.0 ist „latest“** (veröffentlicht
 damit die README-Installation per `wget` funktioniert); Testhost per 1-Klick-Update (`pvesh`) von rc6 auf 0.12.0, Task OK,
 Smoke-Test 55/55, Beta-Kanal, Zählung an. **Ohne** die geplanten Prüfungen TESTING 87, 90 und 98 (Cluster) – bleiben offen
 (TESTING-STATUS nennt Cluster als ungeprüft); Issue-Formulare einmal angemeldet auf GitHub ansehen (Nutzer).
+2026-12-06: **v0.12.1-rc1** (Nutzerwunsch): Routen außerhalb des Plugins anzeigen + 1:1-NAT-Prüfung dagegen (TESTING 104).
+Reddit: Nutzer postet dort nicht mehr (Showcase-Regel), nur noch GitHub; Repo-Topics 20/20 + Beschreibung aktualisiert.
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
 **Ausnahme: Benutzerhandbuch `docs/HANDBUCH.md` (Deutsch)** – bei jeder Änderung an Bedienung, GUI oder Installation mitpflegen,
@@ -336,6 +338,12 @@ Weitere Regeln (seit 0.8.0):
   (`_nat_external_conflicts`: Interface inkl. `+`/`*`, Protokoll, Portbereich) → `nat-forward`/`proxy-forward` brechen
   ohne `ignore_external` ab, Vorschau liefert `external[]`. Grund: zwei NAT-Ketten an prerouting/dstnat → nur eine greift,
   Reihenfolge undefiniert. Manuelle Regeln werden nie geändert. Testhost nutzt iptables **legacy**.
+- **Fremde Routen (seit 0.12.1, nur lesen, Nutzerwunsch):** `_nat_external_routes` = `ip -j -4 route show table all`,
+  nur `unicast`, ohne `proto kernel` (Interface-Netze), ohne eigene `proto 201`, ohne default und Tabelle `local`, max. 200.
+  `ip -j` lässt `proto boot` weg (= `up ip route add` aus interfaces) → leer wird `boot`. `nat-status` `external_routes[]`
+  (GUI-Tabelle *Routes outside this plugin*). `nat-onetoone`: Route (/8 oder länger, VPN-`0.0.0.0/1` zählt nicht) mit der
+  Zusatz-IP → Abbruch ohne `ignore_external`, Vorschau `external_routes[]`. `nat-route` prüfte schon immer gegen alle
+  aktiven Routen. Nur aktueller Zustand: Routen einer gerade inaktiven Schnittstelle sieht das Plugin nicht.
 - **Quell-Einschränkung (seit 2026-12-05, Nutzerwunsch):** Forward-Feld `sources` (IPv4, max. 32, `_nat_parse_sources`
   über `_proxy_parse_allow`, Netzadresse normalisiert, kein IPv6/`/0`), Regel `iifname .. ip saddr { .. }` per
   `_nat_saddr_match` (prüft Werte aus der JSON-Datei erneut, sie landen in der nft-Datei). Hairpin-Regel bleibt
