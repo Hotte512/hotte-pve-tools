@@ -20,7 +20,8 @@ disabled dummy PBS storage pointing to a documentation address (no real PBS), re
 API: the storage list (without passwords), saving with the storage password, refusals for another user, a missing
 password and an unknown storage, and that *Test connection* really uses the storage password. The dialog was looked
 at in the browser. The scrolling fix for *Port Forwarding*, *Login Protection* and *Disk Health* was looked at in
-a small browser window. A pve-manager update was simulated by reinstalling the same pve-manager version: the package
+a small browser window. The new *Guest* column in *Port Forwarding* was looked at in the browser with two containers.
+A pve-manager update was simulated by reinstalling the same pve-manager version: the package
 trigger put the two GUI patches back automatically. A real pve-manager version upgrade has not been tried yet.
 
 Not checked at all yet - feedback especially welcome:

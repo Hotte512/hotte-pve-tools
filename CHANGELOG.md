@@ -18,6 +18,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   uses the stored password of that storage (`/etc/pve/priv/storage/<id>.pw`), read at every run; the user must
   match the storage, an own `secret` replaces the link. The status card names the storage; a missing storage or
   password is shown as a warning. The host backup keeps its own encryption key.
+- Port Forwarding: column **Guest** in the tables *Port forwards*, *1:1 NAT* and *Routed public addresses* (single
+  addresses only): VMID, name and type of the guest that owns the target IP, from `guest-ips` (display only, filtered by
+  `VM.Audit`; the rules still store only the IP, so a changed guest address shows up as *unknown*). Several guests with
+  the same address get a warning icon. Looked up again on *Refresh*, otherwise at most once a minute.
 
 ### Fixed
 - Port Forwarding, Login Protection and Disk Health: the tab did not scroll, so on small screens or with many entries

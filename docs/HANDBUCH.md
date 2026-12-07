@@ -526,7 +526,9 @@ Für Gäste in einem privaten Netz hinter einer öffentlichen IP, z. B. ein Root
 - **Port forwards → Add**: eingehende Schnittstelle (öffentlich, vorausgewählt die mit der Standardroute), Protokoll
   (TCP, UDP, beides), öffentlicher Port oder Bereich (`60000-60010`), Ziel-IP des Gastes und optional Ziel-Port.
   Die Ziel-IP wählst du über *Guest* (VM/CT dieses Knotens) und *Guest address* aus – bevorzugt Adressen im privaten
-  Netz, nicht an der Uplink-Bridge – oder trägst sie von Hand ein.
+  Netz, nicht an der Uplink-Bridge – oder trägst sie von Hand ein. Die Tabelle zeigt dann neben der Ziel-IP den Gast
+  (Spalte *Guest*: ID und Name); *unknown* heißt, keine VM/kein CT dieses Knotens hat (noch) diese Adresse oder du darfst
+  ihn nicht sehen.
   **Presets**: Web (80 + 443), SSH auf 2222 → 22, WireGuard (51820/udp), Plex (32400), Minecraft (25565) – dann nur
   noch Schnittstelle und Ziel-IP angeben.
 - **Masquerading → Add**: privates Netz (`10.10.10.0/24`) und ausgehende Schnittstelle (`vmbr0`). Damit kommen die

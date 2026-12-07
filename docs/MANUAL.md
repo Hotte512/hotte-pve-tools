@@ -526,7 +526,8 @@ For guests in a private network behind a public IP, e.g. a root server with `vmb
 - **Port forwards → Add**: incoming interface (public, the one with the default route is preselected), protocol
   (TCP, UDP, both), public port or range (`60000-60010`), target IP of the guest and optionally target port.
   You choose the target IP via *Guest* (VM/CT of this node) and *Guest address* – preferably addresses in the private
-  network, not on the uplink bridge – or enter it by hand.
+  network, not on the uplink bridge – or enter it by hand. The table then shows the guest (*Guest* column: ID and
+  name) next to the target IP; *unknown* means no VM/CT of this node has that address (any more) or you may not see it.
   **Presets**: Web (80 + 443), SSH on 2222 → 22, WireGuard (51820/udp), Plex (32400), Minecraft (25565) – then you
   only need to enter the interface and target IP.
 - **Masquerading → Add**: private network (`10.10.10.0/24`) and outgoing interface (`vmbr0`). This gives the

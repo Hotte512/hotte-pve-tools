@@ -15,6 +15,24 @@
  *   POST, DELETE  /nodes/{node}/homelab-tools/nat-masquerade
  */
 
+// Guest(s) that own an address, for the tables: "100 pihole" with type icon; grid = the grid
+// (grid view from the renderer arguments), its panel holds guestMap from guest-ips.
+PVE.homelab.guestLabel = function(gridView, ip) {
+    var panel = gridView && gridView.up ? gridView.up('pveHomelabPortForwarding') : null;
+    var map = panel ? panel.guestMap : undefined;
+    if (!map) { return '<span style="color: #999;"><i class="fa fa-spinner fa-spin"></i></span>'; }
+    var list = map[String(ip || '')] || [];
+    if (!list.length) {
+        return '<span style="color: #999;" data-qtip="' + Ext.htmlEncode(gettext('No guest with this address found (or no permission to see it).')) + '">' + gettext('unknown') + '</span>';
+    }
+    var icons = { qemu: 'fa-desktop', lxc: 'fa-cube' };
+    return list.map(function(g) {
+        return '<i class="fa ' + (icons[g.type] || 'fa-question') + '"></i> ' + Ext.htmlEncode(g.vmid + ' ' + (g.name || '')) +
+            (g.running ? '' : ' <span style="color: #999;">(' + gettext('stopped') + ')</span>');
+    }).join(', ') + (list.length > 1 ? ' <i class="fa fa-exclamation-triangle" style="color: #e67e22;" data-qtip="' +
+        Ext.htmlEncode(gettext('Several guests use this address.')) + '"></i>' : '');
+};
+
 Ext.define('PVE.homelab.PortForwardingPanel', {
     extend: 'Ext.panel.Panel',
     alias: 'widget.pveHomelabPortForwarding',
@@ -60,6 +78,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                     extRoutes.getStore().loadData(d.external_routes || []);
                     extRoutes.setHidden(!(d.external_routes || []).length);
                     me.renderStatus(d);
+                    me.loadGuestMap();
                 },
                 failure: function(response) {
                     view.down('#statusContent').setHtml(PVE.homelab.hint(response.htmlStatus, 'error'));
@@ -101,6 +120,52 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
             }
             html.push(PVE.homelab.hint(gettext('Forwarded ports bypass the host firewall (they are routed to the guest). Protect the guest itself, e.g. with the guest firewall.'), 'info'));
             this.getView().down('#statusContent').setHtml(html.join(''));
+        },
+
+        // Maps guest addresses to guests (from guest-ips, filtered by VM.Audit), so the tables can show
+        // which guest a target IP belongs to. Display only - the rules themselves store just the IP.
+        loadGuestMap: function(force) {
+            var me = this;
+            var view = me.getView();
+            if (!force && me.guestMapTime && Date.now() - me.guestMapTime < 60000) {
+                me.refreshGuestColumns();
+                return;
+            }
+            Proxmox.Utils.API2Request({
+                url: me.api('guest-ips'),
+                method: 'GET',
+                timeout: 60000,
+                success: function(response) {
+                    if (view.destroyed) { return; }
+                    var map = {};
+                    (response.result.data || []).forEach(function(g) {
+                        (g.ips || []).forEach(function(i) {
+                            var ip = String(i.ip || '').replace(/\/\d+$/, '');
+                            if (!ip) { return; }
+                            map[ip] = map[ip] || [];
+                            if (!map[ip].some(function(x) { return x.vmid === g.vmid; })) {
+                                map[ip].push({ vmid: g.vmid, name: g.name, type: g.type, running: g.running });
+                            }
+                        });
+                    });
+                    view.guestMap = map;
+                    me.guestMapTime = Date.now();
+                    me.refreshGuestColumns();
+                },
+                failure: function() {
+                    if (view.destroyed) { return; }
+                    view.guestMap = view.guestMap || {};
+                    me.refreshGuestColumns();
+                },
+            });
+        },
+
+        refreshGuestColumns: function() {
+            var view = this.getView();
+            ['#fwdGrid', '#o2oGrid', '#routeGrid'].forEach(function(id) {
+                var g = view.down(id);
+                if (g && g.getView().rendered) { g.getView().refresh(); }
+            });
         },
 
         ifaceItems: function() {
@@ -705,6 +770,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
 
         onRefresh: function() {
             this.setStatus('');
+            this.guestMapTime = 0; // also look up the guests again
             this.load();
         },
     },
@@ -748,9 +814,10 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                 { text: gettext('Protocol'), dataIndex: 'proto', width: 90, renderer: function(v) { return v === 'both' ? 'TCP+UDP' : Ext.htmlEncode(String(v).toUpperCase()); } },
                 { text: gettext('Public port'), dataIndex: 'dport', width: 120, renderer: Ext.htmlEncode },
                 {
-                    text: gettext('Target'), dataIndex: 'to_ip', flex: 1,
+                    text: gettext('Target'), dataIndex: 'to_ip', width: 170,
                     renderer: function(v, m, r) { return Ext.htmlEncode(v + ':' + (r.data.to_port || r.data.dport)); },
                 },
+                { text: gettext('Guest'), dataIndex: 'to_ip', flex: 1, renderer: function(v, m, r, ri, ci, st, gv) { return PVE.homelab.guestLabel(gv, v); } },
                 {
                     text: gettext('From'), dataIndex: 'sources', flex: 1,
                     renderer: function(v) {
@@ -782,7 +849,8 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
             columns: [
                 { text: gettext('Interface'), dataIndex: 'iface', width: 110, renderer: Ext.htmlEncode },
                 { text: gettext('Public IP'), dataIndex: 'public_ip', width: 160, renderer: Ext.htmlEncode },
-                { text: gettext('Guest'), dataIndex: 'to_ip', width: 160, renderer: Ext.htmlEncode },
+                { text: gettext('Guest IP'), dataIndex: 'to_ip', width: 140, renderer: Ext.htmlEncode },
+                { text: gettext('Guest'), dataIndex: 'to_ip', width: 200, renderer: function(v, m, r, ri, ci, st, gv) { return PVE.homelab.guestLabel(gv, v); } },
                 { text: gettext('Comment'), dataIndex: 'comment', flex: 1, renderer: Ext.htmlEncode },
             ],
         },
@@ -807,6 +875,14 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                 { text: gettext('Address / network'), dataIndex: 'cidr', width: 170, renderer: Ext.htmlEncode },
                 { text: gettext('Bridge'), dataIndex: 'dev', width: 90, renderer: Ext.htmlEncode },
                 { text: gettext('Guest gateway'), dataIndex: 'gateway', width: 130, renderer: Ext.htmlEncode },
+                {
+                    text: gettext('Guest'), dataIndex: 'cidr', width: 200,
+                    renderer: function(v, md, r, ri, ci, st, gv) {
+                        // only single addresses can be matched to one guest
+                        var m = /^([\d.]+)(?:\/32)?$/.exec(String(v || ''));
+                        return m ? PVE.homelab.guestLabel(gv, m[1]) : '<span style="color: #999;">-</span>';
+                    },
+                },
                 {
                     text: gettext('Route'), dataIndex: 'active', width: 90,
                     renderer: function(v) {

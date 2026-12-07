@@ -13,7 +13,7 @@ damit die README-Installation per `wget` funktioniert); Testhost per 1-Klick-Upd
 Smoke-Test 55/55, Beta-Kanal, Zählung an. **Ohne** die geplanten Prüfungen TESTING 87, 90 und 98 (Cluster) – bleiben offen
 (TESTING-STATUS nennt Cluster als ungeprüft); Issue-Formulare einmal angemeldet auf GitHub ansehen (Nutzer).
 2026-12-06: **v0.12.1-rc1** (Nutzerwunsch): Routen außerhalb des Plugins anzeigen + 1:1-NAT-Prüfung dagegen (TESTING 104).
-2026-12-07: **v0.12.2-rc1** (Nutzerwunsch): Host Backup übernimmt einen PBS-Speicher aus PVE (TESTING 105); Doku: `.deb` aus `/tmp` installieren.
+2026-12-07: **v0.12.2-rc1** (Nutzerwunsch): Host Backup übernimmt einen PBS-Speicher aus PVE (TESTING 105); Doku: `.deb` aus `/tmp` installieren. rc2: Scroll-Fix. Danach Spalte *Guest* in Port Forwarding (TESTING 106).
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
 **Ausnahme: Benutzerhandbuch `docs/HANDBUCH.md` (Deutsch)** – bei jeder Änderung an Bedienung, GUI oder Installation mitpflegen,
@@ -488,6 +488,8 @@ Tabs nach Rechten, Reverse Proxy im Cluster (`proxyto_callback`), fehlendes `pro
   über die MAC der NIC zugeordnet (auf dem Testhost verifiziert, auch bei Alpine/busybox-CTs, da `ip` vom Host
   läuft). `_ip_guest_rows` ist die gemeinsame Quelle für `ip-overview` und `guest-ips` (Picker im
   Port-Forward-Dialog, `effective_ip` = statische IPv4 aus der Config, sonst Live-IPv4).
+  Seit 0.12.2 (Nutzerwunsch 2026-12-07) auch Spalte *Guest* in Port Forwarding (Forwards, 1:1, Routen /32):
+  `loadGuestMap` im GUI (IP → Gäste, max. 1x/Minute, *Refresh* erzwingt), nur Anzeige – Regeln speichern weiter nur die IP.
 - Disk Health: `smartctl -j` Felder bei SAS/USB-Platten.
 - GUI aller neuen Tabs nur per `node --check` geprüft, nicht im Browser.
 
