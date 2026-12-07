@@ -457,6 +457,13 @@ restore.
 
 **Setup in the tab:** *Configure*
 
+- **PBS already set up in PVE?** Then pick the storage at the top under *Copy from PBS storage* (*Datacenter →
+  Storage*). Server, port, datastore, namespace, user and fingerprint are copied; the password stays on the host:
+  the host backup reads it from the storage at every run, so a changed password applies right away. You can still
+  change everything afterwards. If you enter an own password, the host backup uses that one (e.g. for a separate API
+  token, recommended if the guest backups should not run with the same rights). A user other than the one of the
+  storage needs an own password. If the storage is encrypted, the host backup still keeps its own key
+  (*Encryption*).
 - *Backup Server*: server, port (8007), datastore, optional namespace, user or token
   (`backup@pbs!pve-host`) and password or token secret. For a self-signed certificate, the **fingerprint**:
   *Read* gets it from the server; compare it with the PBS dashboard (*Show Fingerprint*) before you accept it.
@@ -490,6 +497,9 @@ restore.
 **Encryption:** When you first save with *Encryption*, the plugin creates a key. **Save it right away with
 *Export key*** (password manager or a printout of the paper key). Without the key the backups cannot be
 restored, and after a reinstallation of the host it is otherwise gone.
+
+If the host backup uses the password of a PVE storage, you need the same password (or token secret) after a
+reinstall - it is then only in `/etc/pve/priv/storage/<storage>.pw`. Write it down separately.
 
 **Restore after reinstallation** (plugin not installed yet), on the new host:
 

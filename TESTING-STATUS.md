@@ -13,6 +13,22 @@ Thank you!
 
 ---
 
+## [0.12.2]
+
+Checked on: the author's single test host only (Proxmox VE 9.3.1, one node, no cluster, no production use), with a
+disabled dummy PBS storage pointing to a documentation address (no real PBS), removed afterwards. Tried through the
+API: the storage list (without passwords), saving with the storage password, refusals for another user, a missing
+password and an unknown storage, and that *Test connection* really uses the storage password. The dialog was looked
+at in the browser.
+
+Not checked at all yet - feedback especially welcome:
+- *Copy from PBS storage* with a **real PBS and a real backup run**, with a user or API token that was
+  set up for the guest backups (rights for backup type *host* and for pruning).
+- A real PBS storage with a **namespace** or with **encryption** (the host backup keeps its own key).
+- Clusters (the storage list is the same on all nodes, the host backup settings are per node).
+
+Everything listed as not checked for 0.12.1 and 0.12.0 is still open as well.
+
 ## [0.12.1]
 
 Checked on: the author's single test host only (Proxmox VE 9.3.1, one node, no cluster, no production use), with

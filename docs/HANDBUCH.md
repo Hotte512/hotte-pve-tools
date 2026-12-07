@@ -457,6 +457,13 @@ Benutzer mit *Sys.Modify* auf dem Knoten.
 
 **Einrichten im Tab:** *Configure*
 
+- **PBS schon in PVE eingerichtet?** Dann oben bei *Copy from PBS storage* den Speicher wählen (*Rechenzentrum →
+  Speicher*). Server, Port, Datastore, Namespace, Benutzer und Fingerprint werden übernommen, das Passwort bleibt auf
+  dem Host: Die Host-Sicherung liest es bei jedem Lauf aus dem Speicher, ein geändertes Passwort gilt also sofort.
+  Alles lässt sich danach noch ändern. Trägst du ein eigenes Passwort ein, nutzt die Host-Sicherung dieses (z. B.
+  für ein eigenes API-Token, empfohlen, wenn die Gast-Backups nicht mit denselben Rechten laufen sollen). Ein anderer
+  Benutzer als der des Speichers geht nur mit eigenem Passwort. Ist der Speicher verschlüsselt, behält die
+  Host-Sicherung trotzdem ihren eigenen Schlüssel (*Encryption*).
 - *Backup Server*: Server, Port (8007), Datastore, optional Namespace, Benutzer bzw. Token
   (`backup@pbs!pve-host`) und Passwort bzw. Token-Secret. Bei selbstsigniertem Zertifikat den **Fingerprint**:
   *Read* holt ihn vom Server, vergleiche ihn mit dem Dashboard des PBS (*Show Fingerprint*), bevor du ihn übernimmst.
@@ -490,6 +497,9 @@ Benutzer mit *Sys.Modify* auf dem Knoten.
 **Verschlüsselung:** Beim ersten Speichern mit *Encryption* erzeugt das Plugin einen Schlüssel. **Sofort mit
 *Export key* sichern** (Passwortmanager oder Ausdruck des Paper-Keys). Ohne den Schlüssel lassen sich die Backups
 nicht wiederherstellen, und nach einer Neuinstallation des Hosts ist er sonst weg.
+
+Nutzt die Host-Sicherung das Passwort eines PVE-Speichers, brauchst du nach einer Neuinstallation dasselbe Passwort
+(bzw. Token-Secret) – es liegt dann nur in `/etc/pve/priv/storage/<speicher>.pw`. Notiere es separat.
 
 **Wiederherstellen nach Neuinstallation** (Plugin noch nicht installiert), auf dem neuen Host:
 

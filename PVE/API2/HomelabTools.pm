@@ -126,6 +126,7 @@ __PACKAGE__->register_method({
             { subdir => 'host-backup-config' },
             { subdir => 'host-backup-test' },
             { subdir => 'host-backup-fingerprint' },
+            { subdir => 'host-backup-pbs-storages' },
             { subdir => 'host-backup-run' },
             { subdir => 'host-backup-snapshots' },
             { subdir => 'host-backup-restore' },
@@ -2897,8 +2898,52 @@ sub _hb_save_config {
     die $@ if $@;
 }
 
+# PBS storages of PVE (Datacenter -> Storage) whose settings the dialog can copy.
+# Their password never leaves the host: the host backup can use it via 'secret-storage'.
+sub _hb_pbs_storages {
+    my $scfg = PVE::Storage::config();
+    my @list;
+    foreach my $sid (sort keys %{ $scfg->{ids} // {} }) {
+        my $d = $scfg->{ids}->{$sid};
+        next if ref($d) ne 'HASH' || ($d->{type} // '') ne 'pbs';
+        next if $sid !~ /^([a-z][a-z0-9\-_.]*[a-z0-9])$/i;
+        my $id = $1;
+        push @list, {
+            storage      => $id,
+            server       => $d->{server} // '',
+            port         => $d->{port} // 8007,
+            datastore    => $d->{datastore} // '',
+            namespace    => $d->{namespace} // '',
+            username     => $d->{username} // '',
+            fingerprint  => $d->{fingerprint} // '',
+            disabled     => $d->{disable} ? 1 : 0,
+            password_set => -f _hb_storage_pw_file($id) ? 1 : 0,
+            encrypted    => -f "/etc/pve/priv/storage/$id.enc" ? 1 : 0,
+        };
+    }
+    return \@list;
+}
+
+# Same file name as PVE::Storage::PBSPlugin::pbs_password_file_name
+sub _hb_storage_pw_file { return "/etc/pve/priv/storage/$_[0].pw"; }
+
+# Password of a PBS storage, read at every use (a changed storage password is picked up)
+sub _hb_storage_secret {
+    my ($sid) = @_;
+    my $d = PVE::Storage::config()->{ids}->{$sid};
+    die "PBS storage '$sid' does not exist (any more) - choose it again or enter the password.\n"
+        if ref($d) ne 'HASH' || ($d->{type} // '') ne 'pbs';
+    my $f = _hb_storage_pw_file($sid);
+    die "PBS storage '$sid' has no stored password.\n" if !-f $f;
+    my $pw = file_get_contents($f);
+    chomp($pw);
+    die "PBS storage '$sid' has no stored password.\n" if !length($pw);
+    return $pw;
+}
+
 sub _hb_get_secret {
-    my ($node) = @_;
+    my ($node, $cfg) = @_;
+    return scalar(eval { _hb_storage_secret($cfg->{'secret-storage'}) }) if $cfg && $cfg->{'secret-storage'};
     my $f = _hb_secret_file($node);
     return undef if !-f $f;
     my $s = eval { decode_json(file_get_contents($f)) };
@@ -2957,7 +3002,9 @@ sub _hb_parse_list {
 # Environment for proxmox-backup-client (secret never in argv)
 sub _hb_env {
     my ($node, $cfg) = @_;
-    my $secret = _hb_get_secret($node) // die "No PBS password/token secret stored.\n";
+    my $secret = $cfg->{'secret-storage'}
+        ? _hb_storage_secret($cfg->{'secret-storage'})
+        : (_hb_get_secret($node) // die "No PBS password/token secret stored.\n");
     my %env = (PBS_REPOSITORY => _hb_repository($cfg), PBS_PASSWORD => $secret);
     $env{PBS_FINGERPRINT} = $cfg->{fingerprint} if $cfg->{fingerprint};
     return %env;
@@ -3182,7 +3229,7 @@ __PACKAGE__->register_method({
             config           => $cfg,
             repository       => $configured ? _hb_repository($cfg) : '',
             backup_id        => _hb_backup_id($node, $cfg),
-            secret_set       => _hb_get_secret($node) ? 1 : 0,
+            secret_set       => _hb_get_secret($node, $cfg) ? 1 : 0,
             key_present      => -f _hb_key_file($node) ? 1 : 0,
             archives         => [map { { archive => $_->[0], path => $_->[1] } } @{ _hb_archive_names($cfg->{paths} // []) }],
             suggested_paths  => $HB_SUGGESTED_PATHS,
@@ -3234,6 +3281,12 @@ __PACKAGE__->register_method({
                 type => 'string', optional => 1, minLength => 1, maxLength => 512,
                 description => 'Password or API token secret. Stored root-only; kept if omitted.',
             },
+            'secret-storage' => get_standard_option('pve-storage-id', {
+                optional => 1,
+                description => 'Use the stored password of this PBS storage (Datacenter -> Storage) instead of an own secret. '
+                    . 'The user must match the storage. It is read at every run, so a changed storage password is picked up. '
+                    . 'Ignored if secret is given.',
+            }),
             fingerprint => {
                 type => 'string', optional => 1, pattern => '(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}',
                 description => 'SHA-256 fingerprint of the PBS certificate (needed for self-signed certificates).',
@@ -3298,8 +3351,18 @@ __PACKAGE__->register_method({
             die "A schedule is required when the schedule is enabled.\n" if !$cfg->{schedule};
             _hb_validate_schedule($cfg->{schedule});
         }
+        if (!defined($param->{secret}) && $param->{'secret-storage'}) {
+            my $sid = $param->{'secret-storage'};
+            my ($st) = grep { $_->{storage} eq $sid } @{ _hb_pbs_storages() };
+            die "'$sid' is not a PBS storage.\n" if !$st;
+            die "The user '$cfg->{username}' differs from the user '$st->{username}' of storage '$sid' - "
+                . "enter the password for this user or keep the user of the storage.\n"
+                if $st->{username} ne $cfg->{username};
+            _hb_storage_secret($sid); # dies if no password is stored
+            $cfg->{'secret-storage'} = $sid;
+        }
         die "No password/token secret stored yet - enter it.\n"
-            if !defined($param->{secret}) && !_hb_get_secret($node);
+            if !defined($param->{secret}) && !$cfg->{'secret-storage'} && !_hb_get_secret($node);
 
         my @msg;
         if ($cfg->{encrypt} && !-f _hb_key_file($node)) {
@@ -3401,6 +3464,34 @@ __PACKAGE__->register_method({
         $fp =~ s/^sha256\$//;
         die "Could not read the certificate fingerprint.\n" if $fp !~ /^[0-9a-f]{64}$/i;
         return { fingerprint => join(':', map { uc } ($fp =~ /(..)/g)) };
+    },
+});
+
+# ============================================================
+# GET /api2/json/nodes/{node}/homelab-tools/host-backup-pbs-storages
+# ============================================================
+__PACKAGE__->register_method({
+    name      => 'host_backup_pbs_storages',
+    path      => 'host-backup-pbs-storages',
+    method    => 'GET',
+    proxyto   => 'node',
+    protected => 1, # checks files in /etc/pve/priv
+    description => 'PBS storages of Datacenter -> Storage, to copy their settings into the host backup (no passwords).',
+    permissions => {
+        description => 'Only root\@pam (part of the host backup settings).',
+        check => ['perm', '/nodes/{node}', ['Sys.Modify']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+        },
+    },
+    returns => { type => 'array', items => { type => 'object' } },
+    code => sub {
+        my ($param) = @_;
+        _require_root_pam('list PBS storages for the host backup settings');
+        return _hb_pbs_storages();
     },
 });
 
@@ -6021,7 +6112,7 @@ __PACKAGE__->register_method({
 # ################################################################
 
 # Keep in sync with install.sh PLUGIN_VERSION, metadata.json and PVE.homelab.version (00-HomelabCommon.js).
-our $PLUGIN_VERSION = '0.12.1';
+our $PLUGIN_VERSION = '0.12.2';
 
 my $UPDATE_REPO      = 'Hotte512/hotte-pve-tools';
 my $UPDATE_PACKAGE   = 'hotte-pve-tools';

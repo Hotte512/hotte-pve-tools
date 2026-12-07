@@ -14,6 +14,7 @@ Smoke-Test 55/55, Beta-Kanal, Zählung an. **Ohne** die geplanten Prüfungen TES
 (TESTING-STATUS nennt Cluster als ungeprüft); Issue-Formulare einmal angemeldet auf GitHub ansehen (Nutzer).
 2026-12-06: **v0.12.1-rc1** (Nutzerwunsch): Routen außerhalb des Plugins anzeigen + 1:1-NAT-Prüfung dagegen (TESTING 104).
 Reddit: Nutzer postet dort nicht mehr (Showcase-Regel), nur noch GitHub; Repo-Topics 20/20 + Beschreibung aktualisiert.
+2026-12-07: **v0.12.2-rc1** (Nutzerwunsch): Host Backup übernimmt einen PBS-Speicher aus PVE (TESTING 105); Doku: `.deb` aus `/tmp` installieren.
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
 **Ausnahme: Benutzerhandbuch `docs/HANDBUCH.md` (Deutsch)** – bei jeder Änderung an Bedienung, GUI oder Installation mitpflegen,
@@ -153,7 +154,7 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Backup Force Stop | `GET backup-status`, `POST backup-kill` (stop\|kill\|clean-locks; `kill` liefert `cleaned_files`) | Sys.Audit / Sys.Modify (+VM.Config.Options auf dem Gast beim Entsperren) |
 | Single Node Mode | `GET single-node-status`, `POST single-node-apply` (disable-ha\|enable-ha) | Sys.Audit / Sys.Modify |
 | Simple Firewall | `GET firewall-overview`, `POST/DELETE firewall-preset` (scope cluster\|host, source) | Sys.Audit / Sys.Modify |
-| Host Backup | `GET host-backup-status/-snapshots/-fingerprint/-key`, `POST host-backup-config/-test/-run/-restore` (run/restore = Worker-Task) | Sys.Audit / Sys.Modify auf `/nodes/{node}`; **config/fingerprint/key nur root@pam** |
+| Host Backup | `GET host-backup-status/-snapshots/-fingerprint/-key/-pbs-storages`, `POST host-backup-config/-test/-run/-restore` (run/restore = Worker-Task) | Sys.Audit / Sys.Modify auf `/nodes/{node}`; **config/fingerprint/key nur root@pam** |
 | Port Forwarding | `GET nat-status`, `POST/PUT/DELETE nat-forward` (PUT = `sources`), `POST/DELETE nat-masquerade`, `POST/DELETE nat-onetoone`, `POST/DELETE nat-route`, `POST nat-options` | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
 | Reverse Proxy | `GET proxy-status`, `POST proxy-config`, `GET proxy-routes`, `GET proxy-access-lists`, `POST proxy-access-protection`, `POST proxy-route-access`, `POST/DELETE proxy-route`, `POST proxy-pve-route`, `POST proxy-create-lxc` (Worker-Task, gibt UPID zurück), `GET proxy-network`, `POST proxy-forward` | Sys.Audit / Sys.Modify; **create-lxc und proxy-config ctid/port nur root@pam** |
 | Backup Coverage | keine eigenen (native API mit Nutzerrechten) | VM.Audit (Tab), Rest wie PVE |
@@ -324,6 +325,9 @@ Weitere Regeln (seit 0.8.0):
   (Key erst in `/run` erzeugen, pmxcfs kann kein chmod). Timer `pve-homelab-host-backup.timer` ruft
   `pvesh create /nodes/<node>/homelab-tools/host-backup-run` (Task im Log). Uninstall deaktiviert den Timer,
   Install aktiviert ihn wieder. Secret nur per `PBS_PASSWORD`-Env, nie argv.
+  Seit 0.12.2: *Copy from PBS storage* (`host-backup-pbs-storages`, root@pam, ohne Passwörter) füllt die Felder;
+  `secret-storage` = Passwort aus `/etc/pve/priv/storage/<id>.pw`, bei jedem Lauf gelesen, Benutzer muss zum Speicher
+  passen, eigenes `secret` hebt die Verknüpfung auf. Eigener Verschlüsselungsschlüssel bleibt (nicht der `.enc` des Speichers).
 - **Hairpin:** zweite DNAT-Regel je Forward nur für die *expliziten* öffentlichen IPs der Eingangs-Schnittstelle
   (nicht `fib daddr type local`, sonst würde die ACME-Weiterleitung an die private Host-IP:80 umgebogen) +
   `ct status dnat ip saddr <netz> ip daddr <netz> masquerade`. IPs werden bei jedem Apply gelesen.

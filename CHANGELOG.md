@@ -9,6 +9,16 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-07
+
+### Added
+- Host Backup: **Copy from PBS storage** in the settings dialog. New `GET host-backup-pbs-storages` (root@pam,
+  `protected`) lists the PBS storages of `storage.cfg` without passwords; selecting one fills server, port,
+  datastore, namespace, user and fingerprint. New `host-backup-config` parameter `secret-storage`: the host backup
+  uses the stored password of that storage (`/etc/pve/priv/storage/<id>.pw`), read at every run; the user must
+  match the storage, an own `secret` replaces the link. The status card names the storage; a missing storage or
+  password is shown as a warning. The host backup keeps its own encryption key.
+
 ### Changed
 - Docs: install the `.deb` from `/tmp` instead of `/root` (README, user manual), so apt does not show the notice
   *Download is performed unsandboxed as root* (user `_apt` cannot read `/root`); the notice is explained.

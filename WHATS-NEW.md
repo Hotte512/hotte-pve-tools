@@ -7,6 +7,12 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-07
+
+- **Host Backup: use the PBS you already have.** If your Proxmox Backup Server is already set up under *Datacenter →
+  Storage*, pick it in *Configure → Copy from PBS storage*. The plugin fills in server, datastore, user and
+  fingerprint and uses the stored password - you no longer type everything twice. You can still use a separate
+  user or API token for the host backup.
 - **Install guide:** the commands now download the package to `/tmp`. From `/root`, apt showed a harmless notice
   (*Download is performed unsandboxed as root*) - the manual explains it.
 

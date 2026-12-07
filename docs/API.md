@@ -6,7 +6,7 @@ All endpoints require authentication via PVE ticket or API token.
 
 **root@pam only (since 0.11.2):** actions that effectively give root on the host are refused for every other user and
 for all API tokens (tokens are never `root@pam`), even with the listed privilege: `host-backup-config`,
-`host-backup-fingerprint`, `host-backup-key`, `proxy-create-lxc`, `proxy-config` with `ctid`/`port`,
+`host-backup-fingerprint`, `host-backup-pbs-storages`, `host-backup-key`, `proxy-create-lxc`, `proxy-config` with `ctid`/`port`,
 `plugin-update`, `plugin-update-channel`. Error: HTTP 403 `Only root@pam may ...` (before 0.11.3: HTTP 500).
 
 **Node-local endpoints** (`storage-*`, `backup-*`, `single-node-*`, `firewall-overview`) are forwarded to `{node}`
@@ -474,6 +474,7 @@ Per node. All endpoints use `proxyto => 'node'`; the status/snapshot calls are `
 |---|---|
 | `/etc/pve/homelab-tools/host-backup/<node>.json` | settings (no secrets) |
 | `/etc/pve/priv/homelab-tools/host-backup-<node>.json` | `{ secret }` password or API token secret (0600) |
+| `/etc/pve/priv/storage/<storage>.pw` | read only, with `secret-storage`: password of a PBS storage of PVE |
 | `/etc/pve/priv/homelab-tools/host-backup-<node>.key` | encryption key (optional) |
 | `/etc/systemd/system/pve-homelab-host-backup.{service,timer}` | schedule (node-local) |
 | `/var/lib/pve-homelab-tools/host-backup-last.json` | result of the last run |
@@ -495,6 +496,7 @@ Full replace of the settings; optional values that are omitted are cleared, `sec
 | `namespace` | string | no | |
 | `username` | string | yes | `user@realm` or API token `user@realm!token` |
 | `secret` | string | first save | password / token secret |
+| `secret-storage` | storage ID | no | use the stored password of this PBS storage instead of an own secret; `username` must match the storage, the password is read at every run (a changed storage password is picked up); ignored if `secret` is given |
 | `fingerprint` | string | no | SHA-256 `AA:BB:…` (self-signed PBS) |
 | `backup-id` | string | no | default: node name |
 | `paths` | string | yes | absolute paths, comma/newline separated (max 50, no spaces) |
@@ -507,6 +509,11 @@ Full replace of the settings; optional values that are omitted are cleared, `sec
 ### `POST host-backup-test` — `Sys.Audit`
 
 Runs `proxmox-backup-client status`. **Response:** `{ success, message, total, used, avail }`
+
+### `GET host-backup-pbs-storages` — root@pam only
+
+PBS storages of *Datacenter → Storage* for the *Copy from PBS storage* field: `[{ storage, server, port, datastore,
+namespace, username, fingerprint, disabled, password_set, encrypted }]`. Never returns passwords or keys.
 
 ### `GET host-backup-fingerprint` — root@pam only
 

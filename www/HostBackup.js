@@ -179,7 +179,8 @@ Ext.define('PVE.homelab.HostBackupPanel', {
             }
 
             html.push('<div style="display: flex; gap: 12px; flex-wrap: wrap;">');
-            html.push(PVE.homelab.card(gettext('Target'), s.repository + (cfg.namespace ? ' (ns ' + cfg.namespace + ')' : ''), 'fa-database', '#3498db'));
+            html.push(PVE.homelab.card(gettext('Target'), s.repository + (cfg.namespace ? ' (ns ' + cfg.namespace + ')' : '') +
+                (cfg['secret-storage'] ? ' - ' + Ext.String.format(gettext('password of storage {0}'), cfg['secret-storage']) : ''), 'fa-database', '#3498db'));
             html.push(PVE.homelab.card(gettext('Schedule'), schedText, 'fa-clock-o', schedColor));
             html.push(PVE.homelab.card(gettext('Last backup'), lastText, 'fa-history', lastColor));
             html.push(PVE.homelab.card(gettext('Encryption'), cfg.encrypt ? (s.key_present ? gettext('on') : gettext('key missing!')) : gettext('off'),
@@ -192,7 +193,9 @@ Ext.define('PVE.homelab.HostBackupPanel', {
                 }).join(', ') + '</div>');
 
             if (!s.secret_set) {
-                html.push(PVE.homelab.hint(gettext('No password / token secret stored. Open "Configure" and enter it.'), 'warn'));
+                html.push(PVE.homelab.hint(cfg['secret-storage']
+                    ? Ext.String.format(gettext('The PBS storage "{0}" no longer exists or has no stored password. Open "Configure" and choose a storage or enter a password.'), cfg['secret-storage'])
+                    : gettext('No password / token secret stored. Open "Configure" and enter it.'), 'warn'));
             }
             if (last && last.status === 'error' && last.message) {
                 html.push(PVE.homelab.hint(gettext('Last backup failed') + ': ' + last.message, 'error'));
@@ -267,6 +270,69 @@ Ext.define('PVE.homelab.HostBackupPanel', {
                         {
                             title: gettext('Backup Server'),
                             items: [
+                                {
+                                    xtype: 'combobox', itemId: 'pbsStorage', fieldLabel: gettext('Copy from PBS storage'),
+                                    submitValue: false, editable: false, queryMode: 'local', forceSelection: true,
+                                    displayField: 'text', valueField: 'storage', value: cfg['secret-storage'] || null,
+                                    emptyText: gettext('loading...'),
+                                    store: { fields: ['storage', 'text'], data: [] },
+                                    listeners: {
+                                        afterrender: function(combo) {
+                                            Proxmox.Utils.API2Request({
+                                                url: me.api('host-backup-pbs-storages'),
+                                                method: 'GET',
+                                                success: function(r) {
+                                                    var list = r.result.data || [];
+                                                    combo.pbsList = {};
+                                                    list.forEach(function(st) {
+                                                        combo.pbsList[st.storage] = st;
+                                                        st.text = st.storage + ' (' + st.server + ' / ' + st.datastore + ')' +
+                                                            (st.disabled ? ' - ' + gettext('disabled') : '');
+                                                    });
+                                                    combo.getStore().loadData(list);
+                                                    combo.setEmptyText(list.length ? gettext('optional - fills the fields below')
+                                                        : gettext('no PBS storage under Datacenter -> Storage'));
+                                                    combo.setDisabled(!list.length);
+                                                    if (cfg['secret-storage']) { combo.setValue(cfg['secret-storage']); }
+                                                },
+                                                failure: function(r) {
+                                                    combo.setEmptyText(gettext('not available') + ': ' + r.htmlStatus);
+                                                    combo.setDisabled(true);
+                                                },
+                                            });
+                                        },
+                                        select: function(combo, rec) {
+                                            var st = (combo.pbsList || {})[rec.get('storage')];
+                                            if (!st) { return; }
+                                            var form = combo.up('form').getForm();
+                                            form.findField('server').setValue(st.server);
+                                            form.findField('port').setValue(st.port || 8007);
+                                            form.findField('datastore').setValue(st.datastore);
+                                            form.findField('namespace').setValue(st.namespace);
+                                            form.findField('username').setValue(st.username);
+                                            form.findField('fingerprint').setValue(st.fingerprint);
+                                            var secret = form.findField('secret');
+                                            var link = form.findField('secret-storage');
+                                            if (st.password_set) {
+                                                link.setValue(st.storage);
+                                                secret.setValue('');
+                                                secret.allowBlank = true;
+                                                secret.setEmptyText(Ext.String.format(gettext('use the password of storage {0}'), st.storage));
+                                            } else {
+                                                link.setValue('');
+                                                secret.allowBlank = !!s.secret_set && !cfg['secret-storage'];
+                                                secret.setEmptyText(gettext('storage has no stored password - enter it'));
+                                            }
+                                            secret.validate();
+                                            combo.up('form').down('#pbsHint').setHtml('<div style="color: #666; margin: -4px 0 8px 165px;">' +
+                                                gettext('Copied. The password stays on the host and is read from the storage at every run. Enter an own password to use a separate user or API token instead.') +
+                                                (st.encrypted ? '<br>' + gettext('The storage uses encryption: the host backup keeps its own key (tick Encryption below), so it does not depend on the key of your guest backups.') : '') +
+                                                '</div>');
+                                        },
+                                    },
+                                },
+                                { xtype: 'component', itemId: 'pbsHint', html: '' },
+                                { xtype: 'hiddenfield', name: 'secret-storage', value: cfg['secret-storage'] || '' },
                                 { xtype: 'textfield', name: 'server', fieldLabel: gettext('Server'), value: cfg.server, allowBlank: false, emptyText: 'pbs.example.lan or 192.168.1.10' },
                                 { xtype: 'proxmoxintegerfield', name: 'port', fieldLabel: gettext('Port'), value: cfg.port || 8007, minValue: 1, maxValue: 65535 },
                                 { xtype: 'textfield', name: 'datastore', fieldLabel: gettext('Datastore'), value: cfg.datastore, allowBlank: false },
@@ -274,7 +340,15 @@ Ext.define('PVE.homelab.HostBackupPanel', {
                                 { xtype: 'textfield', name: 'username', fieldLabel: gettext('User or API token'), value: cfg.username, allowBlank: false, emptyText: 'backup@pbs or backup@pbs!pve-host' },
                                 {
                                     xtype: 'textfield', name: 'secret', inputType: 'password', fieldLabel: gettext('Password / token secret'),
-                                    allowBlank: !isNew || !!s.secret_set, emptyText: s.secret_set ? gettext('unchanged') : '',
+                                    allowBlank: !isNew || !!s.secret_set,
+                                    emptyText: cfg['secret-storage'] ? Ext.String.format(gettext('use the password of storage {0}'), cfg['secret-storage'])
+                                        : s.secret_set ? gettext('unchanged') : '',
+                                    listeners: {
+                                        change: function(f, v) {
+                                            // an own password replaces the link to the storage password
+                                            if (v) { f.up('form').getForm().findField('secret-storage').setValue(''); }
+                                        },
+                                    },
                                 },
                                 {
                                     xtype: 'fieldcontainer', fieldLabel: gettext('Fingerprint'), layout: 'hbox',
