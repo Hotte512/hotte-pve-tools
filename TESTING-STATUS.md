@@ -19,7 +19,8 @@ Checked on: the author's single test host only (Proxmox VE 9.3.1, one node, no c
 disabled dummy PBS storage pointing to a documentation address (no real PBS), removed afterwards. Tried through the
 API: the storage list (without passwords), saving with the storage password, refusals for another user, a missing
 password and an unknown storage, and that *Test connection* really uses the storage password. The dialog was looked
-at in the browser.
+at in the browser. The scrolling fix for *Port Forwarding*, *Login Protection* and *Disk Health* was looked at in
+a small browser window.
 
 Not checked at all yet - feedback especially welcome:
 - *Copy from PBS storage* with a **real PBS and a real backup run**, with a user or API token that was
