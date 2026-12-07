@@ -15,6 +15,7 @@ Ext.define('PVE.homelab.LoginProtectionPanel', {
 
     title: gettext('Login Protection'),
     layout: { type: 'vbox', align: 'stretch' },
+    scrollable: 'y', // tables keep their minimum height, the tab scrolls when they do not fit
 
     controller: {
         xclass: 'Ext.app.ViewController',
@@ -240,6 +241,7 @@ Ext.define('PVE.homelab.LoginProtectionPanel', {
             itemId: 'banGrid',
             title: gettext('Banned addresses'),
             flex: 1,
+            minHeight: 150,
             viewConfig: { stripeRows: true, deferEmptyText: false },
             emptyText: gettext('No address is banned.'),
             store: { fields: ['jail', 'ip', 'until'], sorters: ['jail', 'ip'], data: [] },
@@ -266,6 +268,7 @@ Ext.define('PVE.homelab.LoginProtectionPanel', {
             itemId: 'failGrid',
             title: gettext('Failed Proxmox VE logins (last 24 hours)'),
             flex: 1,
+            minHeight: 150,
             viewConfig: { stripeRows: true, deferEmptyText: false },
             emptyText: gettext('No failed logins.'),
             store: { fields: ['ip', 'count', 'users', 'last', 'banned'], sorters: [{ property: 'count', direction: 'DESC' }], data: [] },

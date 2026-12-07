@@ -394,6 +394,8 @@ Weitere Regeln (seit 0.8.0):
     nur mit `force`.
   - Transiente Timer überleben keinen Reboot: Snapshot bleibt `pending` mit `timer_active=0`, GUI zeigt ihn ohne
     Countdown. Uninstall stoppt Timer und löscht `/var/lib/pve-homelab-tools/rollback` (Änderung bleibt).
+- **Tabs mit `vbox`-Layout** (mehrere Tabellen untereinander) brauchen `scrollable: 'y'` und `minHeight` je `flex`-Tabelle,
+  sonst wird unten abgeschnitten (Nutzer meldete es 2026-12-07 bei Port Forwarding; seit 0.12.2 auch Login Protection, Disk Health).
 - **Nur ASCII in `HomelabTools.pm`** (kein `use utf8`): Nicht-ASCII-Literale (z. B. Gedankenstrich) kommen in der GUI doppelt
   kodiert an („â□□“). Texte an die GUI mit `-` statt `—`. JS-Dateien dürfen UTF-8 enthalten.
 - **Pflichthinweise** (seit 2026-12-04, Nutzerwunsch): README oben Alpha- + KI-Hinweis, Abschnitt *Disclaimer* mit

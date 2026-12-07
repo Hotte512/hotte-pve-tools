@@ -19,6 +19,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   match the storage, an own `secret` replaces the link. The status card names the storage; a missing storage or
   password is shown as a warning. The host backup keeps its own encryption key.
 
+### Fixed
+- Port Forwarding, Login Protection and Disk Health: the tab did not scroll, so on small screens or with many entries
+  the lower tables were cut off. The tabs now scroll (`scrollable: 'y'`), the tables keep a minimum height.
+
 ### Changed
 - Docs: install the `.deb` from `/tmp` instead of `/root` (README, user manual), so apt does not show the notice
   *Download is performed unsandboxed as root* (user `_apt` cannot read `/root`); the notice is explained.

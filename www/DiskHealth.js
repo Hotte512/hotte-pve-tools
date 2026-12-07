@@ -15,6 +15,7 @@ Ext.define('PVE.homelab.DiskHealthPanel', {
 
     title: gettext('Disk Health'),
     layout: { type: 'vbox', align: 'stretch' },
+    scrollable: 'y', // tables keep their minimum height, the tab scrolls when they do not fit
 
     controller: {
         xclass: 'Ext.app.ViewController',
@@ -73,6 +74,7 @@ Ext.define('PVE.homelab.DiskHealthPanel', {
             itemId: 'diskGrid',
             title: gettext('Disks'),
             flex: 2,
+            minHeight: 180,
             viewConfig: { stripeRows: true, deferEmptyText: false },
             emptyText: gettext('No disks found.'),
             store: {
@@ -131,6 +133,7 @@ Ext.define('PVE.homelab.DiskHealthPanel', {
             itemId: 'poolGrid',
             title: gettext('ZFS pools'),
             flex: 1,
+            minHeight: 150,
             hidden: true,
             viewConfig: { stripeRows: true },
             store: { fields: ['name', 'health', 'size', 'alloc', 'free', 'frag', 'cap', 'scan', 'errors'], data: [] },

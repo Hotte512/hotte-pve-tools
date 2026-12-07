@@ -21,6 +21,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
 
     title: gettext('Port Forwarding / NAT'),
     layout: { type: 'vbox', align: 'stretch' },
+    scrollable: 'y', // tables keep their minimum height, the tab scrolls when they do not fit
 
     controller: {
         xclass: 'Ext.app.ViewController',
@@ -727,7 +728,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
             itemId: 'fwdGrid',
             title: gettext('Port forwards'),
             flex: 2,
-            minHeight: 150,
+            minHeight: 200,
             emptyText: gettext('No port forwards.'),
             viewConfig: { deferEmptyText: false },
             store: { fields: ['id', 'iface', 'proto', 'dport', 'to_ip', 'to_port', 'comment', 'enabled', 'sources'], data: [] },
@@ -860,7 +861,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
             itemId: 'masqGrid',
             title: gettext('Masquerading (outgoing NAT)'),
             flex: 1,
-            minHeight: 120,
+            minHeight: 170,
             emptyText: gettext('No masquerading.'),
             viewConfig: { deferEmptyText: false },
             store: { fields: ['id', 'source', 'oif', 'comment'], data: [] },
