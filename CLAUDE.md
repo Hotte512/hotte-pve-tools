@@ -8,12 +8,11 @@ GUI-Plugin für **Proxmox VE 9.x**, das HomeLab-Funktionen als zusätzliche Tabs
 Stand: **v0.12.0-rc1** (2026-12-05: Backup Coverage, NPMplus-Zugriffsschutz, Quell-Einschränkung für Forwards, Meine Adressen, Login-Schutz/fail2ban), danach Bug-Review + Security-Audit (rc2) und optionaler Bann-Umfang alle Ports/Forwards (rc3), danach 1:1-NAT und Routing für Zusatz-IPs (rc4), Teststand + Rückmelde-Knöpfe (rc5); letzte finale Version v0.11.2 — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
 **teilweise auf dem Testhost geprüft** (was offen ist: Abschnitt „Bekannte Probleme“) → `docs/TESTING.md`,
 `tests/smoke-test.sh`, `tests/safe-apply-test.sh`.
-Release-Stand 2026-12-05 (abends): **v0.12.0 ist „latest“** (veröffentlicht auf Nutzerwunsch nach dem ersten Reddit-Post,
+Release-Stand 2026-12-05 (abends): **v0.12.0 ist „latest“** (veröffentlicht auf Nutzerwunsch nach einer ersten öffentlichen Vorstellung,
 damit die README-Installation per `wget` funktioniert); Testhost per 1-Klick-Update (`pvesh`) von rc6 auf 0.12.0, Task OK,
 Smoke-Test 55/55, Beta-Kanal, Zählung an. **Ohne** die geplanten Prüfungen TESTING 87, 90 und 98 (Cluster) – bleiben offen
 (TESTING-STATUS nennt Cluster als ungeprüft); Issue-Formulare einmal angemeldet auf GitHub ansehen (Nutzer).
 2026-12-06: **v0.12.1-rc1** (Nutzerwunsch): Routen außerhalb des Plugins anzeigen + 1:1-NAT-Prüfung dagegen (TESTING 104).
-Reddit: Nutzer postet dort nicht mehr (Showcase-Regel), nur noch GitHub; Repo-Topics 20/20 + Beschreibung aktualisiert.
 2026-12-07: **v0.12.2-rc1** (Nutzerwunsch): Host Backup übernimmt einen PBS-Speicher aus PVE (TESTING 105); Doku: `.deb` aus `/tmp` installieren.
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
@@ -498,7 +497,9 @@ IPv6-Forwarding, Host-Backup-Benachrichtigung, Proxmox-VE-Route mit ACME-Weiterl
 **Erledigt in 0.10.0:** Taint-Audit, Safe Apply (Vorschau + 60-s-Rollback), NPMplus-Netzwahl + 1-Klick-Weiterleitung, IP Overview effektive IPs + Gast-Auswahl, Backup-Kill-Aufräumen, Plugin-Update, Community Scripts.
 
 **Offen aus 0.9.0 – auf dem Testhost verifizieren**
-- dpkg-Trigger (`apt install --reinstall pve-manager`), `prerm` beim Entfernen, Installer ohne TTY.
+- dpkg-Trigger: `apt install --reinstall pve-manager` **geprüft 2026-12-07** (Trigger feuert, Marker zurück, Smoke-Test 55/55);
+  echtes pve-manager-Versions-Upgrade noch offen. Kein apt-`Post-Invoke`-Hook nötig: `repatch`
+  startet immer pvedaemon/pveproxy neu, ein Hook nach jedem apt-Lauf bräuchte eine Markerprüfung. Offen: `prerm` beim Entfernen, Installer ohne TTY.
 - ACME: NPMplus-Weiterleitung an Knoten:80 + PVE-Standalone-Order; `digest` beim `PUT /nodes/{node}/config`.
 - Menü-Gruppe: Auswahl-Wiederherstellung nach F5, Darstellung der Gruppe im Baum.
 - Network Wizard: `POST /nodes/{node}/network` ohne `bridge_ports`, Reload-Task, `result.changes`-Erkennung.
