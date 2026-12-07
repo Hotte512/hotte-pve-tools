@@ -71,10 +71,14 @@ More pictures and a description of every tab: [docs/MANUAL.md](docs/MANUAL.md) (
 ```bash
 # On the PVE host as root. Use the version of the latest release:
 # https://github.com/Hotte512/hotte-pve-tools/releases/latest
+cd /tmp
 wget https://github.com/Hotte512/hotte-pve-tools/releases/download/v0.12.0/hotte-pve-tools_0.12.0_all.deb
 apt install ./hotte-pve-tools_0.12.0_all.deb
 # Reload the browser (Ctrl+Shift+R)
 ```
+
+Download to `/tmp`, not `/root`: apt reads local packages as the user `_apt`, which cannot read `/root`. From
+`/root` the installation still works, apt only shows the notice *Download is performed unsandboxed as root*.
 
 Later updates: *Hotte Lab Tools → Update* in the GUI (root@pam), or install the new `.deb` the same way.
 You can also build the package yourself with `./build-deb.sh` (file in `dist/`).

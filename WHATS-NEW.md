@@ -7,6 +7,9 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 
 ## [Unreleased]
 
+- **Install guide:** the commands now download the package to `/tmp`. From `/root`, apt showed a harmless notice
+  (*Download is performed unsandboxed as root*) - the manual explains it.
+
 ## [0.12.1] - 2026-12-06
 
 - **Routes you set up by hand are shown.** If you route addresses yourself (for example with an `up ip route add ...`

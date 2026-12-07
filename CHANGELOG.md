@@ -9,6 +9,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- Docs: install the `.deb` from `/tmp` instead of `/root` (README, user manual), so apt does not show the notice
+  *Download is performed unsandboxed as root* (user `_apt` cannot read `/root`); the notice is explained.
+
 ## [0.12.1] - 2026-12-06
 
 ### Added

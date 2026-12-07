@@ -36,6 +36,7 @@ The easiest way is directly on the host (shell as `root`, e.g. *Node → Shell*)
 latest release under https://github.com/Hotte512/hotte-pve-tools/releases/latest:
 
 ```bash
+cd /tmp
 wget https://github.com/Hotte512/hotte-pve-tools/releases/download/v0.12.0/hotte-pve-tools_0.12.0_all.deb
 apt install ./hotte-pve-tools_0.12.0_all.deb
 ```
@@ -44,11 +45,15 @@ If the host cannot reach GitHub: download the `.deb` in your browser from *Relea
 install it there:
 
 ```powershell
-scp hotte-pve-tools_0.12.0_all.deb root@192.168.1.10:/root/
+scp hotte-pve-tools_0.12.0_all.deb root@192.168.1.10:/tmp/
 ```
 ```bash
-apt install /root/hotte-pve-tools_0.12.0_all.deb
+apt install /tmp/hotte-pve-tools_0.12.0_all.deb
 ```
+
+Why `/tmp` and not `/root`: apt reads local packages as the user `_apt`, which cannot read `/root`. From `/root`
+the installation still works; apt only shows the notice *Download is performed unsandboxed as root*, which you can
+ignore.
 
 Or build it yourself: `./build-deb.sh` in the plugin folder on a Debian/PVE system; the file is then in `dist/`.
 
