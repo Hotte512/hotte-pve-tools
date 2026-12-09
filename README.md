@@ -501,6 +501,7 @@ hotte-pve-tools/
 ├── packaging/release-notes.sh  # Release text from WHATS-NEW, TESTING-STATUS and CHANGELOG
 ├── templates/                  # PVE notification templates (host backup)
 ├── .github/workflows/build.yml # CI: syntax checks, .deb artifact, release on v* tags (v*-rcN = pre-release)
+├── .github/workflows/usage-stats.yml # daily download counters -> branch usage-stats (tools/usage.sh --daily)
 ├── README.md                   # This file
 ├── CHANGELOG.md                # Version history
 ├── WHATS-NEW.md                # Version history in plain language (shown in the plugin)

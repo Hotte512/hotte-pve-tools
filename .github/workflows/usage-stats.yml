@@ -1,0 +1,45 @@
+name: Usage stats
+
+# Once a day: append the download counters of all releases (asset "ping" = usage count,
+# .deb = downloads) to usage.csv on the orphan branch "usage-stats". tools/usage.sh --daily
+# turns this into pings per day. The counters are public through the GitHub API anyway.
+# Note: GitHub disables scheduled workflows after 60 days without activity in the repository.
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: usage-stats
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record download counters
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          git init -q stats && cd stats
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          url="https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
+          if git fetch -q --depth 1 "$url" usage-stats 2>/dev/null; then
+            git checkout -q FETCH_HEAD
+          else
+            git checkout -q --orphan usage-stats
+          fi
+          [ -f usage.csv ] || echo "date,release,pings,deb_downloads" > usage.csv
+          day="$(date -u +%F)"
+          if grep -q "^$day," usage.csv; then echo "$day already recorded"; exit 0; fi
+          gh api --paginate "repos/$REPO/releases" \
+            --jq '.[] | "\(.tag_name),\((.assets[] | select(.name == "ping") | .download_count) // 0),\((.assets[] | select(.name | endswith(".deb")) | .download_count) // 0)"' \
+            | sed "s/^/$day,/" >> usage.csv
+          git add usage.csv
+          git commit -q -m "usage: $day"
+          git push -q "$url" HEAD:refs/heads/usage-stats
+          tail -n 5 usage.csv

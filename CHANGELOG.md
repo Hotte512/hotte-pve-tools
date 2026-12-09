@@ -9,6 +9,11 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Maintainer tooling: workflow `usage-stats.yml` records the download counters of all releases once a day in
+  `usage.csv` on the branch `usage-stats`; `tools/usage.sh --daily [days]` shows pings and `.deb` downloads per day.
+  Nothing changes in the plugin or in what it sends.
+
 ## [0.12.2] - 2026-12-07
 
 ### Added

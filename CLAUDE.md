@@ -86,7 +86,10 @@ danach wieder löschen) – **nicht nur `pvesh`**, siehe Taint-Regel.
   (root@pam, Datei wird unter `cfs_lock_domain` aus bekannten Schlüsseln neu geschrieben). Auswertung
   `tools/usage.sh`. Grenzen: Schätzung, Cluster-Knoten zählen einzeln, Offline-Hosts fehlen; GitHub aktualisiert
   `download_count` verzögert. Offenlegung in README/HANDBUCH/WHATS-NEW Pflicht; Änderungen daran mit dem Nutzer klären.
-  Später optional: geplanter Workflow, der täglich eine Zeile mit den Zählern schreibt.
+  Seit 2026-12-09 (Nutzerwunsch): Workflow `usage-stats.yml` (täglich 03:17 UTC + manuell, `contents: write` nur dort,
+  keine fremden Actions) hängt je Release eine Zeile an `usage.csv` im Orphan-Branch `usage-stats`;
+  `tools/usage.sh --daily [tage]` zeigt Pings/Downloads je Tag (+ Zeile „now“). Pings/Tag ≈ aktive Knoten (inkl. eigene).
+  GitHub deaktiviert Zeitpläne nach 60 Tagen ohne Repo-Aktivität.
 - **Täglicher Hintergrund-Check (seit 2026-12-04, Opt-out):** `install.sh` legt `hotte-pve-tools-update-check.{service,timer}`
   an (daily, `RandomizedDelaySec=6h`, Persistent) → `pvesh get /nodes/localhost/homelab-tools/plugin-update --background 1`;
   Uninstall entfernt beide. `background=1`: TTL 20 h (`$UPDATE_TTL_BG`), bei `auto_check` aus kein Abruf. Ohne den Timer
@@ -138,7 +141,7 @@ README.md, CHANGELOG.md
 WHATS-NEW.md                  Nutzer-Changelog (einfache Sprache), gleiche Abschnitte wie CHANGELOG
 TESTING-STATUS.md             je Version: getestet / noch nicht getestet (Bitte um Rückmeldung), im Release-Text
 .github/ISSUE_TEMPLATE/       Issue-Formulare: bug_report, test_feedback, config (Sicherheit privat)
-tools/usage.sh                Nutzungszählung: Downloads des Release-Assets `ping` je Release (gh api), optional Delta per State-Datei
+tools/usage.sh                Nutzungszählung: Downloads des Release-Assets `ping` je Release (gh api), optional Delta per State-Datei, `--daily` = je Tag aus Branch `usage-stats`
 packaging/release-notes.sh    Release-Text = WHATS-NEW + CHANGELOG der Version (Workflow, Plugin zeigt ihn an)
 ```
 
