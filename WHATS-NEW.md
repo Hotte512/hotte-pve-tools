@@ -7,8 +7,10 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 
 ## [Unreleased]
 
-## [0.12.2] - 2026-12-07
+## [0.12.2] - 2026-12-10
 
+- **Also in this version:** everything from 0.12.1 (routes you set up by hand are shown in *Port Forwarding*, and a
+  warning for 1:1 NAT on an address you already route by hand). 0.12.1 was only a test version.
 - **Host Backup: use the PBS you already have.** If your Proxmox Backup Server is already set up under *Datacenter →
   Storage*, pick it in *Configure → Copy from PBS storage*. The plugin fills in server, datastore, user and
   fingerprint and uses the stored password - you no longer type everything twice. You can still use a separate

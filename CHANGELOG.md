@@ -9,14 +9,14 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-10
+
+First final release after 0.12.0; it also contains everything from 0.12.1 (only released as a pre-release).
+
 ### Added
 - Maintainer tooling: workflow `usage-stats.yml` records the download counters of all releases once a day in
   `usage.csv` on the branch `usage-stats`; `tools/usage.sh --daily [days]` shows pings and `.deb` downloads per day.
   Nothing changes in the plugin or in what it sends.
-
-## [0.12.2] - 2026-12-07
-
-### Added
 - Host Backup: **Copy from PBS storage** in the settings dialog. New `GET host-backup-pbs-storages` (root@pam,
   `protected`) lists the PBS storages of `storage.cfg` without passwords; selecting one fills server, port,
   datastore, namespace, user and fingerprint. New `host-backup-config` parameter `secret-storage`: the host backup

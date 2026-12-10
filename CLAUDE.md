@@ -13,7 +13,8 @@ damit die README-Installation per `wget` funktioniert); Testhost per 1-Klick-Upd
 Smoke-Test 55/55, Beta-Kanal, Zählung an. **Ohne** die geplanten Prüfungen TESTING 87, 90 und 98 (Cluster) – bleiben offen
 (TESTING-STATUS nennt Cluster als ungeprüft); Issue-Formulare einmal angemeldet auf GitHub ansehen (Nutzer).
 2026-12-06: **v0.12.1-rc1** (Nutzerwunsch): Routen außerhalb des Plugins anzeigen + 1:1-NAT-Prüfung dagegen (TESTING 104).
-2026-12-07: **v0.12.2-rc1** (Nutzerwunsch): Host Backup übernimmt einen PBS-Speicher aus PVE (TESTING 105); Doku: `.deb` aus `/tmp` installieren. rc2: Scroll-Fix. Danach Spalte *Guest* in Port Forwarding (TESTING 106).
+2026-12-07: **v0.12.2-rc1** (Nutzerwunsch): Host Backup übernimmt einen PBS-Speicher aus PVE (TESTING 105); Doku: `.deb` aus `/tmp` installieren. rc2: Scroll-Fix. rc3: Spalte *Guest* in Port Forwarding (TESTING 106).
+2026-12-10: **v0.12.2 ist „latest“** (Nutzerwunsch, enthält 0.12.1, das nur als rc erschien).
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
 **Ausnahme: Benutzerhandbuch `docs/HANDBUCH.md` (Deutsch)** – bei jeder Änderung an Bedienung, GUI oder Installation mitpflegen,
