@@ -9,6 +9,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- `CONTRIBUTING.md`: how to report problems and review findings, what to test first (clusters, PBS,
+  network storage) and the rules for pull requests (taint mode, `protected`, permissions, ASCII, Safe Apply).
+
 ## [0.12.2] - 2026-12-10
 
 First final release after 0.12.0; it also contains everything from 0.12.1 (only released as a pre-release).

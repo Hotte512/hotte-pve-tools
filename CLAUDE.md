@@ -139,6 +139,7 @@ docs/MANUAL.md                User manual (Englisch, Übersetzung von HANDBUCH.m
 tests/smoke-test.sh           automatischer Smoke-Test (auf dem PVE-Host als root)
 tests/safe-apply-test.sh      Safe-Apply-Test über HTTPS (harmlose Änderungen, ~6 Min, als root auf dem Host)
 README.md, CHANGELOG.md
+CONTRIBUTING.md               Beitragsregeln (Befunde als Issues, Testwünsche, PR-Regeln inkl. Taint/protected) - bei Regeländerungen mitpflegen
 WHATS-NEW.md                  Nutzer-Changelog (einfache Sprache), gleiche Abschnitte wie CHANGELOG
 TESTING-STATUS.md             je Version: getestet / noch nicht getestet (Bitte um Rückmeldung), im Release-Text
 .github/ISSUE_TEMPLATE/       Issue-Formulare: bug_report, test_feedback, config (Sicherheit privat)

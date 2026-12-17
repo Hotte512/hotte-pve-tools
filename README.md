@@ -488,6 +488,12 @@ Adds a **"Single Node"** tab to the node view.
 
 ---
 
+## Contributing
+
+Testing, bug reports and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+---
+
 ## Architecture
 
 ### File Structure
