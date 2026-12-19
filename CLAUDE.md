@@ -20,6 +20,9 @@ Smoke-Test 55/55, Beta-Kanal, Zählung an. **Ohne** die geplanten Prüfungen TES
 eigenes Review per Agenten, kleine Fixes als **0.13.0-rc2** (TESTING 108, CHANGELOG `[0.13.0]` *Fixed*). Nutzer hat
 ein echtes PBS-Host-Backup gemacht (eigene Umgebung, nicht Testhost): Backup lief, Restore/Prune/Verschlüsselung offen.
 Größere Punkte aus dem Review noch offen, siehe „Offen aus dem Review 2026-12-19“.
+**rc3** (Nutzer, Live-Host pve3: SMB-Freigabe auf dem Server entfernt → `NT_STATUS_BAD_NETWORK_NAME`, Reconnect hatte
+das Stale-Mount ausgehängt und konnte nicht neu mounten): `_storage_probe` (Logik wie PVE `check_connection`, mit Grund)
+vor dem `umount`, Spalte *Problem*; `storage-status` ist dafür `protected` (liest `/etc/pve/priv/storage/<id>.pw`).
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
 **Ausnahme: Benutzerhandbuch `docs/HANDBUCH.md` (Deutsch)** – bei jeder Änderung an Bedienung, GUI oder Installation mitpflegen,
@@ -593,8 +596,7 @@ GitHub-Konto), Rechteprüfung Storage/SDN in `proxy-create-lxc` (durch root@pam-
   Lockdown-Snapshot außerhalb `_fw_lock`, revert.sh ohne `cfs_lock_domain`); Network Wizard: `waitTask` kann länger als
   der 180-s-Timer laufen, danach laufen NAT-Schritte ohne Schutz; `_safe_arm` prüft `armed` nicht unter `<id>/lock`;
   Uninstall stoppt nur `.timer`, nicht laufende Revert-Services.
-- Storage Reconnect: Gäste mit Disks auf dem Speicher anzeigen/prüfen, Worker-Task + Lock je Speicher, Server vor dem
-  `umount` prüfen, Status parallel/gecacht (viele hängende Mounts blockieren pveproxy), Mount-Erkennung auch per
+- Storage Reconnect: Gäste mit Disks auf dem Speicher anzeigen/prüfen, Worker-Task + Lock je Speicher, Status parallel/gecacht (viele hängende Mounts blockieren pveproxy), Mount-Erkennung auch per
   fstype/device (`PVE::ProcFSTools::parse_proc_mounts`), nur NFS/CIFS (CephFS/Gluster/PBS nicht).
 - Host Backup: Schlüssel-Import (nach Neuinstallation sonst kein GUI-Restore verschlüsselter Backups),
   Verschlüsselung als Default/Warnung (`/etc/pve/priv/authkey.key` im Klartext auf dem PBS), PBS-Owner-Check beim

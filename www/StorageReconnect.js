@@ -83,12 +83,24 @@ Ext.define('PVE.homelab.StorageReconnectPanel', {
                     : '<i class="fa fa-minus" style="color: #999;"></i>';
             },
         },
+        {
+            text: gettext('Problem'),
+            dataIndex: 'problem',
+            flex: 2,
+            renderer: function(value, meta) {
+                if (!value) {
+                    return '';
+                }
+                meta.tdAttr = 'data-qtip="' + Ext.htmlEncode(Ext.htmlEncode(value)) + '"';
+                return '<span style="color: #e74c3c;">' + Ext.htmlEncode(value) + '</span>';
+            },
+        },
     ],
 
     store: {
         fields: [
             'storage', 'type', 'server', 'share',
-            'mountpoint', 'mounted', 'stale', 'enabled',
+            'mountpoint', 'mounted', 'stale', 'enabled', 'problem',
         ],
         proxy: {
             type: 'proxmox',

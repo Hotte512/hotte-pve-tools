@@ -21,6 +21,9 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
     `/root` and were backed up again with the next run (delete old folders in `/root/host-backup-restore`). Old
     encrypted backups can be restored even after you switched encryption off. Errors say what went wrong instead of
     just "exit code 255". Entering `server:port` in the server field is refused with a clear message.
+  - *Network Storage* (rc3): a new column *Problem* says why a share is not available, e.g. *share 'backup' does not
+    exist on 10.0.0.5* or *login failed*. *Reconnect* checks this first and leaves the storage alone if the server
+    does not offer the share - before, it unmounted it and could not mount it again.
   - *Automatic rollback*: if undoing a change does not fully work, you now see the error instead of "reverted". If a
     change fails half-way, the part that was already active is undone at once.
 

@@ -246,7 +246,10 @@ beschränkt sind, fehlen. *Stale* heißt: das Mount hängt oder antwortet mit ei
 
 - **Reconnect** – hängt den gewählten Speicher aus (auch bei hängender Verbindung) und wieder ein.
   Läuft gerade ein Backup auf diesen Speicher, verweigert das Plugin den Reconnect. Deaktivierte Speicher werden nicht
-  verbunden. **Vorsicht:** Laufende VMs und Container mit Disks auf dem Speicher können hängen oder abbrechen, solange
+  verbunden. Vor dem Aushängen prüft das Plugin wie PVE, ob der Server die Freigabe anbietet; wenn nicht, wird nichts
+  ausgehängt und die Meldung nennt den Grund. Die Spalte **Problem** zeigt denselben Grund bei Speichern, die nicht
+  verbunden oder *stale* sind (z. B. Freigabe auf dem Server entfernt oder umbenannt, falsches Passwort, Server nicht
+  erreichbar). **Vorsicht:** Laufende VMs und Container mit Disks auf dem Speicher können hängen oder abbrechen, solange
   er weg ist, und nutzen eventuell bis zum Neustart die alte Verbindung. Das Plugin prüft das nicht - wenn möglich
   vorher stoppen.
 - **Force Reconnect** – wie Reconnect, auch wenn gerade ein Backup darauf läuft. Das Backup wird **nicht** gestoppt,

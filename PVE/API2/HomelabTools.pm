@@ -169,6 +169,8 @@ __PACKAGE__->register_method({
     proxyto   => 'node',
     path      => 'storage-status',
     method    => 'GET',
+    # root: the reachability check of a broken storage reads the CIFS password (/etc/pve/priv/storage)
+    protected => 1,
     description => 'Get mount status of all network-based storages (SMB/CIFS, NFS).',
     permissions => {
         check => ['perm', '/storage', ['Datastore.Audit']],
@@ -192,6 +194,8 @@ __PACKAGE__->register_method({
                 mounted    => { type => 'boolean', description => 'Currently mounted' },
                 stale      => { type => 'boolean', description => 'Mount appears stale/hung' },
                 enabled    => { type => 'boolean', description => 'Enabled in config' },
+                problem    => { type => 'string', optional => 1,
+                    description => 'Why the share is not usable (only checked if not mounted or stale).' },
             },
         },
     },
@@ -215,6 +219,10 @@ __PACKAGE__->register_method({
             my $mounted    = _is_mounted($mountpoint);
             my $stale      = $mounted ? _is_stale($mountpoint) : 0;
 
+            my $problem;
+            if ($enabled && (!$mounted || $stale)) {
+                $problem = _storage_probe($sid, $scfg);
+            }
             push @$result, {
                 storage    => $sid,
                 type       => $type,
@@ -224,6 +232,7 @@ __PACKAGE__->register_method({
                 mounted    => $mounted ? 1 : 0,
                 stale      => $stale ? 1 : 0,
                 enabled    => $enabled ? 1 : 0,
+                (defined($problem) ? (problem => $problem) : ()),
             };
         }
 
@@ -290,6 +299,15 @@ __PACKAGE__->register_method({
             return {
                 success => 0,
                 message => "Storage '$sid' has active backups. Use 'force' to override.",
+            };
+        }
+
+        # Check the share first: if the server does not offer it, unmounting only makes it worse
+        # (a CIFS/NFS mount reconnects by itself once the server is back, a missing mount does not).
+        if (my $problem = _storage_probe($sid, $scfg)) {
+            return {
+                success => 0,
+                message => "Storage '$sid' not reconnected: $problem. Nothing was unmounted.",
             };
         }
 
@@ -7899,6 +7917,88 @@ sub _is_stale {
     };
     return 1 if $@; # run_command itself timed out
     return ($rc // 0) != 0 ? 1 : 0;
+}
+
+# Is the share of a network storage usable? Same checks as PVE's check_connection (which
+# activate_storage runs), but with the reason. Returns undef if OK, else a short text.
+sub _storage_probe {
+    my ($sid, $scfg) = @_;
+    my $server = $scfg->{server} // '';
+    return 'no server configured' if $server eq '';
+    if ($scfg->{type} eq 'cifs') {
+        my $share = $scfg->{share} // '';
+        my @cmd = ('/usr/bin/smbclient', "//$server/$share", '-d', '0');
+        my $v = $scfg->{smbversion} // 'default';
+        push @cmd, '-m', 'smb' . int($1) if $v =~ /^(\d)/;
+        my $cred = "/etc/pve/priv/storage/$sid.pw";
+        if (defined($scfg->{username}) && -f $cred) {
+            push @cmd, '-U', $scfg->{username}, '-A', $cred;
+            push @cmd, '-W', $scfg->{domain} if $scfg->{domain};
+        } else {
+            push @cmd, '-U', 'Guest', '-N';
+        }
+        push @cmd, '-c', 'echo 1 0';
+        return 'smbclient is not installed' if !-x $cmd[0];
+        my $out = '';
+        my $ok = eval {
+            run_command(\@cmd, timeout => 10, outfunc => sub { $out .= "$_[0]\n" }, errfunc => sub { $out .= "$_[0]\n" });
+            1;
+        };
+        return undef if $ok;
+        my $user = $scfg->{username} // 'Guest';
+        return "share '$share' does not exist on $server (renamed, removed or disabled on the server?)"
+            if $out =~ /NT_STATUS_BAD_NETWORK_NAME/;
+        return "login as '$user' failed on $server (wrong password or user?)"
+            if $out =~ /NT_STATUS_(?:LOGON_FAILURE|WRONG_PASSWORD|ACCOUNT_\w+|PASSWORD_\w+)/;
+        return "access to '$share' denied for '$user' on $server" if $out =~ /NT_STATUS_ACCESS_DENIED/;
+        return "SMB server $server not reachable (port 445)"
+            if $out =~ /NT_STATUS_(?:CONNECTION_REFUSED|IO_TIMEOUT|HOST_UNREACHABLE|NETWORK_UNREACHABLE|CONNECTION_\w+)/
+            || ($@ // '') =~ /timeout|got timeout/i;
+        return "SMB version not accepted by $server (option smbversion)"
+            if $out =~ /protocol negotiation failed|NT_STATUS_NOT_SUPPORTED|NT_STATUS_INVALID_NETWORK_RESPONSE/i;
+        my ($nt) = $out =~ /(NT_STATUS_\w+)/;
+        if (!$nt) {
+            # smbclient -d 0 often prints nothing when the host is down
+            require IO::Socket::IP;
+            my $sock = IO::Socket::IP->new(PeerHost => $server, PeerPort => 445, Proto => 'tcp', Timeout => 5);
+            return "SMB server $server not reachable (port 445)" if !$sock;
+            close($sock);
+        }
+        my $last = (grep { /\S/ } split(/\n/, $out))[-1] // "$@";
+        $last =~ s/\s+$//;
+        return "SMB check of //$server/$share failed: " . ($nt // substr($last, 0, 200));
+    }
+    if ($scfg->{type} eq 'nfs') {
+        my $export = $scfg->{export} // '';
+        my $opts = $scfg->{options} // '';
+        if ($opts =~ /vers=4/) {
+            # NFSv4-only servers often do not answer showmount; PVE checks port 2049
+            require IO::Socket::IP;
+            my $sock = IO::Socket::IP->new(PeerHost => $server, PeerPort => 2049, Proto => 'tcp', Timeout => 5);
+            return "NFS server $server not reachable (port 2049)" if !$sock;
+            close($sock);
+            return undef;
+        }
+        return undef if !-x '/sbin/showmount'; # cannot check, let PVE try
+        my $out = '';
+        my $ok = eval {
+            run_command(['/sbin/showmount', '--no-headers', '--exports', $server], timeout => 10,
+                outfunc => sub { $out .= "$_[0]\n" }, errfunc => sub { $out .= "$_[0]\n" });
+            1;
+        };
+        if (!$ok) {
+            my $last = (grep { /\S/ } split(/\n/, $out))[-1] // "$@";
+            $last =~ s/\s+$//;
+            return "NFS server $server does not answer (showmount: " . substr($last, 0, 200) . ")";
+        }
+        # a subdirectory of an exported path can be mounted too; an empty list (hidden exports) is not judged
+        my @exports = map { my $e = (split(/\s+/, $_))[0]; $e =~ s|/+$||; $e } grep { /^\s*\// } split(/\n/, $out);
+        (my $want = $export) =~ s|/+$||;
+        return "export '$export' is not offered by $server (renamed or removed on the server?)"
+            if $want ne '' && @exports && !grep { $want eq $_ || $_ eq '' || index($want, "$_/") == 0 } @exports;
+        return undef;
+    }
+    return undef;
 }
 
 # Storage not restricted to other nodes (storage.cfg 'nodes'; parsed as a hash, older code as a string)

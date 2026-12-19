@@ -53,6 +53,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Safe Apply: when a write with `rollback` failed after `_safe_begin`, the snapshot was dropped even if part of the
   change was already live (e.g. `nat.nft` active, `routes.sh` failed). New `_safe_abort`: compares the snapshotted
   files and reverts at once if one changed, drops the snapshot only if nothing changed.
+- Storage Reconnect (rc3, found on a live host with a removed SMB share): new `_storage_probe` runs the same check
+  as PVE's `check_connection` (CIFS: `smbclient //server/share -c 'echo 1 0'` with the stored credentials and
+  `smbversion`; NFS: `showmount --exports` incl. whether the export is offered, NFSv4 options: TCP 2049) and maps the
+  result to a reason (share missing, login failed, access denied, server not reachable, SMB version). Reconnect
+  checks first and **does not unmount** if the share is not usable (a broken CIFS/NFS mount reconnects by itself
+  once the server is back, an unmounted one does not). `storage-status` returns `problem` for storages that are not
+  mounted or stale and is `protected` now (the check reads `/etc/pve/priv/storage/<id>.pw`). GUI column *Problem*.
 - Safe Apply: `_safe_arm` starts the new timer before stopping the old one (a failed `systemd-run` left the change
   without any timer); timers get `RemainAfterElapse=no`.
 

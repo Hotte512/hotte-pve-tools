@@ -245,6 +245,9 @@ are not listed. *Stale* means the mount hangs or answers with an error (e.g. "st
 
 - **Reconnect** – unmounts the selected storage (even if the connection hangs) and mounts it again.
   If a backup to this storage is running, the plugin refuses the reconnect. Disabled storages are not reconnected.
+  Before unmounting, the plugin checks like PVE whether the server offers the share; if not, nothing is unmounted
+  and the message says why. The column **Problem** shows the same reason for storages that are not connected or
+  stale (e.g. share removed or renamed on the server, wrong password, server not reachable).
   **Careful:** running VMs and containers with disks on the storage can hang or fail while it is away, and may keep
   using the old connection until they are restarted. The plugin does not check this - stop them first if possible.
 - **Force Reconnect** – like Reconnect, even if a backup to it is running. The backup is **not** stopped, it will most

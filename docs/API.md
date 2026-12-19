@@ -80,7 +80,10 @@ List mount status of all NFS/CIFS network storages.
 Reconnect (unmount + remount) a network storage.
 
 **Permissions:** `Datastore.Allocate` on `/storage/{storage}`. Refused for disabled storages and storages restricted
-to other nodes (`storage-status` does not list the latter). Unmount errors are returned; `stale` = `stat -f` hangs
+to other nodes (`storage-status` does not list the latter). Before unmounting, the share is checked like PVE's
+`check_connection` (CIFS `smbclient`, NFS `showmount`/TCP 2049); if it is not usable, `success=0` with the reason
+and nothing is unmounted. `storage-status` (protected since 0.13.0) returns `problem` (text) for enabled storages
+that are not mounted or stale. Unmount errors are returned; `stale` = `stat -f` hangs
 or fails (ESTALE, EHOSTDOWN, ...).
 
 **Parameters:**
