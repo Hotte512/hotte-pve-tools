@@ -23,7 +23,8 @@ The fixes in rc2 (network storage, host backup, automatic rollback) were checked
 small test cases against the changed code (including taint mode), the automatic smoke test and the rollback test
 script. The test host has no NFS/CIFS storage and no PBS. For rc3, the new share check was tried against a real
 NAS on the network (a missing SMB share, a missing NFS export, a host that is off) and with a temporary storage entry
-pointing to a missing share. Separately, the author ran one host backup to a real PBS in
+pointing to a missing share. After updating to rc3, the author also saw the right reason in the *Problem* column
+for an SMB share that had been removed on the server. Separately, the author ran one host backup to a real PBS in
 their own setup, and it finished; nothing else of the host backup was tried there.
 
 Not checked at all yet - feedback especially welcome:
