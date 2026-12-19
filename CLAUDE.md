@@ -296,7 +296,12 @@ Community Scripts (seit 0.10.0, nur Katalog – **führt nie etwas aus**):
   `GET community-scripts-details` (protected, proxyto node, Sys.Audit): liest den Kopf der Skriptdatei von
   raw.githubusercontent.com (nur Regex, nie ausgeführt), Cache 7 Tage je Skript in `community-scripts-details/`;
   `found` 0 = gelistet ohne Skriptdatei (z. B. `freebsd-vm`). GUI lädt die Details bei Auswahl; Spalten Category/Updated
-  entfernt. Der Rest dieses Absatzes (rc6) beschreibt nur noch die GitHub-Quelle.
+  entfernt. **rc8:** Details auch `web_scheme/port/path` (Schlusszeile „Access it using the following URL“) und
+  `github_description` (Beschreibung des App-Repos per `api.github.com/repos/<owner>/<repo>`, GUI nennt die Quelle –
+  Nutzerwunsch: nicht als Text von community-scripts ausgeben); Cache-Einträge mit `v` < 2 werden neu gelesen.
+  Stichprobe 40 LXC: Adresse 35, GitHub-Link 28. Hinweise/Standard-Logins gibt es nur upstream (Nutzer fragt dort an,
+  Optionen: Felder im Index, Endpunkt je Skript, Seite beim Klick lesen nur mit OK; iframe unmöglich: `X-Frame-Options:
+  DENY`). Der Rest dieses Absatzes (rc6) beschreibt nur noch die GitHub-Quelle.
 - **Katalog geschlossen (seit 2026-12-19, 0.13.0-rc6):** die alte PocketBase-API liefert `totalItems` 0 (inzwischen
   entfernt, siehe rc7). Parameter `source` = `github`. `_cs_fetch_github`: ein Aufruf der GitHub-git-trees-API (`main`, recursive);
   `ct/*.sh`→lxc, `vm/*.sh`→vm, `turnkey/*.sh`, `tools/pve/*.sh`→pve, `tools/addon/*.sh`→addon, Slug = Dateiname, Typ =

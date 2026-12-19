@@ -519,6 +519,12 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
         if (det.found === 0) {
             h.push(PVE.homelab.hint(gettext('Listed upstream, but there is no script file in the repository (yet) - the command will fail.'), 'warn'));
         }
+        if (det.github_description) {
+            // not the text of community-scripts: say where it comes from
+            h.push('<p style="margin: 10px 0 2px 0;">' + Ext.htmlEncode(det.github_description) + '</p>' +
+                '<div style="color: #888; font-size: 0.9em;">' + Ext.htmlEncode(gettext('Description from the GitHub page of the project')) +
+                (cs.safeUrl(det.github) ? ' (' + cs.link(det.github, det.github.replace(/^https:\/\/github\.com\//, '')) + ')' : '') + '</div>');
+        }
 
         var facts = [];
         var r = d.resources || {};
@@ -528,6 +534,10 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
         }
         if (det.os) {
             facts.push([gettext('OS'), det.os + (det.version ? ' ' + det.version : '')]);
+        }
+        if (det.web_scheme) {
+            facts.push([gettext('Web interface'), det.web_scheme + '://<' + gettext('IP of the guest') + '>' +
+                (det.web_port ? ':' + det.web_port : '') + (det.web_path || '')]);
         }
         if (det.unprivileged === 1 || det.unprivileged === 0) {
             facts.push([gettext('Container'), det.unprivileged ? gettext('unprivileged') : gettext('privileged')]);
@@ -552,7 +562,7 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
         } else if (det.error) {
             h.push('<div style="color: #888; margin-top: 6px;">' + Ext.htmlEncode(gettext('Details not available') + ': ' + det.error) + '</div>');
         } else if (det.fetched) {
-            h.push('<div style="color: #888; margin-top: 6px; font-size: 0.9em;">' + Ext.htmlEncode(gettext('Details read from the header of the script.')) + '</div>');
+            h.push('<div style="color: #888; margin-top: 6px; font-size: 0.9em;">' + Ext.htmlEncode(gettext('Details read from the script itself.')) + '</div>');
         }
 
         var links = [cs.link(det.website, gettext('Website')), cs.link(det.github, gettext('Project on GitHub')),
@@ -561,7 +571,9 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
         if (d.source_url) {
             h.push(PVE.homelab.hint(gettext('From the GitHub file list: disabled scripts are not marked and upstream notes are missing. Check the page on community-scripts.org and read the script before you run it.'), 'warn'));
         } else {
-            h.push('<div style="color: #666; margin-top: 8px;">' + Ext.htmlEncode(gettext('Description, notes and default logins: see the page on community-scripts.org.')) + '</div>');
+            h.push('<div style="color: #666; margin-top: 8px;">' + Ext.htmlEncode(det.github_description
+                ? gettext('Notes and default logins: see the page on community-scripts.org.')
+                : gettext('Description, notes and default logins: see the page on community-scripts.org.')) + '</div>');
         }
         h.push('<p style="margin: 12px 0 0 0;">' + links.join(' &nbsp; ') + '</p>');
         me.down('#info').setHtml(h.join(''));

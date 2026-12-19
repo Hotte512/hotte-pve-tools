@@ -36,7 +36,9 @@ no cache, GitHub list fresh and from its cache) and looked at in the browser the
 The new default source of *Community Scripts* (rc7, the scripts index of community-scripts.org) and the script
 details read from GitHub were tried on the test host through the API (index, old source name, GitHub list, details
 for several script types, a script that does not exist, a rejected name, the details cache) and looked at in a
-browser there. Nothing of it was tried on a cluster or on other nodes.
+browser there. Nothing of it was tried on a cluster or on other nodes. The web interface address and the description
+from the app's GitHub page (rc8) were tried the same way for a handful of scripts; in a sample of 40 LXC scripts 35 had
+an address and 28 a GitHub link, so some scripts show neither.
 
 Not checked at all yet - feedback especially welcome:
 - **Community Scripts with the new index source and *GitHub file list***: does the list look complete, do the

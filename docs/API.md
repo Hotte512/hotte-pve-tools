@@ -898,13 +898,14 @@ The API never executes a command.
 
 ### `GET community-scripts-details` — `Sys.Audit` on `/nodes/{node}`, protected, proxied
 
-Parameters: `type` (`lxc`|`vm`|`pve`|`addon`|`turnkey`), `slug` (`[a-z0-9._-]`, otherwise rejected), `force`.
-Reads the header of the script file from `raw.githubusercontent.com` (only parsed with regular expressions, never
-run); cached for 7 days per script in `/var/cache/hotte-pve-tools/community-scripts-details/<type>-<slug>.json`.
+Parameters: `type` (`lxc`|`vm`|`pve`|`addon`|`turnkey`), `slug` (`[a-z0-9._-]`, otherwise rejected).
+Reads the script file from `raw.githubusercontent.com` (only parsed with regular expressions, never run) and the
+description of the upstream project from `api.github.com/repos/<owner>/<repo>` (if the script links a GitHub
+repository); cached for 7 days per script in `/var/cache/hotte-pve-tools/community-scripts-details/<type>-<slug>.json`.
 
-`{ app, author, website, github, tags[], os, version, cpu, ram, disk, arm64 (1|0|''), unprivileged (1|0|''),
-updatable (1 if `update_script` exists), found (0 = listed upstream but no script file), script_url, fetched, cached,
-stale, error }`.
+`{ app, author, website, github, github_description, tags[], os, version, cpu, ram, disk, arm64 (1|0|''),
+unprivileged (1|0|''), updatable (1 if `update_script` exists), web_scheme (http|https|''), web_port, web_path,
+found (0 = listed upstream but no script file), script_url, v, fetched, cached, stale, error }`.
 
 ---
 

@@ -735,10 +735,11 @@ a backup or snapshot first.
 
 1. Filter on the left: search field, type (LXC containers, Virtual machines, Add-ons, PVE tools, TurnKey; with count). Disabled scripts
    are hidden by default (*Show disabled scripts*).
-2. Select a script in the list: on the right you see the details the plugin reads from the header of the script file on
-   GitHub (never run): operating system, resources, container unprivileged/privileged, architecture (arm64), whether
-   the script can update itself (LXC), tags, script author and links (website, project on GitHub, community-scripts.org,
-   script on GitHub). If a script is listed but has no file in the repository (yet), the tab says so.
+2. Select a script in the list: on the right you see the details the plugin reads from the script file on
+   GitHub (never run): operating system, resources, address of the web interface, container unprivileged/privileged,
+   architecture (arm64), whether the script can update itself (LXC), tags, script author and links (website, project
+   on GitHub, community-scripts.org, script on GitHub). If the script links the app's GitHub repository, a short
+   description from that GitHub page is shown, marked with its source. If a script is listed but has no file in the repository (yet), the tab says so.
 3. **Copy command** copies the installation command and
    also shows it selected in a window (if the browser or an extension prevents copying:
    press Ctrl+C there).

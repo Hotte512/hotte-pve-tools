@@ -7219,7 +7219,8 @@ sub _cs_fetch_github {
 sub _cs_parse_header {
     my ($text) = @_;
     my $d = { app => '', author => '', website => '', github => '', tags => [], os => '', version => '',
-        cpu => 0, ram => 0, disk => 0, arm64 => '', unprivileged => '', updatable => 0 };
+        cpu => 0, ram => 0, disk => 0, arm64 => '', unprivileged => '', updatable => 0, web_scheme => '', web_port => 0,
+        web_path => '' };
     my @lines = split(/\n/, substr($text // '', 0, 64 * 1024), 121);
     pop @lines if @lines > 120;
     foreach my $l (@lines) {
@@ -7255,7 +7256,27 @@ sub _cs_parse_header {
         }
     }
     $d->{updatable} = ($text // '') =~ /^\s*function\s+update_script\s*\(\)/m ? 1 : 0;
+    # web interface from the closing lines, e.g.  echo -e "${GATEWAY}${BGN}http://${IP}:3000${CL}"
+    if (($text // '') =~ m{^\s*echo\s+-e\s+"\$\{(?:GATEWAY|TAB)[^"\n]{0,80}?(https?)://\$\{IP\}(?::(\d{1,5}))?(/[A-Za-z0-9._~/-]{0,100})?\$\{CL\}"\s*$}m) {
+        my ($scheme, $port, $path) = ($1, $2, $3 // '');
+        $d->{web_scheme} = $scheme;
+        $d->{web_port} = defined($port) && $port > 0 && $port < 65536 ? int($port) : 0;
+        $d->{web_path} = $path;
+    }
     return $d;
+}
+
+# Description of the upstream project from its GitHub repository (not text of community-scripts).
+# '' if the link is not a plain github.com/<owner>/<repo> or GitHub does not answer.
+sub _cs_github_description {
+    my ($url) = @_;
+    my ($owner, $repo) = ($url // '') =~ m{^https://github\.com/([A-Za-z0-9_.-]{1,100})/([A-Za-z0-9_.-]{1,100})/?(?:[#?].*)?$} or return '';
+    $repo =~ s/\.git$//;
+    return '' if $owner =~ /^\.+$/ || $repo =~ /^\.+$/ || $repo eq '';
+    my $d = eval { _cs_http_json("https://api.github.com/repos/$owner/$repo") } or return '';
+    my $desc = _cs_str($d->{description}, 400);
+    $desc =~ s/^\s+|\s+$//g;
+    return $desc;
 }
 
 sub _cs_cache_file { my ($src) = @_; return ($src // '') eq 'github' ? $CS_CACHE_GH : $CS_CACHE_IDX; }
@@ -7343,7 +7364,8 @@ __PACKAGE__->register_method({
     proxyto   => 'node',
     protected => 1, # outbound HTTPS + cache file in /var/cache needs root
     description => 'Details of one community script, read from the header of the script file on GitHub '
-        . '(website, upstream repository, tags, OS, ...). Cached 7 days. The script is never run.',
+        . '(website, upstream repository, tags, OS, web interface port, ...) plus the description of the upstream '
+        . 'project from its GitHub repository. Cached 7 days. The script is never run.',
     permissions => {
         check => ['perm', '/nodes/{node}', ['Sys.Audit']],
     },
@@ -7365,7 +7387,7 @@ __PACKAGE__->register_method({
         my $file = "$CS_DETAILS/$type-$slug.json";
         my $c = _cs_read_json_file($file);
         my $age = $c && $c->{fetched} ? time() - $c->{fetched} : undef;
-        return { %$c, cached => 1 } if defined($age) && $age >= 0 && $age < $CS_DETAILS_TTL;
+        return { %$c, cached => 1 } if defined($age) && $age >= 0 && $age < $CS_DETAILS_TTL && ($c->{v} // 0) >= 2;
 
         my $url = "$CS_RAW/$CS_TYPE_DIR{$type}/$slug.sh";
         my $text = eval { _cs_http_get($url, 1024 * 1024, 'text/plain') };
@@ -7376,8 +7398,9 @@ __PACKAGE__->register_method({
             # 404: listed upstream, but there is no script file (yet)
             return { slug => $slug, type => $type, fetched => 0, found => 0, error => ($err =~ /^HTTP 404 / ? '' : $err) };
         }
-        my $d = { %{ _cs_parse_header($text) }, slug => $slug, type => $type, fetched => time(), found => 1,
+        my $d = { %{ _cs_parse_header($text) }, slug => $slug, type => $type, fetched => time(), found => 1, v => 2,
             script_url => "$CS_GH_REPO/blob/main/$CS_TYPE_DIR{$type}/$slug.sh" };
+        $d->{github_description} = _cs_github_description($d->{github});
         eval {
             mkdir($CS_DETAILS, 0755) if !-d $CS_DETAILS;
             _cs_write_json_file($file, $d);

@@ -70,6 +70,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   these details (OS, privileged/unprivileged, architecture, updatable, tags, author, links) and the hint "Listed
   upstream, but there is no script file in the repository (yet)" when `found` is 0; grid columns *Category* and
   *Updated* removed; the status bar says "Data: community-scripts.org" and the detail area credits the scripts index (MIT).
+- Community Scripts (rc8): the script details also give the **web interface** (`web_scheme`, `web_port`, `web_path`,
+  from the closing "Access it using the following URL" line of the script) and the **description of the upstream
+  project** (`github_description`, from `api.github.com/repos/<owner>/<repo>` of the project's GitHub link; empty if
+  there is none or GitHub does not answer). The GUI shows the description with its source ("Description from the GitHub
+  page of the project", linked) so it is not mistaken for text of community-scripts, and the web address as
+  `http://<IP of the guest>:<port>`. Cached details carry `v` 2; older cache entries are read again.
 - `CONTRIBUTING.md`: how to report problems and review findings, what to test first (clusters, PBS,
   network storage) and the rules for pull requests (taint mode, `protected`, permissions, ASCII, Safe Apply).
 

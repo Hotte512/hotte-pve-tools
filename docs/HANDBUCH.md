@@ -741,10 +741,11 @@ vorher ein Backup oder einen Snapshot an.
 
 1. Links filtern: Suchfeld, Typ (LXC containers, Virtual machines, Add-ons, PVE tools, TurnKey; mit Anzahl). Deaktivierte Skripte
    sind standardmäßig ausgeblendet (*Show disabled scripts*).
-2. Skript in der Liste wählen: rechts stehen die Angaben, die das Plugin aus dem Kopf der Skriptdatei auf GitHub liest
-   (wird nie ausgeführt): Betriebssystem, Ressourcen, Container unprivilegiert/privilegiert, Architektur (arm64), ob
-   sich das Skript selbst aktualisieren kann (LXC), Tags, Skript-Autor und Links (Website, Projekt auf GitHub,
-   community-scripts.org, Skript auf GitHub). Ist ein Skript gelistet, hat aber (noch) keine Datei im Repository,
+2. Skript in der Liste wählen: rechts stehen die Angaben, die das Plugin aus der Skriptdatei auf GitHub liest
+   (wird nie ausgeführt): Betriebssystem, Ressourcen, Adresse der Weboberfläche, Container unprivilegiert/privilegiert,
+   Architektur (arm64), ob sich das Skript selbst aktualisieren kann (LXC), Tags, Skript-Autor und Links (Website,
+   Projekt auf GitHub, community-scripts.org, Skript auf GitHub). Verlinkt das Skript das GitHub-Repository der App,
+   steht oben eine kurze Beschreibung von dieser GitHub-Seite, mit Angabe der Quelle. Ist ein Skript gelistet, hat aber (noch) keine Datei im Repository,
    sagt der Tab das.
 3. **Copy command** kopiert den Installationsbefehl und
    zeigt ihn zusätzlich markiert in einem Fenster (falls der Browser oder eine Erweiterung das Kopieren verhindert:

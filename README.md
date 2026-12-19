@@ -428,9 +428,9 @@ node shell (needs `Sys.Console`) so you can paste and run it.
 - Default source: the **scripts index of [community-scripts.org](https://community-scripts.org)**
   (`/api/scripts-index`, MIT), which the maintainers offer for integrations - please credit them, the tab does. It has
   names, types, status (disabled scripts are marked) and resources, **no descriptions, notes or default logins** (the
-  project closed its full catalog API on 2026-12-19). Selecting a script reads the header of its file from GitHub (never
-  run) and shows OS, privileged/unprivileged, architecture, tags, author and links. Logos are guessed from the name,
-  missing ones are hidden.
+  project closed its full catalog API on 2026-12-19). Selecting a script reads its file from GitHub (never run) and
+  shows OS, web interface address, privileged/unprivileged, architecture, tags, author and links, plus a short
+  description from the app's own GitHub page (marked as such). Logos are guessed from the name, missing ones are hidden.
 - Optional source **GitHub file list** (toolbar switch, remembered in the browser): names, types and install commands
   from the file list of the GitHub repository - no resources or disabled flags.
 - Index, GitHub list and script details are cached for 24 hours per node (`/var/cache/hotte-pve-tools/`) and only refreshed when the tab is

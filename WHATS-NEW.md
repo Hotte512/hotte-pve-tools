@@ -34,6 +34,9 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
   author and links to the project website and GitHub. There are still no long descriptions and no notes, and the
   logos are guessed from the name, so some are missing. *Source: GitHub file list* stays as a second source. The
   plugin still never runs a script for you.
+- **Community Scripts shows more details again:** the address of the web interface after the install (for example
+  `http://<IP of the guest>:3000`) and a short description of the app. The description comes from the app's own
+  GitHub page and the tab says so. Notes and default logins are still only on community-scripts.org.
 - **Fixes after a review of backups, network storage and rollback** (thanks to the hint in our GitHub discussion):
   - *Network Storage* now notices broken connections ("stale file handle", "host is down") that it showed as
     connected before, and does not claim a reconnect worked when it did not. It no longer reconnects disabled
