@@ -9,7 +9,18 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-19
+
 ### Added
+- Reverse Proxy: **one NPMplus per node** besides the cluster-wide one. A node uses its own instance
+  (`/etc/pve/homelab-tools/npmplus/<node>.json`, login `npmplus-credentials-<node>.json`) if it has one, else the
+  cluster-wide `npmplus.json`; `{node}` of the API path selects it (`$PROXY_NODE`, also after forwarding to the node of
+  the CT). New parameter `scope` (`node` | `cluster`) for `proxy-config` and `proxy-create-lxc`, new
+  `proxy-config remove-node-instance` (root@pam); `proxy-status` returns `scope`, `scope_node`, `cluster_ctid` and
+  `instances[]`. Login protection never bans the addresses of any NPMplus instance whose CT runs on the node (before:
+  only the one instance). GUI: card *Used for*, list of the other instances, *Used for* in *Create NPMplus LXC* and
+  *Use existing NPMplus LXC*, *Setup -> Remove own NPMplus of this node*. Existing installations keep their NPMplus as
+  the cluster-wide one.
 - `CONTRIBUTING.md`: how to report problems and review findings, what to test first (clusters, PBS,
   network storage) and the rules for pull requests (taint mode, `protected`, permissions, ASCII, Safe Apply).
 

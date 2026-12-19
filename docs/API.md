@@ -228,14 +228,20 @@ Stored data:
 
 | File | Content |
 |---|---|
-| `/etc/pve/homelab-tools/npmplus.json` | `{ "ctid": <id>, "port": 81 }` |
-| `/etc/pve/priv/homelab-tools/npmplus-credentials.json` | NPMplus login (root-only, never returned by the API) |
+| `/etc/pve/homelab-tools/npmplus.json` | `{ "ctid": <id>, "port": 81 }` of the cluster-wide instance |
+| `/etc/pve/homelab-tools/npmplus/<node>.json` | same, own instance of a node (since 0.13.0) |
+| `/etc/pve/priv/homelab-tools/npmplus-credentials.json` | NPMplus login of the cluster-wide instance (root-only, never returned by the API) |
+| `/etc/pve/priv/homelab-tools/npmplus-credentials-<node>.json` | NPMplus login of the own instance of a node |
 | `/root/.pve-homelab-tools.cookies` (inside the CT) | NPMplus session cookie, renewed automatically on HTTP 401 |
 
 Use an NPMplus account **without 2FA** – TOTP accounts cannot log in through the API.
 
+**Instances (since 0.13.0):** a node uses its own NPMplus if `npmplus/<node>.json` has a `ctid`, otherwise the
+cluster-wide one. `{node}` of the path selects the instance (also after the call was forwarded). Each instance has its
+own login, default access list and proxy hosts.
+
 **Cluster:** all proxy endpoints except `proxy-create-lxc` are forwarded (`proxyto_callback`) to the node that runs
-the NPMplus CT (or the CT given as `ctid`), so the tab works on every node where the plugin is installed.
+the NPMplus CT of the instance (or the CT given as `ctid`), so the tab works on every node where the plugin is installed.
 
 ### `GET /nodes/{node}/homelab-tools/proxy-status`
 
@@ -254,6 +260,10 @@ the NPMplus CT (or the CT given as `ctid`), so the tab works on every node where
 | `forward` | object | state of the tcp 80/443 forwards to `ip` on the default-route interface: `state` = `active` \| `missing` \| `conflict` \| `unavailable`, `iface`, `to_ip`, `conflicts[]` (`id`, `proto`, `dport`, `to_ip`, `to_port`), `external[]` (texts of DNAT rules outside the plugin that also catch tcp 80/443 there, see `nat-status`), `reason` (unavailable) |
 | `installer_ref` | string | default git ref used by `proxy-create-lxc` |
 | `owner_node` | string | node the NPMplus CT runs on |
+| `scope` | string | instance that serves `{node}`: `node` (its own), `cluster` (the cluster-wide one), empty if none |
+| `scope_node` | string | `{node}` as resolved (`localhost` = the node name) |
+| `cluster_ctid` | integer | CT of the cluster-wide instance (null if none) |
+| `instances` | array | all configured instances: `scope`, `node` (empty for cluster-wide), `ctid`, `owner_node` |
 | `error` | string | only if the state could not be determined (`pct status`, IP lookup, NPMplus health check); also logged to the journal |
 
 ### `POST /nodes/{node}/homelab-tools/proxy-config`
@@ -266,7 +276,9 @@ sent into another container).
 |---|---|---|---|
 | `ctid` | integer | no | container that runs NPMplus |
 | `port` | integer | no | admin port inside the CT (default 81) |
-| `email`, `password` | string | no | NPMplus login (both together) |
+| `email`, `password` | string | no | NPMplus login (both together), stored for the instance that serves `{node}` |
+| `scope` | `node` \| `cluster` | no | with `ctid`/`port`: set the own instance of `{node}` or the cluster-wide one. Default: the instance that serves `{node}` now |
+| `remove-node-instance` | boolean | no | forget the own instance of `{node}` (config + login; the CT is not touched). Alone only, root@pam only |
 
 ### `GET /nodes/{node}/homelab-tools/proxy-routes`
 
@@ -353,6 +365,7 @@ NPMplus web UI (`https://<ct-ip>:81`), then the login is entered with `proxy-con
 | `crowdsec`, `unifi-guard` | boolean | no | 0 | optional components of the installer |
 | `auto-update` | boolean | no | 1 | daily image updates in the CT |
 | `installer-ref` | string | no | pinned commit | git commit/branch of the installer |
+| `scope` | `node` \| `cluster` | no | `cluster` | store the new CT as the own NPMplus of `{node}` or as the cluster-wide one (replaces a previous cluster-wide one) |
 
 The container is unprivileged, starts on boot, and gets the installer's default size (cores/RAM/disk).
 The call runs on `{node}` (`proxyto => node`); the CT is created there. After a successful install `npmplus.json`

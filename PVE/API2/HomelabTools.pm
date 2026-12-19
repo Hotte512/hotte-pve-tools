@@ -847,9 +847,15 @@ __PACKAGE__->register_method({
 # ################################################################
 
 my $PROXY_CONFIG_DIR = '/etc/pve/homelab-tools';
-my $PROXY_CONFIG_FILE = "$PROXY_CONFIG_DIR/npmplus.json";        # { ctid, port }
+my $PROXY_CONFIG_FILE = "$PROXY_CONFIG_DIR/npmplus.json";        # { ctid, port } cluster-wide instance
+my $PROXY_NODE_DIR = "$PROXY_CONFIG_DIR/npmplus";                  # <node>.json: own instance of a node
 my $PROXY_PRIV_DIR = '/etc/pve/priv/homelab-tools';               # root only
-my $PROXY_CRED_FILE = "$PROXY_PRIV_DIR/npmplus-credentials.json"; # { email, password }
+my $PROXY_CRED_FILE = "$PROXY_PRIV_DIR/npmplus-credentials.json"; # { email, password } of the cluster-wide one
+
+# Node the current proxy request is about (the {node} of the API path, i.e. the node selected in the
+# GUI, also after the request was forwarded to the node of the CT). It selects the NPMplus instance:
+# the node's own one if it has one, else the cluster-wide one. Set with 'local' in every proxy endpoint.
+our $PROXY_NODE;
 my $PROXY_LOCK_DOMAIN = 'homelab-tools';
 
 # Installer of NPMplus - Hotte, pinned to a reviewed commit so no unreviewed
@@ -948,32 +954,102 @@ sub _proxy_parse_allow {
     return \@out;
 }
 
-sub _proxy_get_config {
-    return {} if !-f $PROXY_CONFIG_FILE;
-    my $cfg = eval { decode_json(file_get_contents($PROXY_CONFIG_FILE)) };
+sub _proxy_read_json {
+    my ($file) = @_;
+    return {} if !-f $file;
+    my $cfg = eval { decode_json(file_get_contents($file)) };
     return (ref($cfg) eq 'HASH') ? $cfg : {};
 }
 
-sub _proxy_save_config {
+# Node name for the instance lookup ('localhost' = this node), untainted; undef if invalid.
+sub _proxy_node_name {
+    my ($n) = @_;
+    $n = PVE::INotify::nodename() if !defined($n) || $n eq '' || $n eq 'localhost';
+    my ($c) = "$n" =~ /^([a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)$/;
+    return $c;
+}
+
+# CT ID of a config hash. The values come from a JSON file and are therefore tainted: untaint via capture.
+sub _proxy_cfg_ctid {
     my ($cfg) = @_;
-    my $old_ctid = _proxy_get_config()->{ctid} // '';
+    my ($id) = ("" . ($cfg->{ctid} // '')) =~ /^([0-9]+)$/;
+    return $id ? int($id) : undef;
+}
+
+# Which NPMplus instance a request uses: { scope => node|cluster, node, file, cred }.
+#   $which undef:     the one that serves $PROXY_NODE (its own if it has one, else the cluster-wide one)
+#   $which 'node':    the own instance of $PROXY_NODE (may not be configured yet)
+#   $which 'cluster': the cluster-wide instance
+sub _proxy_scope {
+    my ($which) = @_;
+    $which //= '';
+    my $node = _proxy_node_name($PROXY_NODE);
+    my $own = $node ? {
+        scope => 'node', node => $node,
+        file => "$PROXY_NODE_DIR/$node.json", cred => "$PROXY_PRIV_DIR/npmplus-credentials-$node.json",
+    } : undef;
+    if ($which eq 'node') {
+        die "Invalid node name.\n" if !$own;
+        return $own;
+    }
+    my $cluster = { scope => 'cluster', node => $node // '', file => $PROXY_CONFIG_FILE, cred => $PROXY_CRED_FILE };
+    return $cluster if $which eq 'cluster';
+    return ($own && _proxy_cfg_ctid(_proxy_read_json($own->{file}))) ? $own : $cluster;
+}
+
+sub _proxy_get_config {
+    my ($sc) = @_;
+    return _proxy_read_json(($sc // _proxy_scope())->{file});
+}
+
+sub _proxy_save_config {
+    my ($cfg, $sc) = @_;
+    $sc //= _proxy_scope();
+    my $old_ctid = _proxy_get_config($sc)->{ctid} // '';
     PVE::Cluster::cfs_lock_domain($PROXY_LOCK_DOMAIN, 10, sub {
         mkdir($PROXY_CONFIG_DIR, 0755) if !-d $PROXY_CONFIG_DIR;
-        PVE::Tools::file_set_contents($PROXY_CONFIG_FILE, JSON->new->canonical->pretty->encode($cfg));
+        mkdir($PROXY_NODE_DIR, 0755) if $sc->{scope} eq 'node' && !-d $PROXY_NODE_DIR;
+        PVE::Tools::file_set_contents($sc->{file}, JSON->new->canonical->pretty->encode($cfg));
     });
     die $@ if $@;
     # The stored NPMplus login belongs to the old container: never send it into another one.
-    if ("$old_ctid" ne ($cfg->{ctid} // '') && -f $PROXY_CRED_FILE) {
-        unlink($PROXY_CRED_FILE) or warn "homelab-tools: cannot remove $PROXY_CRED_FILE: $!\n";
+    if ("$old_ctid" ne ($cfg->{ctid} // '') && -f $sc->{cred}) {
+        unlink($sc->{cred}) or warn "homelab-tools: cannot remove $sc->{cred}: $!\n";
     }
 }
 
-# The values come from a JSON file and are therefore tainted: untaint via capture.
+# Drop the own instance of a node (config + login); the node then uses the cluster-wide one.
+# The container itself is not touched.
+sub _proxy_remove_node_instance {
+    my $sc = _proxy_scope('node');
+    PVE::Cluster::cfs_lock_domain($PROXY_LOCK_DOMAIN, 10, sub {
+        if (-f $sc->{file}) { unlink($sc->{file}) or die "cannot remove $sc->{file}: $!\n"; }
+    });
+    die $@ if $@;
+    if (-f $sc->{cred}) { unlink($sc->{cred}) or warn "homelab-tools: cannot remove $sc->{cred}: $!\n"; }
+}
+
+# All configured instances: [{ scope, node ('' for cluster-wide), ctid, cfg }].
+sub _proxy_instances {
+    my @list;
+    my $c = _proxy_read_json($PROXY_CONFIG_FILE);
+    if (my $id = _proxy_cfg_ctid($c)) {
+        push @list, { scope => 'cluster', node => '', ctid => $id, cfg => $c };
+    }
+    if (opendir(my $dh, $PROXY_NODE_DIR)) {
+        foreach my $f (sort readdir($dh)) {
+            my ($n) = $f =~ /^([a-zA-Z0-9](?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)\.json$/ or next;
+            my $nc = _proxy_read_json("$PROXY_NODE_DIR/$n.json");
+            my $id = _proxy_cfg_ctid($nc) or next;
+            push @list, { scope => 'node', node => $n, ctid => $id, cfg => $nc };
+        }
+        closedir($dh);
+    }
+    return \@list;
+}
+
 sub _proxy_get_ctid {
-    my $ctid = _proxy_get_config()->{ctid};
-    return undef if !$ctid;
-    my ($id) = "$ctid" =~ /^([0-9]+)$/;
-    return $id ? int($id) : undef;
+    return _proxy_cfg_ctid(_proxy_get_config());
 }
 
 sub _proxy_port {
@@ -984,15 +1060,16 @@ sub _proxy_port {
 }
 
 sub _proxy_get_credentials {
-    return undef if !-f $PROXY_CRED_FILE;
-    my $c = eval { decode_json(file_get_contents($PROXY_CRED_FILE)) };
+    my $file = _proxy_scope()->{cred};
+    return undef if !-f $file;
+    my $c = eval { decode_json(file_get_contents($file)) };
     return (ref($c) eq 'HASH' && $c->{email} && defined($c->{password})) ? $c : undef;
 }
 
 sub _proxy_save_credentials {
     my ($email, $password) = @_;
     mkdir($PROXY_PRIV_DIR, 0700) if !-d $PROXY_PRIV_DIR;
-    PVE::Tools::file_set_contents($PROXY_CRED_FILE,
+    PVE::Tools::file_set_contents(_proxy_scope()->{cred},
         encode_json({ email => $email, password => $password }), 0600);
 }
 
@@ -1153,10 +1230,10 @@ sub _has_masquerade_for {
 # physical ports, or the bridge chosen at setup) gives private_ip; `ip` (the one to forward
 # to) is the private IP if there is one, else the LAN IP.
 sub _proxy_ct_ips {
-    my ($ctid, $errs) = @_;
+    my ($ctid, $errs, $cfg) = @_;
     my $res = { ip => '', lan_ip => '', private_ip => '', private_bridge => '' };
     my $bridges = _host_bridges();
-    my $stored_pb = _proxy_get_config()->{private_bridge} // '';
+    my $stored_pb = ($cfg // _proxy_get_config())->{private_bridge} // '';
 
     my ($conf, $err) = ('', '');
     eval {
@@ -1378,6 +1455,7 @@ sub _proxy_owner_node {
 
 my $proxy_proxyto = sub {
     my ($rpcenv, $proxyto, $param) = @_;
+    local $PROXY_NODE = $param->{node};
     if (defined(my $ctid = $param->{ctid})) {
         my $vm = (PVE::Cluster::get_vmlist() // {})->{ids}->{$ctid};
         return $vm->{node} if $vm && $vm->{node};
@@ -1444,10 +1522,19 @@ __PACKAGE__->register_method({
                 type => 'object', optional => 1, additionalProperties => 1,
                 description => 'State of the tcp 80/443 forwards to the CT: { state: active|missing|conflict|unavailable, iface, to_ip, conflicts[] }.',
             },
+            scope => {
+                type => 'string', optional => 1,
+                description => 'Instance that serves this node: node (its own NPMplus), cluster (the cluster-wide one) or empty (none).',
+            },
+            instances => {
+                type => 'array', optional => 1, items => { type => 'object' },
+                description => 'All configured NPMplus instances: [{ scope, node, ctid, owner_node }].',
+            },
         },
     },
     code => sub {
         my ($param) = @_;
+        local $PROXY_NODE = $param->{node};
 
         my $ctid = _proxy_get_ctid();
         my $port = _proxy_port();
@@ -1467,6 +1554,16 @@ __PACKAGE__->register_method({
             installer_ref   => $NPMPLUS_INSTALLER_REF,
             owner_node      => _proxy_owner_node() // '',
         };
+        # which instance serves this node, and which exist at all
+        my $sc = _proxy_scope();
+        $res->{scope} = $ctid ? $sc->{scope} : '';
+        $res->{scope_node} = $sc->{node};
+        $res->{cluster_ctid} = _proxy_cfg_ctid(_proxy_read_json($PROXY_CONFIG_FILE));
+        my $vmlist = (PVE::Cluster::get_vmlist() // {})->{ids} // {};
+        $res->{instances} = [ map {
+            my $owner = ($vmlist->{ $_->{ctid} } // {})->{node} // '';
+            { scope => $_->{scope}, node => $_->{node}, ctid => 0 + $_->{ctid}, owner_node => $owner };
+        } @{ _proxy_instances() } ];
         return $res if !$ctid;
 
         $res->{exists} = -f "/etc/pve/lxc/$ctid.conf" ? 1 : 0;
@@ -1519,24 +1616,52 @@ __PACKAGE__->register_method({
                 type => 'string', optional => 1, minLength => 1, maxLength => 256,
                 description => 'NPMplus login password. Stored root-only in /etc/pve/priv.',
             },
+            scope => {
+                type => 'string', enum => ['node', 'cluster'], optional => 1,
+                description => 'With ctid/port: set the own NPMplus of this node (node) or the cluster-wide one '
+                    . '(cluster, used by all nodes without their own). Default: the instance that serves this node now, '
+                    . 'cluster if there is none.',
+            },
+            'remove-node-instance' => {
+                type => 'boolean', optional => 1, default => 0,
+                description => 'Forget the own NPMplus of this node (config and login, the CT is not touched); '
+                    . 'the node then uses the cluster-wide one. Only root\@pam.',
+            },
         },
     },
     returns => { type => 'object' },
     code => sub {
         my ($param) = @_;
+        local $PROXY_NODE = $param->{node};
 
         my @done;
+        if ($param->{'remove-node-instance'}) {
+            _require_root_pam('remove the NPMplus of a node');
+            die "Do not combine remove-node-instance with other changes.\n"
+                if grep { defined($param->{$_}) } qw(ctid port email password scope);
+            my $sc = _proxy_scope('node');
+            die "Node $sc->{node} has no own NPMplus.\n" if !-f $sc->{file};
+            _proxy_remove_node_instance();
+            my $cl = _proxy_cfg_ctid(_proxy_read_json($PROXY_CONFIG_FILE));
+            return { success => 1, message => "Node $sc->{node} no longer has its own NPMplus. It now uses "
+                . ($cl ? "the cluster-wide one (CT $cl)." : 'none (no cluster-wide NPMplus configured).') };
+        }
         if (defined($param->{ctid}) || defined($param->{port})) {
             _require_root_pam('change the NPMplus container or port');
-            my $cfg = _proxy_get_config();
+            my $sc = defined($param->{scope}) ? _proxy_scope($param->{scope}) : _proxy_scope();
+            my $cfg = _proxy_get_config($sc);
             if (defined(my $ctid = $param->{ctid})) {
                 my $vm = (PVE::Cluster::get_vmlist() // {})->{ids}->{$ctid};
                 die "CT $ctid does not exist.\n" if !$vm || ($vm->{type} // '') ne 'lxc';
                 $cfg->{ctid} = int($ctid);
             }
+            die "Set the container (ctid) first.\n" if !$cfg->{ctid};
             $cfg->{port} = int($param->{port}) if defined($param->{port});
-            _proxy_save_config($cfg);
-            push @done, "container set to CT $cfg->{ctid}";
+            _proxy_save_config($cfg, $sc);
+            push @done, "container set to CT $cfg->{ctid} ("
+                . ($sc->{scope} eq 'node' ? "own NPMplus of node $sc->{node}" : 'cluster-wide') . ')';
+        } elsif (defined($param->{scope})) {
+            die "scope is only used together with ctid or port.\n";
         }
 
         if (defined($param->{email}) || defined($param->{password})) {
@@ -1576,6 +1701,7 @@ __PACKAGE__->register_method({
     returns => { type => 'array', items => { type => 'object' } },
     code => sub {
         my ($param) = @_;
+        local $PROXY_NODE = $param->{node};
 
         my $hosts = _npm_api('GET', '/nginx/proxy-hosts?expand=certificate,access_lists') // [];
         my $res = [];
@@ -1623,6 +1749,8 @@ __PACKAGE__->register_method({
     },
     returns => { type => 'array', items => { type => 'object' } },
     code => sub {
+        my ($param) = @_;
+        local $PROXY_NODE = $param->{node};
         my $lists = _npm_api('GET', '/nginx/access-lists?expand=items,clients') // [];
         my $default = _proxy_get_config()->{default_access_list_id} // 0;
         my $res = [];
@@ -1697,6 +1825,7 @@ __PACKAGE__->register_method({
     returns => { type => 'object' },
     code => sub {
         my ($param) = @_;
+        local $PROXY_NODE = $param->{node};
 
         my $allow = _proxy_parse_allow($param->{allow} // '');
         my $username = $param->{username} // 'admin';
@@ -1787,6 +1916,7 @@ __PACKAGE__->register_method({
     returns => { type => 'object' },
     code => sub {
         my ($param) = @_;
+        local $PROXY_NODE = $param->{node};
         my $id = int($param->{id});
         my $acl = int($param->{access_list_id});
         if ($acl) {
@@ -1861,6 +1991,7 @@ __PACKAGE__->register_method({
     returns => { type => 'object' },
     code => sub {
         my ($param) = @_;
+        local $PROXY_NODE = $param->{node};
 
         my $domains = _proxy_parse_domains($param->{domains});
         my $ssl = $param->{ssl} // 1;
@@ -1921,6 +2052,7 @@ __PACKAGE__->register_method({
     returns => { type => 'object' },
     code => sub {
         my ($param) = @_;
+        local $PROXY_NODE = $param->{node};
         my $id = int($param->{id});
         _npm_api('DELETE', "/nginx/proxy-hosts/$id");
         return { success => 1, message => "Proxy host #$id deleted." };
@@ -1980,6 +2112,7 @@ __PACKAGE__->register_method({
     returns => { type => 'object' },
     code => sub {
         my ($param) = @_;
+        local $PROXY_NODE = $param->{node};
 
         my $domain = _proxy_parse_domains($param->{domain})->[0];
         die "Wildcard domains are not supported here.\n" if $domain =~ /^\*\./;
@@ -2114,11 +2247,17 @@ __PACKAGE__->register_method({
                 type => 'string', optional => 1, pattern => '[A-Za-z0-9._/\-]{1,100}',
                 description => 'Git commit/branch of github.com/Hotte512/NPMplus to install from (default: pinned commit).',
             },
+            scope => {
+                type => 'string', enum => ['node', 'cluster'], optional => 1, default => 'cluster',
+                description => 'Use the new CT as the own NPMplus of this node (node) or as the cluster-wide one '
+                    . '(cluster, used by all nodes without their own; replaces a previous cluster-wide one).',
+            },
         },
     },
     returns => { type => 'string', description => 'Task UPID.' },
     code => sub {
         my ($param) = @_;
+        local $PROXY_NODE = $param->{node};
 
         my $rpcenv = PVE::RPCEnvironment::get();
         my $authuser = $rpcenv->get_user();
@@ -2207,10 +2346,13 @@ __PACKAGE__->register_method({
             rmdir($tmpdir);
             die $err if $err;
 
+            local $PROXY_NODE = $param->{node};
+            my $sc = _proxy_scope($param->{scope} // 'cluster');
             _proxy_save_config({
-                %{ _proxy_get_config() }, ctid => int($ctid), port => 81, network => $network,
+                %{ _proxy_get_config($sc) }, ctid => int($ctid), port => 81, network => $network,
                 ($pbridge ? (private_bridge => $pbridge, private_ip => $pip) : ()),
-            });
+            }, $sc);
+            print "\nCT $ctid is now " . ($sc->{scope} eq 'node' ? "the own NPMplus of node $sc->{node}" : 'the cluster-wide NPMplus') . ".\n";
 
             if ($network eq 'both') {
                 # the installer creates exactly one NIC (LAN, eth0); add the private one now
@@ -2260,6 +2402,7 @@ __PACKAGE__->register_method({
     returns => { type => 'object' },
     code => sub {
         my ($param) = @_;
+        local $PROXY_NODE = $param->{node};
         my $node = PVE::INotify::nodename();
         my $masq = _nat_get_config($node)->{masquerade};
 
@@ -2338,6 +2481,7 @@ __PACKAGE__->register_method({
     returns => { type => 'object' },
     code => sub {
         my ($param) = @_;
+        local $PROXY_NODE = $param->{node};
 
         my $ctid = _proxy_get_ctid() or die "NPMplus LXC not configured.\n";
         my @errs;
@@ -6045,7 +6189,7 @@ __PACKAGE__->register_method({
     path      => 'certificates',
     method    => 'GET',
     protected => 1, # NPMplus API via pct exec needs root
-    description => 'Expiry overview: PVE certificates of all cluster nodes and the certificates of NPMplus.',
+    description => 'Expiry overview: PVE certificates of all cluster nodes and the certificates of the NPMplus that serves this node.',
     permissions => {
         check => ['perm', '/', ['Sys.Audit']],
     },
@@ -6058,6 +6202,7 @@ __PACKAGE__->register_method({
     returns => { type => 'object' },
     code => sub {
         my ($param) = @_;
+        local $PROXY_NODE = $param->{node};
         my @rows;
 
         if (opendir(my $dh, '/etc/pve/nodes')) {
@@ -6112,7 +6257,7 @@ __PACKAGE__->register_method({
 # ################################################################
 
 # Keep in sync with install.sh PLUGIN_VERSION, metadata.json and PVE.homelab.version (00-HomelabCommon.js).
-our $PLUGIN_VERSION = '0.12.2';
+our $PLUGIN_VERSION = '0.13.0';
 
 my $UPDATE_REPO      = 'Hotte512/hotte-pve-tools';
 my $UPDATE_PACKAGE   = 'hotte-pve-tools';
@@ -7082,12 +7227,16 @@ sub _lp_locked {
 # banning it would block the proxy route for everybody.
 sub _lp_proxy_ips {
     my ($node) = @_;
-    my $ctid = _proxy_get_ctid() or return [];
-    my $vm = (PVE::Cluster::get_vmlist() // {})->{ids}->{$ctid};
-    return [] if !$vm || ($vm->{node} // '') ne $node;
-    my $ips = eval { _proxy_ct_ips($ctid, []) } // {};
-    my %seen;
-    return [ grep { $_ ne '' && !$seen{$_}++ } map { $ips->{$_} // '' } qw(private_ip lan_ip) ];
+    my $vmlist = (PVE::Cluster::get_vmlist() // {})->{ids} // {};
+    my (@ips, %seen);
+    # every NPMplus instance (cluster-wide and per node) whose CT runs here
+    foreach my $inst (@{ _proxy_instances() }) {
+        my $vm = $vmlist->{ $inst->{ctid} };
+        next if !$vm || ($vm->{node} // '') ne $node;
+        my $ips = eval { _proxy_ct_ips($inst->{ctid}, [], $inst->{cfg}) } // {};
+        push @ips, grep { $_ ne '' && !$seen{$_}++ } map { $ips->{$_} // '' } qw(private_ip lan_ip);
+    }
+    return \@ips;
 }
 
 # Addresses of the cluster nodes: a wrong ban (all ports, forwards) must never cut the cluster traffic.

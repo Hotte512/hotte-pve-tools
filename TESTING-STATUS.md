@@ -13,6 +13,20 @@ Thank you!
 
 ---
 
+## [0.13.0]
+
+Checked on: the author's single test host only (Proxmox VE 9.3.1, one node, no cluster, no production use). A
+second, harmless container was linked as the node's own NPMplus for a short time and removed again: status, refusals,
+fallback to the cluster-wide NPMplus and the dialogs were looked at through the API and in the browser.
+
+Not checked at all yet - feedback especially welcome:
+- **Clusters with one NPMplus per node** - this is what the feature is for, and the author has no cluster to try it.
+  Especially: two nodes with an own NPMplus each, a node without (uses the cluster-wide one), and moving a container
+  to another node.
+- Creating a new NPMplus container with *Used for: only this node*.
+
+Everything listed as not checked for 0.12.2 and older is still open as well.
+
 ## [0.12.2]
 
 Checked on: the author's single test host only (Proxmox VE 9.3.1, one node, no cluster, no production use), with a

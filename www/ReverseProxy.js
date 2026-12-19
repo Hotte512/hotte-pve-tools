@@ -125,6 +125,15 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                     tooltip: gettext('Only root@pam (the stored login is sent into that container).'),
                 },
                 {
+                    text: gettext('Remove own NPMplus of this node'),
+                    iconCls: 'fa fa-chain-broken',
+                    handler: 'onRemoveNodeInstance',
+                    // only root@pam, only if this node has its own (see init / renderStatus)
+                    itemId: 'removeNodeItem',
+                    disabled: true,
+                    tooltip: gettext('The node then uses the cluster-wide NPMplus again. The container is not deleted.'),
+                },
+                {
                     text: gettext('NPMplus Login'),
                     iconCls: 'fa fa-key',
                     handler: 'onLogin',
@@ -292,6 +301,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
             view.down('#openBtn').setDisabled(!(s.running && s.ip));
             view.down('#forwardBtn').setDisabled(!(s.running && s.ip));
             view.down('#setupBtn').getMenu().down('#adminFwdItem').setDisabled(!(s.running && s.ip && (s.forward || {}).iface));
+            view.down('#setupBtn').getMenu().down('#removeNodeItem').setDisabled(Proxmox.UserName !== 'root@pam' || s.scope !== 'node');
 
             if (!s.configured) {
                 html.push(
@@ -300,6 +310,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                     gettext('Use "Setup" to create a new NPMplus LXC or to link an existing one.'),
                     '</div>'
                 );
+                html.push(me.instancesHint(s));
             } else {
                 html.push('<div style="display: flex; gap: 12px; flex-wrap: wrap;">');
                 var addrs = [];
@@ -337,7 +348,11 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                 if (s.owner_node) {
                     html.push(me.card(gettext('Node'), s.owner_node, 'fa-server', '#3498db'));
                 }
+                html.push(me.card(gettext('Used for'), s.scope === 'node'
+                    ? Ext.String.format(gettext('this node only ({0})'), s.scope_node)
+                    : gettext('cluster-wide (all nodes without their own)'), 'fa-sitemap', '#3498db'));
                 html.push('</div>');
+                html.push(me.instancesHint(s));
 
                 var hint = '';
                 if (s.running && s.npmplus_running && !s.admin_setup) {
@@ -673,6 +688,65 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
 
         // ---- Setup: create LXC ----
 
+        // Other NPMplus instances in the cluster (only shown if there is more than the one serving this node).
+        instancesHint: function(s) {
+            var list = (s.instances || []).filter(function(i) {
+                return !(s.configured && i.ctid === s.ctid && (i.scope === s.scope) && (i.scope === 'cluster' || i.node === s.scope_node));
+            });
+            if (!list.length) return '';
+            return '<div style="margin-top: 10px; color: #666;"><i class="fa fa-info-circle"></i> ' +
+                Ext.htmlEncode(gettext('Other NPMplus in this cluster') + ': ' + list.map(function(i) {
+                    return (i.scope === 'node' ? Ext.String.format(gettext('node {0}'), i.node) : gettext('cluster-wide')) +
+                        ' - CT ' + i.ctid + (i.owner_node ? ' (' + gettext('runs on') + ' ' + i.owner_node + ')' : '');
+                }).join('; ')) + '</div>';
+        },
+
+        // "Used for" field of the create / use-existing dialogs.
+        scopeField: function(def) {
+            var me = this;
+            return {
+                xtype: 'proxmoxKVComboBox', fieldLabel: gettext('Used for'), name: 'scope', value: def,
+                editable: false, allowBlank: false,
+                comboItems: [
+                    ['cluster', gettext('Cluster-wide (all nodes without their own NPMplus)')],
+                    ['node', Ext.String.format(gettext('Only this node ({0})'), me.getNode())],
+                ],
+            };
+        },
+
+        // Default for "Used for": the instance that serves this node now; a new one on a node that is
+        // served by the cluster-wide NPMplus becomes the node's own (keeps the cluster-wide one).
+        defaultScope: function(creating) {
+            var s = this.status || {};
+            if (s.scope === 'node') return 'node';
+            if (!s.cluster_ctid) return 'cluster';
+            return creating ? 'node' : 'cluster';
+        },
+
+        onRemoveNodeInstance: function() {
+            var me = this;
+            var s = me.status || {};
+            Ext.Msg.confirm(gettext('Remove own NPMplus of this node'),
+                Ext.htmlEncode(Ext.String.format(gettext('Node {0} will use the cluster-wide NPMplus again{1}. CT {2} and its proxy hosts stay as they are, only the link and the stored login are removed. Port forwards to it also stay.'),
+                    s.scope_node, s.cluster_ctid ? ' (CT ' + s.cluster_ctid + ')' : ' - ' + gettext('there is none configured'), s.ctid)),
+                function(btn) {
+                    if (btn !== 'yes') return;
+                    Proxmox.Utils.API2Request({
+                        url: me.api('proxy-config'),
+                        method: 'POST',
+                        params: { 'remove-node-instance': 1 },
+                        success: function(response) {
+                            me.showResult(true, response.result.data.message);
+                            me.loadStatus();
+                            me.loadRoutes();
+                        },
+                        failure: function(response) {
+                            Ext.Msg.alert(gettext('Error'), response.htmlStatus);
+                        },
+                    });
+                });
+        },
+
         onCreateLXC: function() {
             var me = this;
             var node = me.getNode();
@@ -772,6 +846,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                         '</div>',
                 },
                 { xtype: 'proxmoxintegerfield', fieldLabel: 'CT ID', name: 'ctid', minValue: 100, value: nextid, allowBlank: false },
+                me.scopeField(me.defaultScope(true)),
                 { xtype: 'textfield', fieldLabel: gettext('Hostname'), name: 'hostname', value: 'npmplus-hotte' },
                 {
                     xtype: 'proxmoxKVComboBox', fieldLabel: gettext('OS'), name: 'os', value: 'alpine',
@@ -875,8 +950,9 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
         onUseExisting: function() {
             var me = this;
             var s = me.status || {};
-            me.formWindow(gettext('Use existing NPMplus LXC'), 460, [
+            me.formWindow(gettext('Use existing NPMplus LXC'), 520, [
                 { xtype: 'pveGuestIDSelector', fieldLabel: 'CT ID', name: 'ctid', guestType: 'lxc', loadNextFreeID: false, validateExists: true, value: s.ctid || '' },
+                me.scopeField(me.defaultScope(false)),
                 { xtype: 'proxmoxintegerfield', fieldLabel: gettext('NPMplus port'), name: 'port', minValue: 1, maxValue: 65535, value: s.port || 81 },
             ], gettext('Save'), function(values, win) {
                 me.saveConfig(values, win);

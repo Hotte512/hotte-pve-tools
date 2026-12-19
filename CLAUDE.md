@@ -15,6 +15,7 @@ Smoke-Test 55/55, Beta-Kanal, Zählung an. **Ohne** die geplanten Prüfungen TES
 2026-12-06: **v0.12.1-rc1** (Nutzerwunsch): Routen außerhalb des Plugins anzeigen + 1:1-NAT-Prüfung dagegen (TESTING 104).
 2026-12-07: **v0.12.2-rc1** (Nutzerwunsch): Host Backup übernimmt einen PBS-Speicher aus PVE (TESTING 105); Doku: `.deb` aus `/tmp` installieren. rc2: Scroll-Fix. rc3: Spalte *Guest* in Port Forwarding (TESTING 106).
 2026-12-10: **v0.12.2 ist „latest“** (Nutzerwunsch, enthält 0.12.1, das nur als rc erschien).
+2026-12-19: **v0.13.0-rc1** (Nutzerwunsch): ein NPMplus je Knoten neben dem clusterweiten (TESTING 107).
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
 **Ausnahme: Benutzerhandbuch `docs/HANDBUCH.md` (Deutsch)** – bei jeder Änderung an Bedienung, GUI oder Installation mitpflegen,
@@ -170,6 +171,13 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Community Scripts | `GET community-scripts[?force=1]` (protected, proxyto node, Cache 24 h) | Sys.Audit auf `/nodes/{node}` (Shell-Knopf im GUI: Sys.Console) |
 
 Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in eigenem LXC, Caddy komplett entfernt.
+- **Instanzen (seit 0.13.0, Nutzerwunsch 2026-12-19):** clusterweit `npmplus.json` + `npmplus-credentials.json` (wie bisher),
+  dazu je Knoten `/etc/pve/homelab-tools/npmplus/<node>.json` + `npmplus-credentials-<node>.json`. Ein Knoten nutzt seine eigene,
+  wenn die Datei eine `ctid` hat, sonst die clusterweite. Auswahl über `our $PROXY_NODE` (= `{node}` des API-Pfads, bleibt
+  beim Weiterleiten gleich): **jeder Proxy-Endpunkt (und `certificates`, `$proxy_proxyto`) setzt `local $PROXY_NODE =
+  $param->{node}`** – neue Proxy-Endpunkte genauso. `_proxy_scope(undef|'node'|'cluster')`, `_proxy_get_config($sc)`,
+  `_proxy_save_config($cfg, $sc)`, `_proxy_instances()` (alle, für Login-Schutz). `proxy-config`/`proxy-create-lxc` `scope`,
+  `proxy-config remove-node-instance`. Kein Abgleich zwischen Instanzen. Migration eines CT: NAT-Forward bleibt auf dem alten Knoten.
 - Config `/etc/pve/homelab-tools/npmplus.json` `{ctid, port}` (Lock `cfs_lock_domain('homelab-tools')`),
   Login `/etc/pve/priv/homelab-tools/npmplus-credentials.json` (0600, nie an die GUI zurückgegeben).
 - API-Client `_npm_api()`: `pct exec <ct> -- sh -c $NPMPLUS_API_SH` → curl auf `https://127.0.0.1:<port>/api`.

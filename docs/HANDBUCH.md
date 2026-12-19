@@ -343,6 +343,21 @@ Steuert **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in einem eigenen LXC-
 3. *Setup → NPMplus Login*: E-Mail und Passwort eines NPMplus-Kontos eintragen. Das Plugin prüft den Login
    sofort. Das Konto darf **keine 2FA** haben, sonst kann das Plugin die API nicht nutzen.
 
+**Ein NPMplus für den Cluster oder einer je Knoten**
+
+Beim Anlegen oder Verknüpfen eines Containers legt *Used for* fest, welche Knoten er bedient:
+- *Cluster-wide*: alle Knoten ohne eigenen NPMplus nutzen ihn. Passt, wenn alle Knoten hinter einem Router mit einer
+  öffentlichen IP stehen: alle Proxy-Hosts und Zertifikate an einer Stelle; NPMplus erreicht die Gäste aller Knoten über das LAN.
+- *Only this node*: der Knoten bekommt einen eigenen NPMplus. Passt, wenn die Knoten eigene öffentliche IPs haben (z. B.
+  mehrere gemietete Server in einem Cluster) oder ihre Gäste in einem eigenen privaten Netz liegen: jeder Knoten leitet
+  80/443 dann an seinen eigenen NPMplus weiter, und ein ausgefallener Knoten nimmt den Proxy der anderen nicht mit.
+
+Beides lässt sich mischen, z. B. ein clusterweiter NPMplus und ein Knoten mit eigenem. Der Tab zeigt immer den NPMplus,
+der für den gewählten Knoten zuständig ist (Kachel *Used for*), und nennt darunter die anderen. Jeder NPMplus hat eigenen
+Login, eigene Proxy-Hosts und Zertifikate; sie werden nicht abgeglichen. *Setup → Remove own NPMplus of this node* lässt
+den Knoten wieder den clusterweiten nutzen; Container und Proxy-Hosts bleiben, nur Verknüpfung und gespeicherter Login
+werden entfernt.
+
 Der Login wird nur für root lesbar auf dem Host gespeichert und nie an den Browser geschickt.
 
 **Port forward 80/443 (ein Klick)**
@@ -788,8 +803,9 @@ Deinstallieren des Plugins bleibt fail2ban mit diesen Einstellungen aktiv (entfe
 
 | Ort | Inhalt |
 |---|---|
-| `/etc/pve/homelab-tools/npmplus.json` | CT-ID und Port des NPMplus-Containers |
-| `/etc/pve/priv/homelab-tools/npmplus-credentials.json` | NPMplus-Login (nur root) |
+| `/etc/pve/homelab-tools/npmplus.json` | CT-ID und Port des clusterweiten NPMplus-Containers |
+| `/etc/pve/homelab-tools/npmplus/<knoten>.json` | dasselbe für den eigenen NPMplus eines Knotens |
+| `/etc/pve/priv/homelab-tools/npmplus-credentials.json`, `npmplus-credentials-<knoten>.json` | NPMplus-Login (nur root) |
 | `/etc/pve/firewall/cluster.fw`, `/etc/pve/nodes/<knoten>/host.fw` | Regeln aus den Firewall-Presets, Lockdown-Alias |
 | `/etc/pve/homelab-tools/firewall-state.json` | vorherige Eingangs-Policy (für das Entfernen von Lockdown) |
 | `/etc/pve/homelab-tools/host-backup/<knoten>.json` | Host-Backup-Einstellungen (ohne Passwort) |

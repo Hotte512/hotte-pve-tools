@@ -7,6 +7,13 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-19
+
+- **One NPMplus per node, if you want.** Until now the Reverse Proxy tab managed one NPMplus for the whole cluster.
+  Now a node can also have its own - useful if your nodes have their own public IPs, e.g. several rented servers in
+  one cluster. When you create or link a container, choose *Used for: cluster-wide* or *only this node*. Nodes
+  without their own keep using the cluster-wide one, so nothing changes for existing setups.
+
 ## [0.12.2] - 2026-12-10
 
 - **Also in this version:** everything from 0.12.1 (routes you set up by hand are shown in *Port Forwarding*, and a
