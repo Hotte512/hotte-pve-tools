@@ -759,7 +759,10 @@ Katalogs mit. Öffnet das Projekt die Schnittstelle wieder, schalte zurück auf 
 
 Der Katalog kommt von `db.community-scripts.org` und wird 24 Stunden auf dem Knoten zwischengespeichert
 (*Refresh catalog* lädt neu). Ist die Quelle nicht erreichbar, siehst du den letzten Stand mit einem Hinweis. Der Knoten
-braucht dafür ausgehendes HTTPS (die GitHub-Liste wird ebenfalls 24 Stunden zwischengespeichert). Die Logos lädt dein Browser direkt von `cdn.jsdelivr.net` (nur Anzeige, nichts wird
+braucht dafür ausgehendes HTTPS. Die GitHub-Liste funktioniert genauso (ein Abruf bei GitHub, ebenfalls 24 Stunden,
+getrennt zwischengespeichert). Im Hintergrund wird nichts aktualisiert: nur wenn du den Tab nach den 24 Stunden öffnest
+oder *Refresh catalog* klickst. Der kopierte Befehl lädt beim Ausführen immer die aktuelle Fassung des Skripts – einer
+einen Tag alten Liste kann höchstens ein ganz neues Skript fehlen oder ein entferntes noch drinstehen. Die Logos lädt dein Browser direkt von `cdn.jsdelivr.net` (nur Anzeige, nichts wird
 gespeichert). Skripte mit Entwicklungs-Kennzeichen (Kolben-Symbol) stammen aus dem Entwicklungs-Repository und können
 fehlen oder instabil sein.
 
@@ -852,6 +855,7 @@ Deinstallieren des Plugins bleibt fail2ban mit diesen Einstellungen aktiv (entfe
 | `/etc/pve/homelab-tools/login-protection/<knoten>.json` | Einstellungen des Login-Schutzes |
 | `/etc/fail2ban/filter.d/hotte-pve.conf`, `/etc/fail2ban/jail.d/zz-hotte-pve-tools.conf` | erzeugte fail2ban-Konfiguration (pro Knoten) |
 | `/var/cache/hotte-pve-tools/community-scripts.json` | Zwischenspeicher des Community-Scripts-Katalogs (24 h, kann gelöscht werden; pro Knoten) |
+| `/var/cache/hotte-pve-tools/community-scripts-github.json` | Zwischenspeicher der GitHub-Dateiliste (24 h, kann gelöscht werden; pro Knoten) |
 
 `/etc/pve` wird im Cluster automatisch auf alle Knoten verteilt.
 

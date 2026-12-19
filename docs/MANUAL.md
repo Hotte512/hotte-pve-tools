@@ -752,7 +752,10 @@ copy of the catalog. If the project opens the interface again, switch back to *c
 
 The catalog comes from `db.community-scripts.org` and is cached on the node for 24 hours
 (*Refresh catalog* reloads it). If the source cannot be reached, you see the last state with a notice. The node
-needs outgoing HTTPS for this (the GitHub list also caches 24 hours). Your browser loads the logos directly from `cdn.jsdelivr.net` (display only, nothing is
+needs outgoing HTTPS for this. The GitHub list works the same way (one request to GitHub, also cached for 24 hours,
+separately). Nothing is refreshed in the background: only when you open the tab after the 24 hours or click
+*Refresh catalog*. The copied command always downloads the current version of the script when you run it - a list
+that is a day old can only lack a brand-new script or still show a removed one. Your browser loads the logos directly from `cdn.jsdelivr.net` (display only, nothing is
 stored). Scripts with a development marker (flask icon) come from the development repository and may be
 missing or unstable.
 
@@ -844,6 +847,7 @@ uninstall the plugin, fail2ban stays active with these settings (to remove it: `
 | `/etc/pve/homelab-tools/login-protection/<node>.json` | settings of the login protection |
 | `/etc/fail2ban/filter.d/hotte-pve.conf`, `/etc/fail2ban/jail.d/zz-hotte-pve-tools.conf` | generated fail2ban configuration (per node) |
 | `/var/cache/hotte-pve-tools/community-scripts.json` | cache of the Community Scripts catalog (24 h, can be deleted; per node) |
+| `/var/cache/hotte-pve-tools/community-scripts-github.json` | cache of the GitHub file list (24 h, can be deleted; per node) |
 
 In a cluster, `/etc/pve` is distributed to all nodes automatically.
 
