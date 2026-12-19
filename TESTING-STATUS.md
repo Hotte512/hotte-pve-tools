@@ -30,7 +30,11 @@ their own setup, and it finished; nothing else of the host backup was tried ther
 The guest list per storage (rc4) was checked through the API on the test host with a temporary storage entry and two
 test guest configurations that were never started; the test host has no real network storage.
 
+The new *Community Scripts* source switch (rc6) was tried on the test host through the API (old cached catalog,
+no cache, GitHub list fresh and from its cache) and looked at in the browser there.
+
 Not checked at all yet - feedback especially welcome:
+- **Community Scripts with *GitHub file list***: does the list look complete, do the commands start the right script?
 - **The *Guests* column with real network storages** (iSCSI, LVM on iSCSI, Ceph, NFS/SMB) and in a cluster -
   are all guests found, and is anything missing or wrong?
 - **Network Storage with a real NFS or CIFS server going away and coming back** - does the tab show *stale*, and does

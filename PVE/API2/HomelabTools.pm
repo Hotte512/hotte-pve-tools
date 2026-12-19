@@ -7030,6 +7030,12 @@ my $CS_RAW_DEV   = 'https://raw.githubusercontent.com/community-scripts/ProxmoxV
 my $CS_SITE      = 'https://community-scripts.org/scripts';
 my $CS_CACHE_DIR = '/var/cache/hotte-pve-tools';
 my $CS_CACHE     = "$CS_CACHE_DIR/community-scripts.json";
+# alternative source: file list of the GitHub repository (names and commands only)
+my $CS_CACHE_GH  = "$CS_CACHE_DIR/community-scripts-github.json";
+my $CS_GH_TREE   = 'https://api.github.com/repos/community-scripts/ProxmoxVE/git/trees/main?recursive=1';
+my $CS_GH_REPO   = 'https://github.com/community-scripts/ProxmoxVE';
+my $CS_CLOSED_MSG = 'community-scripts.org has closed its public catalog API (it returns no scripts since December 2026). '
+    . 'Browse the scripts on community-scripts.org, or switch the source to the GitHub file list.';
 my $CS_TTL       = 24 * 3600;  # cache lifetime
 my $CS_MIN_FORCE = 60;         # force=1 is ignored if the cache is younger than this (rate limit)
 my $CS_FIELDS    = join(',', qw(
@@ -7231,6 +7237,8 @@ sub _cs_fetch_catalog {
             my $s = _cs_normalise_script($r);
             if ($s) { push @scripts, $s; } else { $skipped++; }
         }
+        # closed API (December 2026): answers 200 with totalItems 0 for anonymous clients
+        die "$CS_CLOSED_MSG\n" if $page == 1 && !@{ $d->{items} } && !_cs_num($d->{totalItems});
         $total_pages = _cs_num($d->{totalPages}) || 1;
         $page++;
     }
@@ -7264,20 +7272,68 @@ sub _cs_fetch_catalog {
     };
 }
 
+# Catalog from the file list of the GitHub repository (one API call): no descriptions, categories,
+# logos or disabled flags - only what the file names tell. The type is used as category.
+sub _cs_fetch_github {
+    my $d = _cs_http_json($CS_GH_TREE);
+    die "Unexpected response from GitHub (no tree)\n" if ref($d->{tree}) ne 'ARRAY';
+    my %dirs = (ct => 'lxc', vm => 'vm', turnkey => 'turnkey', 'tools/pve' => 'pve', 'tools/addon' => 'addon');
+    my %label = (lxc => 'LXC containers', vm => 'Virtual machines', turnkey => 'TurnKey', pve => 'PVE tools', addon => 'Add-ons');
+    my (@scripts, %count);
+    foreach my $e (@{ $d->{tree} }) {
+        next if ref($e) ne 'HASH' || ($e->{type} // '') ne 'blob';
+        my $path = _cs_str($e->{path}, 200);
+        my ($dir, $slug) = $path =~ m{^(ct|vm|turnkey|tools/pve|tools/addon)/([a-z0-9][a-z0-9._-]{0,99})\.sh$} or next;
+        my $type = $dirs{$dir};
+        my $cmd = _cs_command($type, $slug, undef, '', 0) // next;
+        push @scripts, {
+            slug => $slug, name => $slug, description => '', type => $type, categories => [ $label{$type} ],
+            logo => '', website => '', documentation => '', page => "$CS_SITE/$slug", source_url => "$CS_GH_REPO/blob/main/$path",
+            port => 0, updateable => 0, privileged => 0, default_user => '', default_passwd => '', execute_in => [],
+            notes => [], resources => _cs_resources({}), version => '', updated => '', disabled => 0, disable_message => '',
+            dev => 0, variants => [ { id => 'default', label => 'Default', command => $cmd, resources => _cs_resources({}),
+                config_path => '' } ],
+        };
+        $count{ $label{$type} }++;
+    }
+    die "No scripts found in the GitHub repository\n" if !@scripts;
+    my $i = 0;
+    my @cats = map { { name => $label{$_}, icon => '', sort_order => $i++, count => $count{ $label{$_} } // 0 } }
+        grep { $count{ $label{$_} } } qw(lxc vm addon pve turnkey);
+    @scripts = sort { lc($a->{name}) cmp lc($b->{name}) } @scripts;
+    return {
+        fetched    => time(),
+        source     => $CS_GH_REPO,
+        source_kind => 'github',
+        truncated  => $d->{truncated} ? 1 : 0,
+        project    => 'https://community-scripts.org',
+        license    => 'MIT',
+        total      => scalar(@scripts),
+        skipped    => 0,
+        scripts    => \@scripts,
+        categories => \@cats,
+    };
+}
+
+sub _cs_cache_file { my ($src) = @_; return ($src // '') eq 'github' ? $CS_CACHE_GH : $CS_CACHE; }
+
 sub _cs_read_cache {
-    return undef if !-f $CS_CACHE;
-    my $c = eval { decode_json(file_get_contents($CS_CACHE, 32 * 1024 * 1024)) };
+    my ($src) = @_;
+    my $file = _cs_cache_file($src);
+    return undef if !-f $file;
+    my $c = eval { decode_json(file_get_contents($file, 32 * 1024 * 1024)) };
     return (ref($c) eq 'HASH' && ref($c->{scripts}) eq 'ARRAY' && $c->{fetched}) ? $c : undef;
 }
 
 sub _cs_write_cache {
-    my ($catalog) = @_;
+    my ($catalog, $src) = @_;
+    my $file = _cs_cache_file($src);
     mkdir($CS_CACHE_DIR, 0755) if !-d $CS_CACHE_DIR;
-    my $tmp = "$CS_CACHE.tmp.$$";
+    my $tmp = "$file.tmp.$$";
     open(my $fh, '>', $tmp) or die "Cannot write cache: $!\n";
     print $fh encode_json($catalog);
     close($fh) or die "Cannot write cache: $!\n";
-    rename($tmp, $CS_CACHE) or do { unlink($tmp); die "Cannot write cache: $!\n"; };
+    rename($tmp, $file) or do { unlink($tmp); die "Cannot write cache: $!\n"; };
 }
 
 __PACKAGE__->register_method({
@@ -7296,31 +7352,37 @@ __PACKAGE__->register_method({
         properties => {
             node  => get_standard_option('pve-node'),
             force => { type => 'boolean', optional => 1, description => 'Refresh the cache now (ignored if it is younger than 60 s).' },
+            source => { type => 'string', enum => ['api', 'github'], optional => 1, default => 'api',
+                description => 'api = db.community-scripts.org (details, closed for anonymous clients since December 2026), '
+                    . 'github = file list of the GitHub repository (names and commands only).' },
         },
     },
     returns => { type => 'object' },
     code => sub {
         my ($param) = @_;
-        my $cache = _cs_read_cache();
+        my $src = ($param->{source} // 'api') eq 'github' ? 'github' : 'api';
+        my $cache = _cs_read_cache($src);
         my $age = $cache ? time() - $cache->{fetched} : undef;
         my $fresh = $cache && $age >= 0 && $age < $CS_TTL;
 
         if ($fresh && !($param->{force} && $age >= $CS_MIN_FORCE)) {
-            return { %$cache, cached => 1, stale => 0 };
+            return { %$cache, cached => 1, stale => 0, source_kind => $src };
         }
 
-        my $catalog = eval { _cs_fetch_catalog() };
+        my $catalog = eval { $src eq 'github' ? _cs_fetch_github() : _cs_fetch_catalog() };
         if (my $err = $@) {
             $err =~ s/\s+$//;
-            $err = substr($err, 0, 300);
-            warn "homelab-tools: community-scripts: fetch failed: $err
-";
-            return { %$cache, cached => 1, stale => 1, error => $err } if $cache;
-            die "Could not load the Community Scripts catalog: $err\n";
+            $err = substr($err, 0, 400);
+            warn "homelab-tools: community-scripts: fetch failed: $err\n";
+            my $closed = $err eq $CS_CLOSED_MSG ? 1 : 0;
+            return { %$cache, cached => 1, stale => 1, error => $err, api_closed => $closed, source_kind => $src } if $cache;
+            # no cache: an empty catalog with the reason, so the GUI can explain it and offer the other source
+            return { scripts => [], categories => [], total => 0, fetched => 0, cached => 0, stale => 0,
+                error => $err, api_closed => $closed, source_kind => $src };
         }
-        eval { _cs_write_cache($catalog) };
+        eval { _cs_write_cache($catalog, $src) };
         warn "homelab-tools: community-scripts: $@" if $@;
-        return { %$catalog, cached => 0, stale => 0 };
+        return { %$catalog, cached => 0, stale => 0, source_kind => $src };
     },
 });
 

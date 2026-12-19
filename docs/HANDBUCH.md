@@ -748,9 +748,18 @@ vorher ein Backup oder einen Snapshot an.
    sonst ist der Knopf grau). **Einfügen in der Shell:** Rechtsklick → *Einfügen*, Shift+Einfg oder Strg+Shift+V –
    Strg+V fügt im xterm.js-Fenster meist nicht ein. Dann Enter und den Fragen des Skripts folgen.
 
+**Katalog geschlossen (seit 2026-12-19):** Das Projekt hat seine öffentliche Katalog-Schnittstelle geschlossen, der
+volle Katalog (mit Beschreibungen, Logos, Anforderungen und Hinweisen) lässt sich deshalb nicht mehr laden. Der Tab
+zeigt dann einen Hinweis (und, falls der Knoten noch eine ältere Kopie hat, diese als zwischengespeichert markiert).
+Nutze den Umschalter in der Leiste **Source -> GitHub file list**: Er baut eine Liste aus den Dateinamen im
+GitHub-Repository des Projekts (Typ, Name, Installationsbefehl, Link zum Skript auf GitHub). Es gibt dort **keine
+Beschreibungen, Logos, Ressourcen-Angaben, Hinweise oder Deaktiviert-Markierungen** – lies das Skript (Link
+*Review script*) also noch sorgfältiger. Die Wahl merkt sich dein Browser; das Plugin liefert keine eigene Kopie des
+Katalogs mit. Öffnet das Projekt die Schnittstelle wieder, schalte zurück auf *community-scripts.org*.
+
 Der Katalog kommt von `db.community-scripts.org` und wird 24 Stunden auf dem Knoten zwischengespeichert
 (*Refresh catalog* lädt neu). Ist die Quelle nicht erreichbar, siehst du den letzten Stand mit einem Hinweis. Der Knoten
-braucht dafür ausgehendes HTTPS. Die Logos lädt dein Browser direkt von `cdn.jsdelivr.net` (nur Anzeige, nichts wird
+braucht dafür ausgehendes HTTPS (die GitHub-Liste wird ebenfalls 24 Stunden zwischengespeichert). Die Logos lädt dein Browser direkt von `cdn.jsdelivr.net` (nur Anzeige, nichts wird
 gespeichert). Skripte mit Entwicklungs-Kennzeichen (Kolben-Symbol) stammen aus dem Entwicklungs-Repository und können
 fehlen oder instabil sein.
 

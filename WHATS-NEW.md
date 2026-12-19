@@ -18,6 +18,11 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
   many of them run, and backup jobs that save to it. Click it to see the details - disks, ISOs, cloud-init files,
   hook scripts and container bind mounts. Handy before you remove or rebuild a share. *Reconnect* names the running
   guests it would affect.
+- **Community Scripts: the catalog was closed by its owner.** On 2026-12-19 community-scripts.org stopped serving
+  its public catalog to programs, so the tab showed "Catalog is empty". The tab now says so clearly. Use the new
+  switch *Source: GitHub file list* to get a plain list of all scripts straight from GitHub: names, categories and
+  the install command, but no descriptions, logos, requirements or notes (a link opens the script on GitHub so you
+  can read it). The plugin still never runs a script for you.
 - **Fixes after a review of backups, network storage and rollback** (thanks to the hint in our GitHub discussion):
   - *Network Storage* now notices broken connections ("stale file handle", "host is down") that it showed as
     connected before, and does not claim a reconnect worked when it did not. It no longer reconnects disabled

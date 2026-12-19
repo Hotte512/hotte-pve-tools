@@ -20,6 +20,12 @@ Smoke-Test 55/55, Beta-Kanal, Zählung an. **Ohne** die geplanten Prüfungen TES
 eigenes Review per Agenten, kleine Fixes als **0.13.0-rc2** (TESTING 108, CHANGELOG `[0.13.0]` *Fixed*). Nutzer hat
 ein echtes PBS-Host-Backup gemacht (eigene Umgebung, nicht Testhost): Backup lief, Restore/Prune/Verschlüsselung offen.
 Größere Punkte aus dem Review noch offen, siehe „Offen aus dem Review 2026-12-19“.
+**rc6** (2026-12-19, Nutzer meldete „Catalog is empty (500)“): community-scripts.org hat die öffentliche PocketBase-API
+geschlossen (200 mit `totalItems` 0; upstream Issue community-scripts/ProxmoxVE#19500, Maintainer: wegen
+Seiten mit fragwürdigen Absichten/Urheberrecht, Integrationen sollen sich auf deren Discord melden). Fix: klare Meldung,
+Quelle `source=github` (Dateiliste per git-trees-API) umschaltbar, kein HTTP 500 mehr (TESTING 111). Private Kopie des
+letzten vollen Katalogs (876 Skripte, 2026-12-10) liegt **außerhalb des Repos** in `U:\Dokumente\ClaudeCode\IT\PVETools-data\`
+(nie committen oder ausliefern; Upstream will keine Spiegel). GUI-Prüfung im Browser noch offen.
 **rc3** (Nutzer, Live-Host pve3: SMB-Freigabe auf dem Server entfernt → `NT_STATUS_BAD_NETWORK_NAME`, Reconnect hatte
 das Stale-Mount ausgehängt und konnte nicht neu mounten): `_storage_probe` (Logik wie PVE `check_connection`, mit Grund)
 vor dem `umount`, Spalte *Problem*; `storage-status` ist dafür `protected` (liest `/etc/pve/priv/storage/<id>.pw`).
@@ -277,6 +283,16 @@ Community Scripts (seit 0.10.0, nur Katalog – **führt nie etwas aus**):
   Slug/Pfad nur `[a-z0-9._/-]`, kein `..`. `is_dev`-Skripte liegen im Repo `ProxmoxVED` (geprüft 2026-12-03: ~860 von
   865 URLs 200; 4 dev-Skripte + `alpine-openbao` sind upstream inkonsistent/404). Deleted und `platforms` ohne `pve`
   werden verworfen, `is_disabled` bleibt (Flag, keine Befehle).
+- **Katalog geschlossen (seit 2026-12-19, 0.13.0-rc6):** `_cs_fetch_catalog` erkennt die geschlossene API (Seite 1 leer
+  und `totalItems` 0) und stirbt mit `$CS_CLOSED_MSG`. `GET community-scripts` liefert **nie** mehr HTTP 500 für „leer“:
+  ohne Cache leerer Katalog + `error` + `api_closed`, mit Cache Cache + `stale` + `error` + `api_closed`. Parameter
+  `source` = `api` (Default) | `github`. `_cs_fetch_github`: ein Aufruf der GitHub-git-trees-API (`main`, recursive);
+  `ct/*.sh`→lxc, `vm/*.sh`→vm, `turnkey/*.sh`, `tools/pve/*.sh`→pve, `tools/addon/*.sh`→addon, Slug = Dateiname, Typ =
+  Kategorie, Befehl über denselben `_cs_command`, Zusatzfeld `source_url`; keine Beschreibung/Logos/Ressourcen/Hinweise/
+  disabled. Eigener Cache `community-scripts-github.json` (24 h, gleiche `force`-Regeln); Felder `source_kind`,
+  `truncated`. Testhost: 846 Skripte (748 LXC, 24 VM, 37 Add-ons, 36 PVE tools, 1 TurnKey). GUI: Umschalter *Source*
+  (Browser-State `hotte-cs-source`), Statuszeile/Detailbereich erklären die Schließung, bei GitHub Warnung + Link.
+  Nicht mitliefern: der Katalog gehört nicht ins Paket (Upstream will keine Spiegel).
 - Lizenz MIT (Katalogdaten/Skripte), Hinweis „nicht verbunden mit community-scripts“ und Root-Warnung im Tab Pflicht.
   Logos nur per Hotlink (jsdelivr/selfh.st) aus dem Browser, lazy, nicht gebündelt.
 - Kopieren (seit 0.11.0): *Copy command* und *Open Shell* (kopiert vor dem Öffnen, Clipboard braucht den Fokus der

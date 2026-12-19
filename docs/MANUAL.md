@@ -742,9 +742,17 @@ a backup or snapshot first.
    otherwise the button is grey). **Pasting in the shell:** right-click → *Paste*, Shift+Insert or Ctrl+Shift+V –
    Ctrl+V usually does not paste in the xterm.js window. Then press Enter and follow the script's questions.
 
+**Catalog closed (since 2026-12-19):** the project closed its public catalog interface, so the full catalog (with
+descriptions, logos, requirements and notes) can no longer be loaded. The tab then shows a notice (and, if the node
+still has an older copy, that copy marked as cached). Use the toolbar switch **Source -> GitHub file list**: it builds
+a list from the file names in the project's GitHub repository (type, name, install command, link to the script on
+GitHub). It has **no descriptions, logos, resource requirements, notes or disabled flags** - so read the script
+(link *Review script*) even more carefully. The choice is remembered in your browser; the plugin does not ship its own
+copy of the catalog. If the project opens the interface again, switch back to *community-scripts.org*.
+
 The catalog comes from `db.community-scripts.org` and is cached on the node for 24 hours
 (*Refresh catalog* reloads it). If the source cannot be reached, you see the last state with a notice. The node
-needs outgoing HTTPS for this. Your browser loads the logos directly from `cdn.jsdelivr.net` (display only, nothing is
+needs outgoing HTTPS for this (the GitHub list also caches 24 hours). Your browser loads the logos directly from `cdn.jsdelivr.net` (display only, nothing is
 stored). Scripts with a development marker (flask icon) come from the development repository and may be
 missing or unstable.
 

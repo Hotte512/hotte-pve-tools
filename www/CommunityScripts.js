@@ -117,6 +117,20 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
 
     tbar: [
         { text: gettext('Refresh catalog'), iconCls: 'fa fa-refresh', itemId: 'refreshBtn' },
+        '-',
+        { xtype: 'tbtext', text: gettext('Source') + ':' },
+        {
+            xtype: 'segmentedbutton',
+            itemId: 'sourceBtn',
+            allowMultiple: false,
+            allowDepress: false,
+            items: [
+                { text: 'community-scripts.org', value: 'api',
+                    tooltip: gettext('Full catalog with descriptions and categories. Closed for anonymous clients since December 2026 - only a cached copy can be shown.') },
+                { text: gettext('GitHub file list'), value: 'github',
+                    tooltip: gettext('Names and install commands from the file list of the GitHub repository. No descriptions, categories, logos or disabled flags.') },
+            ],
+        },
         '->',
         { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #666;' },
     ],
@@ -129,7 +143,7 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
         me.scriptStore = Ext.create('Ext.data.Store', {
             fields: ['slug', 'name', 'description', 'type', 'categories', 'logo', 'website', 'documentation', 'page',
                 'port', 'updateable', 'privileged', 'default_user', 'default_passwd', 'execute_in', 'notes',
-                'resources', 'cpu', 'ram', 'hdd', 'version', 'updated', 'variants', 'disabled', 'disable_message', 'dev', 'cat_text'],
+                'resources', 'cpu', 'ram', 'hdd', 'version', 'updated', 'variants', 'disabled', 'disable_message', 'dev', 'cat_text', 'source_url'],
             sorters: [{ property: 'name', direction: 'ASC', transform: function(v) { return String(v).toLowerCase(); } }],
             data: [],
         });
@@ -348,6 +362,16 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
 
         me.callParent();
 
+        me.source = Ext.state.Manager.get('hotte-cs-source') === 'github' ? 'github' : 'api';
+        var srcBtn = me.down('#sourceBtn');
+        srcBtn.setValue(me.source);
+        srcBtn.on('change', function(b, v) {
+            if (v && v !== me.source) {
+                me.source = v;
+                Ext.state.Manager.set('hotte-cs-source', v);
+                me.load(false);
+            }
+        });
         me.down('#refreshBtn').setHandler(function() { me.load(true); });
         me.down('#copyBtn').setHandler(function() { me.copyCommand(); });
 
@@ -375,7 +399,7 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
         Proxmox.Utils.API2Request({
             url: PVE.homelab.api(me, 'community-scripts'),
             method: 'GET',
-            params: force ? { force: 1 } : {},
+            params: Ext.apply({ source: me.source || 'api' }, force ? { force: 1 } : {}),
             timeout: 180000,
             success: function(response) {
                 var d = response.result.data || {};
@@ -416,12 +440,38 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
         if (d.fetched) {
             html += ' &middot; ' + Ext.htmlEncode(gettext('catalog from') + ' ' + PVE.homelab.formatTime(d.fetched));
         }
+        if (d.source_kind === 'github') {
+            html += ' &middot; ' + Ext.htmlEncode(gettext('GitHub file list'));
+        }
         if (d.stale) {
             html += ' &middot; <span style="color: #e67e22;"><i class="fa fa-exclamation-triangle"></i> ' +
-                Ext.htmlEncode(gettext('could not refresh, showing cached data') + (d.error ? ': ' + d.error : '')) + '</span>';
+                Ext.htmlEncode(d.api_closed ? gettext('public catalog closed, showing cached data') : gettext('could not refresh, showing cached data') +
+                (d.error ? ': ' + d.error : '')) + '</span>';
+        } else if (d.error) {
+            html += ' &middot; <span style="color: #e74c3c;"><i class="fa fa-exclamation-circle"></i> ' + Ext.htmlEncode(gettext('could not load')) + '</span>';
         }
         me.down('#statusBar').setHtml(html);
+        me.catalogInfo = d;
         me.showScript(null);
+    },
+
+    // explanation above the details when the catalog could not be loaded or comes from GitHub
+    sourceNotice: function() {
+        var me = this;
+        var d = me.catalogInfo || {};
+        var site = '<a href="https://community-scripts.org/scripts" target="_blank" rel="noopener noreferrer">community-scripts.org</a>';
+        if (d.api_closed) {
+            return '<div style="margin-bottom: 12px;">' + PVE.homelab.hint(gettext('community-scripts.org has closed its public catalog API (December 2026). The plugin cannot load the full catalog any more.') +
+                ' ' + (d.stale ? gettext('A cached copy is shown.') : gettext('Switch the source to "GitHub file list" above for names and install commands, or browse the scripts on the website.')), 'warn') +
+                '<div style="margin-top: 6px;">' + site + '</div></div>';
+        }
+        if (d.error && !(d.scripts || []).length) {
+            return '<div style="margin-bottom: 12px;">' + PVE.homelab.hint(gettext('Could not load the catalog') + ': ' + d.error, 'error') + '</div>';
+        }
+        if (d.source_kind === 'github') {
+            return '<div style="margin-bottom: 12px;">' + PVE.homelab.hint(gettext('Source: file list of the GitHub repository community-scripts/ProxmoxVE. Only names and install commands - no descriptions, categories or disabled flags.'), 'info') + '</div>';
+        }
+        return '';
     },
 
     showScript: function(rec) {
@@ -432,7 +482,8 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
         me.selected = rec ? rec.data : null;
 
         if (!rec) {
-            info.setHtml('<span style="color: #888;">' + Ext.htmlEncode(gettext('Select a script to see details and the install command.')) + '</span>');
+            info.setHtml(me.sourceNotice() +
+                '<span style="color: #888;">' + Ext.htmlEncode(gettext('Select a script to see details and the install command.')) + '</span>');
             box.hide();
             return;
         }
@@ -471,7 +522,9 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
         if (d.default_user || d.default_passwd) {
             facts.push([gettext('Default login'), (d.default_user || '-') + ' / ' + (d.default_passwd || '-')]);
         }
-        facts.push([gettext('Updatable'), d.updateable ? gettext('yes (run the update command inside the guest)') : gettext('no')]);
+        if (!d.source_url) { // unknown in the GitHub file list
+            facts.push([gettext('Updatable'), d.updateable ? gettext('yes (run the update command inside the guest)') : gettext('no')]);
+        }
         if (d.privileged) {
             facts.push([gettext('Privileged'), gettext('installs a privileged container')]);
         }
@@ -492,7 +545,11 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
         });
 
         var links = [cs.link(d.website, gettext('Website')), cs.link(d.documentation, gettext('Documentation')),
-            cs.link(d.page, 'community-scripts.org')].filter(Boolean);
+            cs.link(d.page, d.source_url ? gettext('community-scripts.org (guessed from the file name)') : 'community-scripts.org'),
+            cs.link(d.source_url, 'GitHub')].filter(Boolean);
+        if (d.source_url) {
+            h.push(PVE.homelab.hint(gettext('From the GitHub file list: no description, requirements or upstream notes here, and disabled scripts are not marked. Check the page on community-scripts.org and read the script before you run it.'), 'warn'));
+        }
         h.push('<p style="margin: 12px 0 0 0;">' + links.join(' &nbsp; ') + '</p>');
         info.setHtml(h.join(''));
 

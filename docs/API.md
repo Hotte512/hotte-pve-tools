@@ -864,11 +864,19 @@ of all nodes, the cluster CA and NPMplus certificates (only on the node that run
 
 ### `GET community-scripts` — `Sys.Audit` on `/nodes/{node}`, protected, proxied
 
-Parameter: `force` (boolean, optional) refreshes the cache; ignored while the cache is younger than 60 s.
+Parameters: `force` (boolean, optional) refreshes the cache; ignored while the cache is younger than 60 s.
+`source` (`api` default | `github`): `github` builds a reduced catalog from the GitHub file list of
+community-scripts/ProxmoxVE (one git trees API call; `ct/`, `vm/`, `turnkey/`, `tools/pve/`, `tools/addon/`), cached
+separately in `/var/cache/hotte-pve-tools/community-scripts-github.json`; no description, logos, resources, notes
+or `disabled` flags, extra field `source_url`.
+
+**Closed catalog (since 2026-12-19):** the public PocketBase API answers with `totalItems` 0. The call then does not
+fail: without a cache it returns an empty catalog with `error` and `api_closed: 1`; with a cache the cached data with
+`stale: 1`, `error` and `api_closed: 1`. The result also has `source_kind` (`api`|`github`) and `truncated`.
 
 Catalog of community-scripts/ProxmoxVE. Metadata comes from the public PocketBase API `https://db.community-scripts.org`
 (not versioned, so the parser is tolerant) and is cached for 24 h in `/var/cache/hotte-pve-tools/community-scripts.json`.
-If the refresh fails, the stale cache is returned with `stale: 1` and `error`; without a cache the call fails.
+If the refresh fails, the stale cache is returned with `stale: 1` and `error`.
 Requests use the User-Agent `hotte-pve-tools/<version>` and are retried (3 tries) on 400/429/5xx.
 
 `{ scripts: [{ slug, name, description, type (lxc|vm|addon|pve|turnkey|other), categories[], logo, website, documentation,

@@ -32,6 +32,22 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the details (click, double-click or *Show guests*), the reconnect confirmations name the running guests.
   rc5 (seen on a live host): the *Guests* cell showed "0" before the job count and was cut off; icons per storage
   type; LVM on iSCSI shows the portal of its base storage as server and "(on <base>)" after the volume group.
+- Community Scripts (rc6): **community-scripts.org closed its public catalog API** on 2026-12-19
+  (`db.community-scripts.org` answers HTTP 200 with `totalItems` 0 to anonymous clients; upstream issue
+  community-scripts/ProxmoxVE#19500, a maintainer asks integrations to contact them on Discord). `_cs_fetch_catalog`
+  recognises this (page 1 empty and `totalItems` 0) and dies with the fixed text `$CS_CLOSED_MSG` instead of
+  "Catalog is empty". `GET community-scripts` no longer fails with HTTP 500 without a cache: it returns an empty
+  catalog with `error`, `api_closed` and `source_kind`; with a cache it returns the cached data with `stale`, `error`
+  and `api_closed`. New parameter `source` (`api` default | `github`): `github` = `_cs_fetch_github`, one call to the
+  GitHub git trees API of community-scripts/ProxmoxVE (`main`, recursive); `ct/*.sh` -> lxc, `vm/*.sh` -> vm,
+  `turnkey/*.sh`, `tools/pve/*.sh` -> pve, `tools/addon/*.sh` -> addon; slug = file name, the type is the category,
+  command from the same `_cs_command`, extra field `source_url`; no description, logos, resources, notes or disabled
+  flags. Separate cache `community-scripts-github.json` (24 h, same `force` rules); result fields `source_kind` and
+  `truncated`. GUI: toolbar *Source: community-scripts.org | GitHub file list* (choice kept in the browser state
+  `hotte-cs-source`), status bar and detail area explain the closed catalog and point to the GitHub list; with the
+  GitHub source an info hint and per script a warning about the missing details plus a GitHub link (the
+  community-scripts.org link is marked as guessed from the file name, *Updatable* is not shown). The plugin still
+  never runs a script and does not ship a catalog copy (upstream does not want mirrors).
 - `CONTRIBUTING.md`: how to report problems and review findings, what to test first (clusters, PBS,
   network storage) and the rules for pull requests (taint mode, `protected`, permissions, ASCII, Safe Apply).
 
