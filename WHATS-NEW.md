@@ -27,6 +27,13 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
   switch *Source: GitHub file list* to get a plain list of all scripts straight from GitHub: names, categories and
   the install command, but no descriptions, logos, requirements or notes (a link opens the script on GitHub so you
   can read it). The plugin still never runs a script for you.
+- **Community Scripts works again with a new data source.** The maintainers of community-scripts.org offered a
+  public scripts index for tools like this one (thanks to them - the tab credits the project). It is now the default
+  source: names, types and status of all scripts. Select a script and the tab reads the header of the script file
+  from GitHub to show the operating system, whether the container is unprivileged, the architecture, tags, the
+  author and links to the project website and GitHub. There are still no long descriptions and no notes, and the
+  logos are guessed from the name, so some are missing. *Source: GitHub file list* stays as a second source. The
+  plugin still never runs a script for you.
 - **Fixes after a review of backups, network storage and rollback** (thanks to the hint in our GitHub discussion):
   - *Network Storage* now notices broken connections ("stale file handle", "host is down") that it showed as
     connected before, and does not claim a reconnect worked when it did not. It no longer reconnects disabled

@@ -26,6 +26,9 @@ Seiten mit fragwürdigen Absichten/Urheberrecht, Integrationen sollen sich auf d
 Quelle `source=github` (Dateiliste per git-trees-API) umschaltbar, kein HTTP 500 mehr (TESTING 111). Private Kopie des
 letzten vollen Katalogs (876 Skripte, 2026-12-10) liegt **außerhalb des Repos** in `U:\Dokumente\ClaudeCode\IT\PVETools-data\`
 (nie committen oder ausliefern; Upstream will keine Spiegel). GUI-Prüfung im Browser noch offen.
+**rc7** (2026-12-19): die Maintainer boten auf Discord den Skript-Index `https://community-scripts.org/api/scripts-index`
+für Integrationen an (**Bedingung: das Projekt nennen**, Tab + Doku tun das). Neue Standardquelle `index`, dazu
+`community-scripts-details` (Skript-Kopf von GitHub). TESTING 112.
 **rc3** (Nutzer, Live-Host pve3: SMB-Freigabe auf dem Server entfernt → `NT_STATUS_BAD_NETWORK_NAME`, Reconnect hatte
 das Stale-Mount ausgehängt und konnte nicht neu mounten): `_storage_probe` (Logik wie PVE `check_connection`, mit Grund)
 vor dem `umount`, Spalte *Problem*; `storage-status` ist dafür `protected` (liest `/etc/pve/priv/storage/<id>.pw`).
@@ -186,7 +189,7 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Plugin Update | `GET plugin-update` (Version + Cache, `force=1`, `channel`, `usage_ping`), `POST plugin-update` (Worker-Task `homelabupdate`, UPID), `POST plugin-update-channel` (`channel` stable\|beta, `usage_ping`, `auto_check`), `GET plugin-docs` (`doc` manual\|manual-de\|test-status) | Sys.Audit / **nur root@pam**; plugin-docs alle Nutzer |
 | My Addresses | `GET my-addresses` (+ `client_ip`), `POST my-addresses` | Sys.Audit / Sys.Modify auf `/` (protected) |
 | Login Protection | `GET/POST login-protection`, `POST login-protection-install` (Worker `homelabfail2ban`, UPID), `POST login-protection-unban` (protected, proxyto node) | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
-| Community Scripts | `GET community-scripts[?force=1]` (protected, proxyto node, Cache 24 h) | Sys.Audit auf `/nodes/{node}` (Shell-Knopf im GUI: Sys.Console) |
+| Community Scripts | `GET community-scripts[?force=1][&source=index\|github]`, `GET community-scripts-details?type=&slug=` (beide protected, proxyto node, Cache 24 h bzw. 7 Tage) | Sys.Audit auf `/nodes/{node}` (Shell-Knopf im GUI: Sys.Console) |
 
 Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in eigenem LXC, Caddy komplett entfernt.
 - **Instanzen (seit 0.13.0, Nutzerwunsch 2026-12-19):** clusterweit `npmplus.json` + `npmplus-credentials.json` (wie bisher),
@@ -284,10 +287,18 @@ Community Scripts (seit 0.10.0, nur Katalog – **führt nie etwas aus**):
   Slug/Pfad nur `[a-z0-9._/-]`, kein `..`. `is_dev`-Skripte liegen im Repo `ProxmoxVED` (geprüft 2026-12-03: ~860 von
   865 URLs 200; 4 dev-Skripte + `alpine-openbao` sind upstream inkonsistent/404). Deleted und `platforms` ohne `pve`
   werden verworfen, `is_disabled` bleibt (Flag, keine Befehle).
-- **Katalog geschlossen (seit 2026-12-19, 0.13.0-rc6):** `_cs_fetch_catalog` erkennt die geschlossene API (Seite 1 leer
-  und `totalItems` 0) und stirbt mit `$CS_CLOSED_MSG`. `GET community-scripts` liefert **nie** mehr HTTP 500 für „leer“:
-  ohne Cache leerer Katalog + `error` + `api_closed`, mit Cache Cache + `stale` + `error` + `api_closed`. Parameter
-  `source` = `api` (Default) | `github`. `_cs_fetch_github`: ein Aufruf der GitHub-git-trees-API (`main`, recursive);
+- **Skript-Index (seit 0.13.0-rc7, Standardquelle):** Die PocketBase-API ist seit 2026-12-19 zu (upstream
+  ProxmoxVE#19500); die Maintainer boten `https://community-scripts.org/api/scripts-index` an (Bedingung: Projekt
+  nennen). `source` = `index` (Default; `api` bleibt als alter Name) | `github`. Ein Abruf, Cache 24 h
+  `community-scripts-index.json` (der alte `community-scripts.json` wird nach dem ersten erfolgreichen Abruf gelöscht),
+  liefert slug, name, type, status, resources; deleted verworfen, disabled markiert, Kategorien = Skripttypen, Logos aus
+  dem Namen geraten (selfh.st, ~70 % Treffer, sonst aus). Der alte PocketBase-Code und `api_closed` sind entfernt.
+  `GET community-scripts-details` (protected, proxyto node, Sys.Audit): liest den Kopf der Skriptdatei von
+  raw.githubusercontent.com (nur Regex, nie ausgeführt), Cache 7 Tage je Skript in `community-scripts-details/`;
+  `found` 0 = gelistet ohne Skriptdatei (z. B. `freebsd-vm`). GUI lädt die Details bei Auswahl; Spalten Category/Updated
+  entfernt. Der Rest dieses Absatzes (rc6) beschreibt nur noch die GitHub-Quelle.
+- **Katalog geschlossen (seit 2026-12-19, 0.13.0-rc6):** die alte PocketBase-API liefert `totalItems` 0 (inzwischen
+  entfernt, siehe rc7). Parameter `source` = `github`. `_cs_fetch_github`: ein Aufruf der GitHub-git-trees-API (`main`, recursive);
   `ct/*.sh`→lxc, `vm/*.sh`→vm, `turnkey/*.sh`, `tools/pve/*.sh`→pve, `tools/addon/*.sh`→addon, Slug = Dateiname, Typ =
   Kategorie, Befehl über denselben `_cs_command`, Zusatzfeld `source_url`; keine Beschreibung/Logos/Ressourcen/Hinweise/
   disabled. Eigener Cache `community-scripts-github.json` (24 h, gleiche `force`-Regeln); Felder `source_kind`,

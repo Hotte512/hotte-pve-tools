@@ -38,7 +38,7 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 | [Certificates](#-ip-overview-disk-health-certificates) | 0.8.0 | ✅ Active | Expiry of PVE and NPMplus certificates |
 | [Backup Coverage](#-ip-overview-disk-health-certificates) | 0.12.0 | 🆕 New | Guests without backup job, only in disabled jobs, never backed up or with old backups |
 | Plugin update | 0.10.0 | ✅ Active | Update check against GitHub Releases + 1-click update of the .deb on the Overview page; channel *Stable* or *Beta (pre-releases)* |
-| [Community Scripts](#-community-scripts) | 0.10.0 | ✅ Active | Catalog of community-scripts.org (closed since 2026-12-19, optional GitHub file list): copy the install command, open the node shell (nothing is run for you) |
+| [Community Scripts](#-community-scripts) | 0.10.0 | ✅ Active | Scripts index of community-scripts.org (credited; optional GitHub file list): copy the install command, open the node shell (nothing is run for you) |
 
 All tools are grouped under one node menu entry **Hotte Lab Tools**.
 Tabs are only shown to users with the matching privilege (`Sys.Audit` on the node, `Datastore.Audit` for storage).
@@ -419,21 +419,25 @@ For guests on a private bridge (e.g. `vmbr1` with `10.10.10.1/24`) behind one pu
 ## 📚 Community Scripts
 
 Adds a **"Community Scripts"** tab: a searchable catalog of the [community-scripts/ProxmoxVE](https://community-scripts.org)
-project (LXC, VM, add-on and PVE-tool scripts). Filter by text, type and category, see description, notes, default
-login, port and resources, pick the variant (default/Alpine) and **copy the install command**. *Open Shell* opens the
+project (LXC, VM, add-on and PVE-tool scripts). Filter by text and type, see OS, resources and details read from the
+script header and **copy the install command**. *Open Shell* opens the
 node shell (needs `Sys.Console`) so you can paste and run it.
 
 - **The plugin never runs a script.** Third-party scripts run as root on the host: read them first (the tab links the
   script), take a backup. Not affiliated with the community-scripts project.
-- Catalog data came from the public API `db.community-scripts.org` (MIT). **The project closed that API for
-  anonymous clients on 2026-12-19**: the tab now says so and shows an older cached copy if the node has one.
+- Default source: the **scripts index of [community-scripts.org](https://community-scripts.org)**
+  (`/api/scripts-index`, MIT), which the maintainers offer for integrations - please credit them, the tab does. It has
+  names, types, status (disabled scripts are marked) and resources, **no descriptions, notes or default logins** (the
+  project closed its full catalog API on 2026-12-19). Selecting a script reads the header of its file from GitHub (never
+  run) and shows OS, privileged/unprivileged, architecture, tags, author and links. Logos are guessed from the name,
+  missing ones are hidden.
 - Optional source **GitHub file list** (toolbar switch, remembered in the browser): names, types and install commands
-  from the file list of the GitHub repository - no descriptions, logos, requirements, notes or disabled flags.
-- Both sources are cached for 24 hours per node (`/var/cache/hotte-pve-tools/`) and only refreshed when the tab is
-  opened after that or on *Refresh catalog* - no background job. The node needs outbound HTTPS. The copied command
+  from the file list of the GitHub repository - no resources or disabled flags.
+- Index, GitHub list and script details are cached for 24 hours per node (`/var/cache/hotte-pve-tools/`) and only refreshed when the tab is
+  opened after that or on *Refresh catalog* (script details: 7 days) - no background job. The node needs outbound HTTPS. The copied command
   always downloads the current script from the repository when you run it. Your browser loads the small logos directly
   from `cdn.jsdelivr.net` (hotlinked, lazy).
-- `GET community-scripts[?force=1][&source=api|github]`
+- `GET community-scripts[?force=1][&source=index|github]`, `GET community-scripts-details?type=&slug=`
 
 ---
 

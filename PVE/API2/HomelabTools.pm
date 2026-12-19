@@ -153,6 +153,7 @@ __PACKAGE__->register_method({
             { subdir => 'plugin-update-channel' },
             { subdir => 'plugin-docs' },
             { subdir => 'community-scripts' },
+            { subdir => 'community-scripts-details' },
         ];
     },
 });
@@ -7015,35 +7016,36 @@ __PACKAGE__->register_method({
 # ################################################################
 # MODULE: Community Scripts (catalog of community-scripts/ProxmoxVE, MIT)
 #
-# Read-only catalog. Metadata comes from the public PocketBase API of
-# community-scripts.org (the GitHub repo no longer holds JSON metadata). The
-# plugin NEVER runs a script: it only builds the install command (as shown on
-# the website) which the user copies into the node shell and reviews there.
-# The API is not versioned, so parsing is tolerant: anything unexpected is
-# skipped or defaulted, every string is length-limited and character-checked.
+# Read-only catalog. The plugin NEVER runs a script: it only builds the install
+# command (as shown on the website) which the user copies into the node shell and
+# reviews there. Sources:
+#   index  = https://community-scripts.org/api/scripts-index (offered by the
+#            maintainers for integrations after the full API was closed in
+#            December 2026): slug, name, type, status, resources. Credit them.
+#   github = file list of the GitHub repository (names and commands only).
+# Details per script (website, upstream GitHub, tags, OS, ...) are read on demand
+# from the header of the script itself (only parsed with regexes, never run).
+# Parsing is tolerant: anything unexpected is skipped or defaulted, every string is
+# length-limited and character-checked.
 # ################################################################
 
-my $CS_API       = 'https://db.community-scripts.org/api/collections';
 my $CS_RAW       = 'https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main';
-# scripts flagged is_dev live in the separate development repository
-my $CS_RAW_DEV   = 'https://raw.githubusercontent.com/community-scripts/ProxmoxVED/main';
 my $CS_SITE      = 'https://community-scripts.org/scripts';
+my $CS_INDEX     = 'https://community-scripts.org/api/scripts-index';
+my $CS_LOGO      = 'https://cdn.jsdelivr.net/gh/selfhst/icons@main/webp';
 my $CS_CACHE_DIR = '/var/cache/hotte-pve-tools';
-my $CS_CACHE     = "$CS_CACHE_DIR/community-scripts.json";
-# alternative source: file list of the GitHub repository (names and commands only)
+my $CS_CACHE_IDX = "$CS_CACHE_DIR/community-scripts-index.json";
+my $CS_CACHE_OLD = "$CS_CACHE_DIR/community-scripts.json"; # full catalog of the closed API (up to 0.13.0-rc6)
 my $CS_CACHE_GH  = "$CS_CACHE_DIR/community-scripts-github.json";
+my $CS_DETAILS   = "$CS_CACHE_DIR/community-scripts-details";
 my $CS_GH_TREE   = 'https://api.github.com/repos/community-scripts/ProxmoxVE/git/trees/main?recursive=1';
 my $CS_GH_REPO   = 'https://github.com/community-scripts/ProxmoxVE';
-my $CS_CLOSED_MSG = 'community-scripts.org has closed its public catalog API (it returns no scripts since December 2026). '
-    . 'Browse the scripts on community-scripts.org, or switch the source to the GitHub file list.';
-my $CS_TTL       = 24 * 3600;  # cache lifetime
-my $CS_MIN_FORCE = 60;         # force=1 is ignored if the cache is younger than this (rate limit)
-my $CS_FIELDS    = join(',', qw(
-    id slug name description logo website documentation type categories updateable privileged port
-    default_user default_passwd notes execute_in install_methods platforms is_dev is_disabled is_deleted
-    disable_message script_updated repository_data.version expand.type.type expand.categories.name
-));
+my $CS_TTL       = 24 * 3600;      # catalog cache lifetime
+my $CS_DETAILS_TTL = 7 * 24 * 3600; # script header cache lifetime
+my $CS_MIN_FORCE = 60;             # force=1 is ignored if the cache is younger than this (rate limit)
 my %CS_TYPE_DIR = (lxc => 'ct', vm => 'vm', pve => 'tools/pve', addon => 'tools/addon', turnkey => 'turnkey');
+my %CS_TYPE_LABEL = (lxc => 'LXC containers', vm => 'Virtual machines', turnkey => 'TurnKey', pve => 'PVE tools', addon => 'Add-ons');
+my $CS_SLUG_RE = qr/^[a-z0-9][a-z0-9._-]{0,99}$/;
 
 # Printable string, no control characters, at most $max characters.
 sub _cs_str {
@@ -7060,131 +7062,60 @@ sub _cs_num {
     return (defined($v) && !ref($v) && $v =~ /^(\d{1,9})(?:\.\d+)?$/) ? int($1) : 0;
 }
 
-sub _cs_bool {
-    my ($v) = @_;
-    return 0 if !defined($v);
-    return $v ? 1 : 0 if ref($v) =~ /Boolean/;
-    return (!ref($v) && $v ne '' && $v ne '0' && $v ne 'false') ? 1 : 0;
-}
-
-# Only plain http(s) URLs without whitespace/quotes/angle brackets.
+# Only plain https URLs without whitespace/quotes/angle brackets.
 sub _cs_url {
     my ($v) = @_;
     $v = _cs_str($v, 500);
-    return $v =~ m{^https?://[^\s<>"'\\`]+$} ? $v : '';
+    return $v =~ m{^https://[^\s<>"'\\`|]+$} ? $v : '';
 }
 
 # Install command, built only from validated parts. Returns undef if anything is off.
-# $script: optional path/basename from install_methods[].script; $dev: script lives in the dev repository
 sub _cs_command {
-    my ($type, $slug, $script, $prefix, $dev) = @_;
+    my ($type, $slug) = @_;
     my $dir = $CS_TYPE_DIR{$type // ''} // return undef;
-    return undef if !defined($slug) || $slug !~ /^[a-z0-9][a-z0-9._-]{0,99}$/;
-    my $path;
-    if (defined($script) && length($script)) {
-        # allowed: "<name>.sh" (relative to the type dir) or "<dir>/.../<name>.sh" below a known top dir
-        return undef if $script !~ m{^[a-z0-9][a-z0-9._/-]{0,150}\.sh$} || $script =~ m{\.\.|//};
-        $path = $script =~ m{/} ? $script : "$dir/$script";
-        return undef if $path !~ m{^(?:ct|vm|turnkey|tools)/};
-    } else {
-        $path = "$dir/$slug.sh";
-    }
-    my $cmd = qq{bash -c "\$(curl -fsSL @{[ $dev ? $CS_RAW_DEV : $CS_RAW ]}/$path)"};
-    return $prefix ? "$prefix$cmd" : $cmd;
+    return undef if !defined($slug) || $slug !~ $CS_SLUG_RE;
+    return qq{bash -c "\$(curl -fsSL $CS_RAW/$dir/$slug.sh)"};
 }
 
 sub _cs_resources {
     my ($m) = @_;
     my $r = ref($m->{resources}) eq 'HASH' ? $m->{resources} : {};
+    return { cpu => _cs_num($r->{cpu}), ram => _cs_num($r->{ram}), hdd => _cs_num($r->{hdd}), os => '', version => '' };
+}
+
+# Logo guess: selfh.st icon named after the script name (about 70% of the old catalog's logos
+# followed this rule). The browser hides the image if it does not exist.
+sub _cs_logo_guess {
+    my ($name) = @_;
+    my $n = lc(_cs_str($name, 100));
+    $n =~ s/[^a-z0-9]+/-/g;
+    $n =~ s/^-+|-+$//g;
+    return $n =~ /^[a-z0-9][a-z0-9-]{0,99}$/ ? "$CS_LOGO/$n.webp" : '';
+}
+
+# One catalog entry (same shape for every source; the GUI shows what is set).
+sub _cs_entry {
+    my (%a) = @_;
+    my $cmd = _cs_command($a{type}, $a{slug});
     return {
-        cpu     => _cs_num($r->{cpu}),
-        ram     => _cs_num($r->{ram}),
-        hdd     => _cs_num($r->{hdd}),
-        os      => _cs_str($r->{os}, 40),
-        version => _cs_str($r->{version}, 40),
+        slug => $a{slug}, name => $a{name}, description => '', type => $a{type},
+        categories => [ $CS_TYPE_LABEL{ $a{type} } ], logo => $a{logo} // '', website => '', documentation => '',
+        page => "$CS_SITE/$a{slug}", source_url => $a{source_url} // '', port => 0, updateable => 0, privileged => 0,
+        default_user => '', default_passwd => '', execute_in => [], notes => [], resources => $a{resources} // _cs_resources({}),
+        version => '', updated => '', disabled => $a{disabled} ? 1 : 0, disable_message => '', dev => 0,
+        variants => $cmd ? [ { id => 'default', label => 'Default', command => $cmd, resources => $a{resources} // _cs_resources({}),
+            config_path => '' } ] : [],
     };
 }
 
-# One API record -> compact catalog entry (undef = skip)
-sub _cs_normalise_script {
-    my ($r) = @_;
-    return undef if ref($r) ne 'HASH';
-    return undef if _cs_bool($r->{is_deleted});
-    return undef if ref($r->{platforms}) eq 'ARRAY' && !grep { defined($_) && !ref($_) && $_ eq 'pve' } @{ $r->{platforms} };
-
-    my $slug = _cs_str($r->{slug}, 100);
-    return undef if $slug !~ /^[a-z0-9][a-z0-9._-]{0,99}$/;
-    my $name = _cs_str($r->{name}, 100);
-    $name = $slug if $name eq '';
-
-    my $exp  = ref($r->{expand}) eq 'HASH' ? $r->{expand} : {};
-    my $type = ref($exp->{type}) eq 'HASH' ? _cs_str($exp->{type}->{type}, 20) : '';
-    $type = 'other' if !$CS_TYPE_DIR{$type};
-
-    my @cats = grep { length($_) } map { ref($_) eq 'HASH' ? _cs_str($_->{name}, 60) : '' }
-        (ref($exp->{categories}) eq 'ARRAY' ? @{ $exp->{categories} } : ());
-
-    my @notes;
-    foreach my $n (ref($r->{notes}) eq 'ARRAY' ? @{ $r->{notes} } : ()) {
-        next if ref($n) ne 'HASH';
-        my $t = _cs_str($n->{text}, 600);
-        next if $t eq '';
-        my $nt = _cs_str($n->{type}, 20);
-        push @notes, { type => ($nt =~ /^(?:info|warning|danger)$/ ? $nt : 'info'), text => $t };
-    }
-
-    my $disabled = _cs_bool($r->{is_disabled});
-    my $dev = _cs_bool($r->{is_dev});
-    my @methods = grep { ref($_) eq 'HASH' } (ref($r->{install_methods}) eq 'ARRAY' ? @{ $r->{install_methods} } : ());
-    my ($def) = grep { ($_->{type} // '') eq 'default' } @methods;
-    my ($alp) = grep { ($_->{type} // '') eq 'alpine' } @methods;
-    my $main = $def // $methods[0] // {};
-
-    my @variants;
-    if (!$disabled && $type ne 'other') {
-        if ($def || !$alp) {
-            my $cmd = _cs_command($type, $slug, $def ? $def->{script} : undef, '', $dev);
-            push @variants, { id => 'default', label => 'Default', command => $cmd,
-                resources => _cs_resources($def // {}), config_path => _cs_str($def ? $def->{config_path} : '', 200) } if $cmd;
-        }
-        if ($alp) {
-            my $own = defined($alp->{script}) && length($alp->{script});
-            my $cmd = _cs_command($type, $slug, $own ? $alp->{script} : ($def ? $def->{script} : undef),
-                $own ? '' : 'var_os=alpine ', $dev);
-            push @variants, { id => 'alpine', label => 'Alpine', command => $cmd,
-                resources => _cs_resources($alp), config_path => _cs_str($alp->{config_path}, 200) } if $cmd;
-        }
-    }
-
-    my $updated = _cs_str($r->{script_updated}, 40);
-    $updated = $1 if $updated =~ /^(\d{4}-\d\d-\d\d)/;
-    my $rd = ref($r->{repository_data}) eq 'HASH' ? $r->{repository_data} : {};
-
-    return {
-        slug           => $slug,
-        name           => $name,
-        description    => _cs_str($r->{description}, 2000),
-        type           => $type,
-        categories     => \@cats,
-        logo           => _cs_url($r->{logo}),
-        website        => _cs_url($r->{website}),
-        documentation  => _cs_url($r->{documentation}),
-        page           => "$CS_SITE/$slug",
-        port           => _cs_num($r->{port}),
-        updateable     => _cs_bool($r->{updateable}),
-        privileged     => _cs_bool($r->{privileged}),
-        default_user   => _cs_str($r->{default_user}, 100),
-        default_passwd => _cs_str($r->{default_passwd}, 100),
-        execute_in     => ref($r->{execute_in}) eq 'ARRAY' ? [ map { _cs_str($_, 20) } @{ $r->{execute_in} } ] : [],
-        notes          => \@notes,
-        resources      => _cs_resources($main),
-        version        => _cs_str($rd->{version}, 40),
-        updated        => $updated,
-        variants       => \@variants,
-        disabled       => $disabled,
-        disable_message => $disabled ? _cs_str($r->{disable_message}, 600) : '',
-        dev            => $dev,
-    };
+# Categories = script types, in a fixed order, only those with scripts.
+sub _cs_type_categories {
+    my ($scripts) = @_;
+    my %count;
+    $count{ $_->{type} }++ for @$scripts;
+    my $i = 0;
+    return [ map { { name => $CS_TYPE_LABEL{$_}, icon => '', sort_order => $i++, count => $count{$_} } }
+        grep { $count{$_} } qw(lxc vm addon pve turnkey) ];
 }
 
 # User-Agent "hotte-pve-tools/<version>" (version from the installed metadata.json if available)
@@ -7193,17 +7124,18 @@ sub _cs_user_agent {
     return (defined($v) && !ref($v) && $v =~ /^([0-9][0-9A-Za-z.+~-]{0,20})$/) ? "hotte-pve-tools/$1" : 'hotte-pve-tools';
 }
 
-# GET <url> -> decoded JSON. One retry (429/503) with a short back-off. Dies with a readable message.
-sub _cs_http_json {
-    my ($url) = @_;
+# GET <url> -> body. Retries on 429/5xx with a short back-off. Dies with a readable message
+# ("HTTP 404 from ..." for a missing file).
+sub _cs_http_get {
+    my ($url, $max, $accept) = @_;
     require LWP::UserAgent;
     my $ua = LWP::UserAgent->new(
         timeout  => 30,
         agent    => _cs_user_agent(),
-        max_size => 32 * 1024 * 1024,
+        max_size => $max // 32 * 1024 * 1024,
         ssl_opts => { verify_hostname => 1 },
     );
-    $ua->default_header('Accept' => 'application/json');
+    $ua->default_header('Accept' => $accept // 'application/json');
     # same proxy as the plugin update check: Datacenter -> Options -> HTTP proxy
     my $proxy = eval { PVE::Cluster::cfs_read_file('datacenter.cfg')->{http_proxy} };
     $ua->proxy(['http', 'https'], $proxy) if $proxy;
@@ -7211,127 +7143,143 @@ sub _cs_http_json {
     for my $try (1 .. 3) {
         $res = $ua->get($url);
         last if $res->is_success;
-        # the public API is sometimes flaky (seen: sporadic 400/500 on valid requests): retry
         my $code = $res->code;
-        last if $try == 3 || ($code != 400 && $code != 429 && $code < 500);
+        last if $try == 3 || ($code != 429 && $code < 500);
         my $wait = $res->header('Retry-After') // '';
         $wait = ($wait =~ /^(\d{1,2})$/) ? $1 : $try * 2;
         sleep($wait > 10 ? 10 : ($wait || 1));
     }
     die "HTTP " . $res->code . " from " . ($url =~ m{^(https?://[^/]+)} ? $1 : 'server') . "\n" if !$res->is_success;
-    my $data = eval { decode_json($res->content) };
+    die "Response too large\n" if $res->header('Client-Aborted') || $res->header('X-Died');
+    return $res->decoded_content // $res->content;
+}
+
+sub _cs_http_json {
+    my ($url) = @_;
+    my $data = eval { decode_json(_cs_http_get($url)) };
+    die $@ if $@ && $@ =~ /^(?:HTTP |Response too large)/;
     die "Invalid JSON from server\n" if !defined($data) || ref($data) ne 'HASH';
     return $data;
 }
 
-# Fetch everything from the API and build the catalog (dies on error).
-sub _cs_fetch_catalog {
-    my @scripts;
-    my $page = 1;
-    my ($total_pages, $skipped) = (1, 0);
-    while ($page <= $total_pages && $page <= 10) {
-        my $url = "$CS_API/script_scripts/records?perPage=500&page=$page&sort=name&expand=categories,type&fields=$CS_FIELDS";
-        my $d = _cs_http_json($url);
-        die "Unexpected response (no items)\n" if ref($d->{items}) ne 'ARRAY';
-        foreach my $r (@{ $d->{items} }) {
-            my $s = _cs_normalise_script($r);
-            if ($s) { push @scripts, $s; } else { $skipped++; }
-        }
-        # closed API (December 2026): answers 200 with totalItems 0 for anonymous clients
-        die "$CS_CLOSED_MSG\n" if $page == 1 && !@{ $d->{items} } && !_cs_num($d->{totalItems});
-        $total_pages = _cs_num($d->{totalPages}) || 1;
-        $page++;
+# Catalog from the scripts index of community-scripts.org (dies on error).
+sub _cs_fetch_index {
+    my $d = _cs_http_json($CS_INDEX);
+    die "Unexpected response from community-scripts.org (no scripts)\n" if ref($d->{scripts}) ne 'ARRAY';
+    my (@scripts, %seen);
+    my ($skipped, $deleted) = (0, 0);
+    foreach my $r (@{ $d->{scripts} }) {
+        if (ref($r) ne 'HASH') { $skipped++; next; }
+        my $slug = _cs_str($r->{slug}, 100);
+        my $type = _cs_str($r->{type}, 20);
+        my $status = _cs_str($r->{status}, 20);
+        if ($slug !~ $CS_SLUG_RE || !$CS_TYPE_DIR{$type} || $seen{"$type/$slug"}++) { $skipped++; next; }
+        if ($status eq 'deleted') { $deleted++; next; }
+        my $name = _cs_str($r->{name}, 100);
+        $name = $slug if $name !~ /\S/;
+        push @scripts, _cs_entry(slug => $slug, name => $name, type => $type, logo => _cs_logo_guess($name),
+            resources => _cs_resources($r), disabled => $status eq 'disabled');
     }
     die "Catalog is empty\n" if !@scripts;
-
-    my %count;
-    foreach my $s (@scripts) { $count{$_}++ for @{ $s->{categories} }; }
-    my @cats;
-    my $cd = eval { _cs_http_json("$CS_API/script_categories/records?perPage=100&fields=id,name,icon,sort_order") };
-    my %seen;
-    foreach my $c (ref($cd) eq 'HASH' && ref($cd->{items}) eq 'ARRAY' ? @{ $cd->{items} } : ()) {
-        next if ref($c) ne 'HASH';
-        my $n = _cs_str($c->{name}, 60);
-        next if $n eq '' || $seen{$n}++ || !$count{$n};
-        push @cats, { name => $n, icon => _cs_str($c->{icon}, 30), sort_order => _cs_num($c->{sort_order}), count => $count{$n} };
-    }
-    # categories only referenced by scripts (categories request failed or incomplete)
-    push @cats, map { { name => $_, icon => '', sort_order => 999, count => $count{$_} } } grep { !$seen{$_} } sort keys %count;
-    @cats = sort { $a->{sort_order} <=> $b->{sort_order} || lc($a->{name}) cmp lc($b->{name}) } @cats;
-
     @scripts = sort { lc($a->{name}) cmp lc($b->{name}) } @scripts;
     return {
-        fetched    => time(),
-        source     => 'https://db.community-scripts.org',
-        project    => 'https://community-scripts.org',
-        license    => 'MIT',
-        total      => scalar(@scripts),
-        skipped    => $skipped,
-        scripts    => \@scripts,
-        categories => \@cats,
+        fetched => time(), source => $CS_INDEX, source_kind => 'index', project => 'https://community-scripts.org',
+        license => 'MIT', total => scalar(@scripts), skipped => $skipped, deleted => $deleted,
+        scripts => \@scripts, categories => _cs_type_categories(\@scripts),
     };
 }
 
-# Catalog from the file list of the GitHub repository (one API call): no descriptions, categories,
-# logos or disabled flags - only what the file names tell. The type is used as category.
+# Catalog from the file list of the GitHub repository (one API call): only what the file names tell.
 sub _cs_fetch_github {
     my $d = _cs_http_json($CS_GH_TREE);
     die "Unexpected response from GitHub (no tree)\n" if ref($d->{tree}) ne 'ARRAY';
     my %dirs = (ct => 'lxc', vm => 'vm', turnkey => 'turnkey', 'tools/pve' => 'pve', 'tools/addon' => 'addon');
-    my %label = (lxc => 'LXC containers', vm => 'Virtual machines', turnkey => 'TurnKey', pve => 'PVE tools', addon => 'Add-ons');
-    my (@scripts, %count);
+    my @scripts;
     foreach my $e (@{ $d->{tree} }) {
         next if ref($e) ne 'HASH' || ($e->{type} // '') ne 'blob';
         my $path = _cs_str($e->{path}, 200);
         my ($dir, $slug) = $path =~ m{^(ct|vm|turnkey|tools/pve|tools/addon)/([a-z0-9][a-z0-9._-]{0,99})\.sh$} or next;
-        my $type = $dirs{$dir};
-        my $cmd = _cs_command($type, $slug, undef, '', 0) // next;
-        push @scripts, {
-            slug => $slug, name => $slug, description => '', type => $type, categories => [ $label{$type} ],
-            logo => '', website => '', documentation => '', page => "$CS_SITE/$slug", source_url => "$CS_GH_REPO/blob/main/$path",
-            port => 0, updateable => 0, privileged => 0, default_user => '', default_passwd => '', execute_in => [],
-            notes => [], resources => _cs_resources({}), version => '', updated => '', disabled => 0, disable_message => '',
-            dev => 0, variants => [ { id => 'default', label => 'Default', command => $cmd, resources => _cs_resources({}),
-                config_path => '' } ],
-        };
-        $count{ $label{$type} }++;
+        push @scripts, _cs_entry(slug => $slug, name => $slug, type => $dirs{$dir}, source_url => "$CS_GH_REPO/blob/main/$path");
     }
     die "No scripts found in the GitHub repository\n" if !@scripts;
-    my $i = 0;
-    my @cats = map { { name => $label{$_}, icon => '', sort_order => $i++, count => $count{ $label{$_} } // 0 } }
-        grep { $count{ $label{$_} } } qw(lxc vm addon pve turnkey);
     @scripts = sort { lc($a->{name}) cmp lc($b->{name}) } @scripts;
     return {
-        fetched    => time(),
-        source     => $CS_GH_REPO,
-        source_kind => 'github',
-        truncated  => $d->{truncated} ? 1 : 0,
-        project    => 'https://community-scripts.org',
-        license    => 'MIT',
-        total      => scalar(@scripts),
-        skipped    => 0,
-        scripts    => \@scripts,
-        categories => \@cats,
+        fetched => time(), source => $CS_GH_REPO, source_kind => 'github', truncated => $d->{truncated} ? 1 : 0,
+        project => 'https://community-scripts.org', license => 'MIT', total => scalar(@scripts), skipped => 0,
+        scripts => \@scripts, categories => _cs_type_categories(\@scripts),
     };
 }
 
-sub _cs_cache_file { my ($src) = @_; return ($src // '') eq 'github' ? $CS_CACHE_GH : $CS_CACHE; }
+# Details from the header of one script, e.g.
+#   # Author: ...
+#   # Source: https://docs.example.org/ | Github: https://github.com/x/y
+#   APP="Name"
+#   var_tags="${var_tags:-a;b}"   var_os / var_version / var_cpu / var_ram / var_disk / var_arm64 / var_unprivileged
+# Only regexes over the first lines; the script is never run.
+sub _cs_parse_header {
+    my ($text) = @_;
+    my $d = { app => '', author => '', website => '', github => '', tags => [], os => '', version => '',
+        cpu => 0, ram => 0, disk => 0, arm64 => '', unprivileged => '', updatable => 0 };
+    my @lines = split(/\n/, substr($text // '', 0, 64 * 1024), 121);
+    pop @lines if @lines > 120;
+    foreach my $l (@lines) {
+        $l =~ s/\r$//;
+        if ($l =~ /^#\s*Author:\s*(.{1,200})$/) {
+            ($d->{author} = _cs_str($1, 100)) =~ s/\s+$//;
+        } elsif ($l =~ /^#\s*Source:\s*(.{1,600})$/) {
+            foreach my $part (split(/\s*\|\s*/, $1)) {
+                my ($label, $url) = $part =~ /^\s*(?:([A-Za-z]+):\s*)?(https:\/\/\S+)\s*$/ or next;
+                $url = _cs_url($url) or next;
+                if ((defined($label) && lc($label) eq 'github') || $url =~ m{^https://github\.com/}) {
+                    $d->{github} ||= $url;
+                } else {
+                    $d->{website} ||= $url;
+                }
+            }
+        } elsif ($l =~ /^APP="([^"\$`\\]{1,100})"\s*$/) {
+            $d->{app} = _cs_str($1, 100);
+        } elsif ($l =~ /^var_(tags|os|version|cpu|ram|disk|arm64|unprivileged)="\$\{var_\1:-([^}"\$`\\]{0,200})\}"\s*$/) {
+            my ($k, $v) = ($1, $2);
+            if ($k eq 'tags') {
+                $d->{tags} = [ grep { /^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,30}$/ } split(/;/, $v) ];
+                splice(@{ $d->{tags} }, 10) if @{ $d->{tags} } > 10;
+            } elsif ($k =~ /^(?:cpu|ram|disk)$/) {
+                $d->{$k} = _cs_num($v);
+            } elsif ($k eq 'arm64') {
+                $d->{arm64} = $v eq 'yes' ? 1 : $v eq 'no' ? 0 : '';
+            } elsif ($k eq 'unprivileged') {
+                $d->{unprivileged} = $v eq '1' ? 1 : $v eq '0' ? 0 : '';
+            } else {
+                $d->{$k} = $v =~ /^([A-Za-z0-9._-]{1,40})$/ ? $1 : '';
+            }
+        }
+    }
+    $d->{updatable} = ($text // '') =~ /^\s*function\s+update_script\s*\(\)/m ? 1 : 0;
+    return $d;
+}
+
+sub _cs_cache_file { my ($src) = @_; return ($src // '') eq 'github' ? $CS_CACHE_GH : $CS_CACHE_IDX; }
+
+sub _cs_read_json_file {
+    my ($file) = @_;
+    return undef if !-f $file;
+    my $c = eval { decode_json(file_get_contents($file, 32 * 1024 * 1024)) };
+    return ref($c) eq 'HASH' ? $c : undef;
+}
 
 sub _cs_read_cache {
     my ($src) = @_;
-    my $file = _cs_cache_file($src);
-    return undef if !-f $file;
-    my $c = eval { decode_json(file_get_contents($file, 32 * 1024 * 1024)) };
-    return (ref($c) eq 'HASH' && ref($c->{scripts}) eq 'ARRAY' && $c->{fetched}) ? $c : undef;
+    my $c = _cs_read_json_file(_cs_cache_file($src));
+    return ($c && ref($c->{scripts}) eq 'ARRAY' && $c->{fetched}) ? $c : undef;
 }
 
-sub _cs_write_cache {
-    my ($catalog, $src) = @_;
-    my $file = _cs_cache_file($src);
+# Atomic write (rename). $file is one of the constant paths above or below $CS_DETAILS with a validated name.
+sub _cs_write_json_file {
+    my ($file, $data) = @_;
     mkdir($CS_CACHE_DIR, 0755) if !-d $CS_CACHE_DIR;
     my $tmp = "$file.tmp.$$";
     open(my $fh, '>', $tmp) or die "Cannot write cache: $!\n";
-    print $fh encode_json($catalog);
+    print $fh encode_json($data);
     close($fh) or die "Cannot write cache: $!\n";
     rename($tmp, $file) or do { unlink($tmp); die "Cannot write cache: $!\n"; };
 }
@@ -7342,8 +7290,8 @@ __PACKAGE__->register_method({
     method    => 'GET',
     proxyto   => 'node',
     protected => 1, # outbound HTTPS + cache file in /var/cache needs root
-    description => 'Catalog of community-scripts/ProxmoxVE (metadata from db.community-scripts.org, cached 24 h). ' .
-        'Read-only: returns install commands, never runs them.',
+    description => 'Catalog of community-scripts/ProxmoxVE (scripts index of community-scripts.org or the GitHub file list, '
+        . 'cached 24 h). Read-only: returns install commands, never runs them.',
     permissions => {
         check => ['perm', '/nodes/{node}', ['Sys.Audit']],
     },
@@ -7352,15 +7300,16 @@ __PACKAGE__->register_method({
         properties => {
             node  => get_standard_option('pve-node'),
             force => { type => 'boolean', optional => 1, description => 'Refresh the cache now (ignored if it is younger than 60 s).' },
-            source => { type => 'string', enum => ['api', 'github'], optional => 1, default => 'api',
-                description => 'api = db.community-scripts.org (details, closed for anonymous clients since December 2026), '
-                    . 'github = file list of the GitHub repository (names and commands only).' },
+            source => { type => 'string', enum => ['index', 'github', 'api'], optional => 1, default => 'index',
+                description => 'index = scripts index of community-scripts.org (names, types, status, resources), '
+                    . 'github = file list of the GitHub repository (names and commands only). '
+                    . "'api' is an old name for 'index'." },
         },
     },
     returns => { type => 'object' },
     code => sub {
         my ($param) = @_;
-        my $src = ($param->{source} // 'api') eq 'github' ? 'github' : 'api';
+        my $src = ($param->{source} // 'index') eq 'github' ? 'github' : 'index';
         my $cache = _cs_read_cache($src);
         my $age = $cache ? time() - $cache->{fetched} : undef;
         my $fresh = $cache && $age >= 0 && $age < $CS_TTL;
@@ -7369,20 +7318,72 @@ __PACKAGE__->register_method({
             return { %$cache, cached => 1, stale => 0, source_kind => $src };
         }
 
-        my $catalog = eval { $src eq 'github' ? _cs_fetch_github() : _cs_fetch_catalog() };
+        my $catalog = eval { $src eq 'github' ? _cs_fetch_github() : _cs_fetch_index() };
         if (my $err = $@) {
             $err =~ s/\s+$//;
             $err = substr($err, 0, 400);
             warn "homelab-tools: community-scripts: fetch failed: $err\n";
-            my $closed = $err eq $CS_CLOSED_MSG ? 1 : 0;
-            return { %$cache, cached => 1, stale => 1, error => $err, api_closed => $closed, source_kind => $src } if $cache;
+            return { %$cache, cached => 1, stale => 1, error => $err, source_kind => $src } if $cache;
             # no cache: an empty catalog with the reason, so the GUI can explain it and offer the other source
             return { scripts => [], categories => [], total => 0, fetched => 0, cached => 0, stale => 0,
-                error => $err, api_closed => $closed, source_kind => $src };
+                error => $err, source_kind => $src };
         }
-        eval { _cs_write_cache($catalog, $src) };
+        eval { _cs_write_json_file(_cs_cache_file($src), $catalog) };
         warn "homelab-tools: community-scripts: $@" if $@;
+        # the full catalog of the closed API is not used any more
+        unlink($CS_CACHE_OLD) if $src eq 'index' && -f $CS_CACHE_OLD;
         return { %$catalog, cached => 0, stale => 0, source_kind => $src };
+    },
+});
+
+__PACKAGE__->register_method({
+    name      => 'community_scripts_details',
+    path      => 'community-scripts-details',
+    method    => 'GET',
+    proxyto   => 'node',
+    protected => 1, # outbound HTTPS + cache file in /var/cache needs root
+    description => 'Details of one community script, read from the header of the script file on GitHub '
+        . '(website, upstream repository, tags, OS, ...). Cached 7 days. The script is never run.',
+    permissions => {
+        check => ['perm', '/nodes/{node}', ['Sys.Audit']],
+    },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            type => { type => 'string', enum => [ sort keys %CS_TYPE_DIR ] },
+            slug => { type => 'string', pattern => '[a-z0-9][a-z0-9._-]{0,99}' },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my ($type, $slug) = ($param->{type}, $param->{slug});
+        ($slug) = $slug =~ /^([a-z0-9][a-z0-9._-]{0,99})$/ or die "invalid slug\n";
+        ($type) = $type =~ /^(lxc|vm|pve|addon|turnkey)$/ or die "invalid type\n";
+        die "invalid slug\n" if $slug =~ /\.\./;
+        my $file = "$CS_DETAILS/$type-$slug.json";
+        my $c = _cs_read_json_file($file);
+        my $age = $c && $c->{fetched} ? time() - $c->{fetched} : undef;
+        return { %$c, cached => 1 } if defined($age) && $age >= 0 && $age < $CS_DETAILS_TTL;
+
+        my $url = "$CS_RAW/$CS_TYPE_DIR{$type}/$slug.sh";
+        my $text = eval { _cs_http_get($url, 1024 * 1024, 'text/plain') };
+        if (my $err = $@) {
+            $err =~ s/\s+$//;
+            $err = substr($err, 0, 300);
+            return { %$c, cached => 1, stale => 1, error => $err } if $c && $err !~ /^HTTP 404 /;
+            # 404: listed upstream, but there is no script file (yet)
+            return { slug => $slug, type => $type, fetched => 0, found => 0, error => ($err =~ /^HTTP 404 / ? '' : $err) };
+        }
+        my $d = { %{ _cs_parse_header($text) }, slug => $slug, type => $type, fetched => time(), found => 1,
+            script_url => "$CS_GH_REPO/blob/main/$CS_TYPE_DIR{$type}/$slug.sh" };
+        eval {
+            mkdir($CS_DETAILS, 0755) if !-d $CS_DETAILS;
+            _cs_write_json_file($file, $d);
+        };
+        warn "homelab-tools: community-scripts-details: $@" if $@;
+        return { %$d, cached => 0 };
     },
 });
 

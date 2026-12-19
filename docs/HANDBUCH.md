@@ -739,32 +739,36 @@ Katalog des Projekts [community-scripts/ProxmoxVE](https://community-scripts.org
 ein Skript aus und ist nicht mit dem Projekt verbunden. Lies das Skript vor dem Start (Link *Review script*) und lege
 vorher ein Backup oder einen Snapshot an.
 
-1. Links filtern: Suchfeld, Typ (LXC, VM, Add-on, PVE tool, TurnKey), Kategorie (mit Anzahl). Deaktivierte Skripte
+1. Links filtern: Suchfeld, Typ (LXC containers, Virtual machines, Add-ons, PVE tools, TurnKey; mit Anzahl). Deaktivierte Skripte
    sind standardmäßig ausgeblendet (*Show disabled scripts*).
-2. Skript in der Liste wählen: rechts stehen Beschreibung, Hinweise (blau = Info, orange = Warnung, rot = Gefahr),
-   Standard-Zugang, Port, Ressourcen und Links (Website, Dokumentation, community-scripts.org).
-3. Variante wählen (*Default* / *Alpine*, falls vorhanden), **Copy command** kopiert den Installationsbefehl und
+2. Skript in der Liste wählen: rechts stehen die Angaben, die das Plugin aus dem Kopf der Skriptdatei auf GitHub liest
+   (wird nie ausgeführt): Betriebssystem, Ressourcen, Container unprivilegiert/privilegiert, Architektur (arm64), ob
+   sich das Skript selbst aktualisieren kann (LXC), Tags, Skript-Autor und Links (Website, Projekt auf GitHub,
+   community-scripts.org, Skript auf GitHub). Ist ein Skript gelistet, hat aber (noch) keine Datei im Repository,
+   sagt der Tab das.
+3. **Copy command** kopiert den Installationsbefehl und
    zeigt ihn zusätzlich markiert in einem Fenster (falls der Browser oder eine Erweiterung das Kopieren verhindert:
    dort Strg+C drücken).
 4. **Open Shell** kopiert den Befehl ebenfalls und öffnet die Shell des Knotens (braucht das Recht `Sys.Console`,
    sonst ist der Knopf grau). **Einfügen in der Shell:** Rechtsklick → *Einfügen*, Shift+Einfg oder Strg+Shift+V –
    Strg+V fügt im xterm.js-Fenster meist nicht ein. Dann Enter und den Fragen des Skripts folgen.
 
-**Katalog geschlossen (seit 2026-12-19):** Das Projekt hat seine öffentliche Katalog-Schnittstelle geschlossen, der
-volle Katalog (mit Beschreibungen, Logos, Anforderungen und Hinweisen) lässt sich deshalb nicht mehr laden. Der Tab
-zeigt dann einen Hinweis (und, falls der Knoten noch eine ältere Kopie hat, diese als zwischengespeichert markiert).
-Nutze den Umschalter in der Leiste **Source -> GitHub file list**: Er baut eine Liste aus den Dateinamen im
-GitHub-Repository des Projekts (Typ, Name, Installationsbefehl, Link zum Skript auf GitHub). Es gibt dort **keine
-Beschreibungen, Logos, Ressourcen-Angaben, Hinweise oder Deaktiviert-Markierungen** – lies das Skript (Link
-*Review script*) also noch sorgfältiger. Die Wahl merkt sich dein Browser; das Plugin liefert keine eigene Kopie des
-Katalogs mit. Öffnet das Projekt die Schnittstelle wieder, schalte zurück auf *community-scripts.org*.
+**Datenquelle:** Das Projekt hat seine volle Katalog-Schnittstelle am 2026-12-19 geschlossen. Die Betreiber haben danach
+einen Skript-Index für Integrationen angeboten (unter der Bedingung, das Projekt zu nennen - der Tab tut das und zeigt
+in der Statuszeile "Data: community-scripts.org"). Dieser Index ist die Standardquelle: Namen, Typen, Status
+(deaktivierte Skripte sind markiert) und Ressourcen, aber **keine Beschreibungen, Hinweise, Standard-Zugänge oder
+Kategorien des Projekts**. Die Kategorien links sind deshalb die Skripttypen. Logos werden aus dem Skriptnamen
+erraten und ausgeblendet, wenn es keins gibt. Der Umschalter **Source -> GitHub file list** baut stattdessen eine Liste
+aus den Dateinamen im GitHub-Repository des Projekts (keine Ressourcen, keine Deaktiviert-Markierungen). Die Wahl merkt
+sich dein Browser; das Plugin liefert keine eigene Kopie des Katalogs mit. Lies das Skript (Link *Review script*) in
+jedem Fall sorgfältig.
 
-Der Katalog kommt von `db.community-scripts.org` und wird 24 Stunden auf dem Knoten zwischengespeichert
-(*Refresh catalog* lädt neu). Ist die Quelle nicht erreichbar, siehst du den letzten Stand mit einem Hinweis. Der Knoten
-braucht dafür ausgehendes HTTPS. Die GitHub-Liste funktioniert genauso (ein Abruf bei GitHub, ebenfalls 24 Stunden,
-getrennt zwischengespeichert). Im Hintergrund wird nichts aktualisiert: nur wenn du den Tab nach den 24 Stunden öffnest
-oder *Refresh catalog* klickst. Der kopierte Befehl lädt beim Ausführen immer die aktuelle Fassung des Skripts – einer
-einen Tag alten Liste kann höchstens ein ganz neues Skript fehlen oder ein entferntes noch drinstehen. Die Logos lädt dein Browser direkt von `cdn.jsdelivr.net` (nur Anzeige, nichts wird
+Der Index wird 24 Stunden auf dem Knoten zwischengespeichert (*Refresh catalog* lädt neu), die GitHub-Liste genauso,
+getrennt, die Angaben zu einem Skript 7 Tage. Ist die Quelle nicht erreichbar, siehst du den letzten Stand mit einem
+Hinweis. Der Knoten braucht ausgehendes HTTPS (community-scripts.org, GitHub). Im Hintergrund wird nichts aktualisiert:
+nur wenn du den Tab nach dieser Zeit öffnest oder *Refresh catalog* klickst. Der kopierte Befehl lädt beim Ausführen
+immer die aktuelle Fassung des Skripts – einer einen Tag alten Liste kann höchstens ein ganz neues Skript fehlen oder
+ein entferntes noch drinstehen. Die Logos lädt dein Browser direkt von `cdn.jsdelivr.net` (nur Anzeige, nichts wird
 gespeichert). Skripte mit Entwicklungs-Kennzeichen (Kolben-Symbol) stammen aus dem Entwicklungs-Repository und können
 fehlen oder instabil sein.
 
@@ -856,8 +860,9 @@ Deinstallieren des Plugins bleibt fail2ban mit diesen Einstellungen aktiv (entfe
 | `/var/lib/pve-homelab-tools/rollback/<id>/` | Sicherung einer Änderung, die auf *Keep changes* wartet, mit `revert.sh` (pro Knoten, wird nach Bestätigung gelöscht) |
 | `/etc/pve/homelab-tools/login-protection/<knoten>.json` | Einstellungen des Login-Schutzes |
 | `/etc/fail2ban/filter.d/hotte-pve.conf`, `/etc/fail2ban/jail.d/zz-hotte-pve-tools.conf` | erzeugte fail2ban-Konfiguration (pro Knoten) |
-| `/var/cache/hotte-pve-tools/community-scripts.json` | Zwischenspeicher des Community-Scripts-Katalogs (24 h, kann gelöscht werden; pro Knoten) |
+| `/var/cache/hotte-pve-tools/community-scripts-index.json` | Zwischenspeicher des Community-Scripts-Index (24 h, kann gelöscht werden; pro Knoten) |
 | `/var/cache/hotte-pve-tools/community-scripts-github.json` | Zwischenspeicher der GitHub-Dateiliste (24 h, kann gelöscht werden; pro Knoten) |
+| `/var/cache/hotte-pve-tools/community-scripts-details/` | Zwischenspeicher der Skript-Angaben von GitHub (7 Tage, kann gelöscht werden; pro Knoten) |
 
 `/etc/pve` wird im Cluster automatisch auf alle Knoten verteilt.
 

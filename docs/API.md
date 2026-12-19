@@ -865,25 +865,29 @@ of all nodes, the cluster CA and NPMplus certificates (only on the node that run
 ### `GET community-scripts` — `Sys.Audit` on `/nodes/{node}`, protected, proxied
 
 Parameters: `force` (boolean, optional) refreshes the cache; ignored while the cache is younger than 60 s.
-`source` (`api` default | `github`): `github` builds a reduced catalog from the GitHub file list of
-community-scripts/ProxmoxVE (one git trees API call; `ct/`, `vm/`, `turnkey/`, `tools/pve/`, `tools/addon/`), cached
-separately in `/var/cache/hotte-pve-tools/community-scripts-github.json`; no description, logos, resources, notes
-or `disabled` flags, extra field `source_url`.
+`source` (`index` default | `github`; `api` is accepted as an old name for `index`).
 
-**Closed catalog (since 2026-12-19):** the public PocketBase API answers with `totalItems` 0. The call then does not
-fail: without a cache it returns an empty catalog with `error` and `api_closed: 1`; with a cache the cached data with
-`stale: 1`, `error` and `api_closed: 1`. The result also has `source_kind` (`api`|`github`) and `truncated`.
+`index`: the scripts index `https://community-scripts.org/api/scripts-index`, offered by the maintainers for
+integrations (credit the project). One request, cached for 24 h in
+`/var/cache/hotte-pve-tools/community-scripts-index.json` (the old `community-scripts.json` is deleted after the first
+successful fetch). Fields: slug, name, type, status (`active`|`disabled`|`deleted`) and resources. Deleted scripts are
+dropped, disabled ones get `disabled: 1`. Categories are the script types. No description, notes, default login or
+upstream categories; `logo` is guessed from the name (selfh.st icons) and may be wrong or missing.
 
-Catalog of community-scripts/ProxmoxVE. Metadata comes from the public PocketBase API `https://db.community-scripts.org`
-(not versioned, so the parser is tolerant) and is cached for 24 h in `/var/cache/hotte-pve-tools/community-scripts.json`.
-If the refresh fails, the stale cache is returned with `stale: 1` and `error`.
+`github`: a reduced catalog from the GitHub file list of community-scripts/ProxmoxVE (one git trees API call; `ct/`,
+`vm/`, `turnkey/`, `tools/pve/`, `tools/addon/`), cached separately in
+`/var/cache/hotte-pve-tools/community-scripts-github.json`; no description, logos, resources, notes or `disabled`
+flags, extra field `source_url`.
+
+If the refresh fails, the stale cache is returned with `stale: 1` and `error`; without a cache the call returns an
+empty catalog with `error` (no HTTP 500). The result also has `source_kind` (`index`|`github`) and `truncated`.
 Requests use the User-Agent `hotte-pve-tools/<version>` and are retried (3 tries) on 400/429/5xx.
 
 `{ scripts: [{ slug, name, description, type (lxc|vm|addon|pve|turnkey|other), categories[], logo, website, documentation,
 page, port, updateable, privileged, default_user, default_passwd, execute_in[], notes: [{type (info|warning|danger), text}],
 resources: {cpu, ram (MB), hdd (GB), os, version}, version, updated, variants: [{id (default|alpine), label, command,
 resources, config_path}], disabled, disable_message, dev }], categories: [{name, icon, sort_order, count}], total,
-skipped, fetched, source, project, license, cached, stale, error }`.
+skipped, fetched, source, project, license, cached, stale, error }` (fields the source does not provide are empty).
 
 Scripts with `platforms` lacking `pve` and deleted scripts are dropped; disabled ones are kept (flag `disabled`, no
 variants). `command` is built server-side from the validated slug/script path (`[a-z0-9._/-]`, no `..`) as
@@ -891,6 +895,16 @@ variants). `command` is built server-side from the validated slug/script path (`
 (`dir`: lxc→`ct`, vm→`vm`, pve→`tools/pve`, addon→`tools/addon`, turnkey→`turnkey`; scripts flagged `dev` come from the
 `ProxmoxVED` repository; the Alpine variant is prefixed with `var_os=alpine ` unless it has its own script).
 The API never executes a command.
+
+### `GET community-scripts-details` — `Sys.Audit` on `/nodes/{node}`, protected, proxied
+
+Parameters: `type` (`lxc`|`vm`|`pve`|`addon`|`turnkey`), `slug` (`[a-z0-9._-]`, otherwise rejected), `force`.
+Reads the header of the script file from `raw.githubusercontent.com` (only parsed with regular expressions, never
+run); cached for 7 days per script in `/var/cache/hotte-pve-tools/community-scripts-details/<type>-<slug>.json`.
+
+`{ app, author, website, github, tags[], os, version, cpu, ram, disk, arm64 (1|0|''), unprivileged (1|0|''),
+updatable (1 if `update_script` exists), found (0 = listed upstream but no script file), script_url, fetched, cached,
+stale, error }`.
 
 ---
 

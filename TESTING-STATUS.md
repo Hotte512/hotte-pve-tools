@@ -33,8 +33,15 @@ test guest configurations that were never started; the test host has no real net
 The new *Community Scripts* source switch (rc6) was tried on the test host through the API (old cached catalog,
 no cache, GitHub list fresh and from its cache) and looked at in the browser there.
 
+The new default source of *Community Scripts* (rc7, the scripts index of community-scripts.org) and the script
+details read from GitHub were tried on the test host through the API (index, old source name, GitHub list, details
+for several script types, a script that does not exist, a rejected name, the details cache) and looked at in a
+browser there. Nothing of it was tried on a cluster or on other nodes.
+
 Not checked at all yet - feedback especially welcome:
-- **Community Scripts with *GitHub file list***: does the list look complete, do the commands start the right script?
+- **Community Scripts with the new index source and *GitHub file list***: does the list look complete, do the
+  commands start the right script, do the details (OS, privileged/unprivileged, tags, links) match the script, and are
+  many logos missing?
 - **The *Guests* column with real network storages** (iSCSI, LVM on iSCSI, Ceph, NFS/SMB) and in a cluster -
   are all guests found, and is anything missing or wrong?
 - **Network Storage with a real NFS or CIFS server going away and coming back** - does the tab show *stale*, and does

@@ -54,6 +54,22 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   GitHub source an info hint and per script a warning about the missing details plus a GitHub link (the
   community-scripts.org link is marked as guessed from the file name, *Updatable* is not shown). The plugin still
   never runs a script and does not ship a catalog copy (upstream does not want mirrors).
+- Community Scripts (rc7): **new default source, the scripts index of community-scripts.org.** After the project closed
+  its full API, its maintainers offered `https://community-scripts.org/api/scripts-index` for integrations (condition:
+  credit the project). `GET community-scripts` parameter `source` is now `index` (default) | `github`; `api` stays as an
+  old name for `index`. One request, cached 24 h per node in `community-scripts-index.json`; gives slug, name, type,
+  status and resources. Deleted scripts are dropped, disabled ones are marked (hidden unless *Show disabled scripts*).
+  Categories are now the script types. No descriptions, notes, default logins or upstream categories. Logos are guessed
+  from the script name (selfh.st icons via jsdelivr) and hidden when missing. The old PocketBase code is removed, the old
+  cache `community-scripts.json` is deleted after the first successful index fetch, `api_closed` is no longer returned.
+  The GitHub file list stays as the second, switchable source. New endpoint `GET community-scripts-details`
+  (`type`, `slug`; protected, proxied, `Sys.Audit`): reads the header of the script file from raw.githubusercontent.com
+  (parsed with regexes, never run) and returns app, author, website, github, tags, os, version, cpu, ram, disk, arm64,
+  unprivileged, updatable, `found`, `script_url`; cached 7 days per script in
+  `/var/cache/hotte-pve-tools/community-scripts-details/<type>-<slug>.json`. GUI: selecting a script loads and shows
+  these details (OS, privileged/unprivileged, architecture, updatable, tags, author, links) and the hint "Listed
+  upstream, but there is no script file in the repository (yet)" when `found` is 0; grid columns *Category* and
+  *Updated* removed; the status bar says "Data: community-scripts.org" and the detail area credits the scripts index (MIT).
 - `CONTRIBUTING.md`: how to report problems and review findings, what to test first (clusters, PBS,
   network storage) and the rules for pull requests (taint mode, `protected`, permissions, ASCII, Safe Apply).
 

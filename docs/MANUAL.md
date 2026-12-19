@@ -733,31 +733,33 @@ Catalog of the project [community-scripts/ProxmoxVE](https://community-scripts.o
 a script and is not affiliated with the project. Read the script before starting it (link *Review script*) and make
 a backup or snapshot first.
 
-1. Filter on the left: search field, type (LXC, VM, Add-on, PVE tool, TurnKey), category (with count). Disabled scripts
+1. Filter on the left: search field, type (LXC containers, Virtual machines, Add-ons, PVE tools, TurnKey; with count). Disabled scripts
    are hidden by default (*Show disabled scripts*).
-2. Select a script in the list: on the right you see the description, notes (blue = info, orange = warning, red = danger),
-   default login, port, resources and links (website, documentation, community-scripts.org).
-3. Choose the variant (*Default* / *Alpine*, if available); **Copy command** copies the installation command and
+2. Select a script in the list: on the right you see the details the plugin reads from the header of the script file on
+   GitHub (never run): operating system, resources, container unprivileged/privileged, architecture (arm64), whether
+   the script can update itself (LXC), tags, script author and links (website, project on GitHub, community-scripts.org,
+   script on GitHub). If a script is listed but has no file in the repository (yet), the tab says so.
+3. **Copy command** copies the installation command and
    also shows it selected in a window (if the browser or an extension prevents copying:
    press Ctrl+C there).
 4. **Open Shell** also copies the command and opens the node's shell (needs the permission `Sys.Console`,
    otherwise the button is grey). **Pasting in the shell:** right-click → *Paste*, Shift+Insert or Ctrl+Shift+V –
    Ctrl+V usually does not paste in the xterm.js window. Then press Enter and follow the script's questions.
 
-**Catalog closed (since 2026-12-19):** the project closed its public catalog interface, so the full catalog (with
-descriptions, logos, requirements and notes) can no longer be loaded. The tab then shows a notice (and, if the node
-still has an older copy, that copy marked as cached). Use the toolbar switch **Source -> GitHub file list**: it builds
-a list from the file names in the project's GitHub repository (type, name, install command, link to the script on
-GitHub). It has **no descriptions, logos, resource requirements, notes or disabled flags** - so read the script
-(link *Review script*) even more carefully. The choice is remembered in your browser; the plugin does not ship its own
-copy of the catalog. If the project opens the interface again, switch back to *community-scripts.org*.
+**Data source:** the project closed its full catalog interface on 2026-12-19. Its maintainers then offered a scripts
+index for integrations (on condition that the project is credited - the tab does, and says "Data: community-scripts.org"
+in the status bar). That index is the default source: names, types, status (disabled scripts are marked) and resources,
+but **no descriptions, notes, default logins or upstream categories**. The categories on the left are therefore the
+script types. Logos are guessed from the script name and hidden when there is none. The toolbar switch **Source ->
+GitHub file list** builds a list from the file names in the project's GitHub repository instead (no resources, no
+disabled flags). The choice is remembered in your browser; the plugin does not ship its own copy of the catalog. Read
+the script (link *Review script*) carefully either way.
 
-The catalog comes from `db.community-scripts.org` and is cached on the node for 24 hours
-(*Refresh catalog* reloads it). If the source cannot be reached, you see the last state with a notice. The node
-needs outgoing HTTPS for this. The GitHub list works the same way (one request to GitHub, also cached for 24 hours,
-separately). Nothing is refreshed in the background: only when you open the tab after the 24 hours or click
-*Refresh catalog*. The copied command always downloads the current version of the script when you run it - a list
-that is a day old can only lack a brand-new script or still show a removed one. Your browser loads the logos directly from `cdn.jsdelivr.net` (display only, nothing is
+The index is cached on the node for 24 hours (*Refresh catalog* reloads it); the GitHub list the same way, separately;
+the details of a script for 7 days. If the source cannot be reached, you see the last state with a notice. The node
+needs outgoing HTTPS (community-scripts.org, GitHub). Nothing is refreshed in the background: only when you open the
+tab after that time or click *Refresh catalog*. The copied command always downloads the current version of the script
+when you run it - a list that is a day old can only lack a brand-new script or still show a removed one. Your browser loads the logos directly from `cdn.jsdelivr.net` (display only, nothing is
 stored). Scripts with a development marker (flask icon) come from the development repository and may be
 missing or unstable.
 
@@ -848,8 +850,9 @@ uninstall the plugin, fail2ban stays active with these settings (to remove it: `
 | `/var/lib/pve-homelab-tools/rollback/<id>/` | backup of a change that is waiting for *Keep changes*, with `revert.sh` (per node, deleted after confirmation) |
 | `/etc/pve/homelab-tools/login-protection/<node>.json` | settings of the login protection |
 | `/etc/fail2ban/filter.d/hotte-pve.conf`, `/etc/fail2ban/jail.d/zz-hotte-pve-tools.conf` | generated fail2ban configuration (per node) |
-| `/var/cache/hotte-pve-tools/community-scripts.json` | cache of the Community Scripts catalog (24 h, can be deleted; per node) |
+| `/var/cache/hotte-pve-tools/community-scripts-index.json` | cache of the Community Scripts index (24 h, can be deleted; per node) |
 | `/var/cache/hotte-pve-tools/community-scripts-github.json` | cache of the GitHub file list (24 h, can be deleted; per node) |
+| `/var/cache/hotte-pve-tools/community-scripts-details/` | cache of the script details read from GitHub (7 days, can be deleted; per node) |
 
 In a cluster, `/etc/pve` is distributed to all nodes automatically.
 
