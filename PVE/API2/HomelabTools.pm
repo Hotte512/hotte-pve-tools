@@ -243,6 +243,12 @@ __PACKAGE__->register_method({
                 my $server = $scfg->{server} // $scfg->{portal} // $scfg->{monhost} // '';
                 my $share = $scfg->{target} // $scfg->{export} // $scfg->{share} // $scfg->{datastore}
                     // $scfg->{pool} // $scfg->{vgname} // '';
+                # LVM on iSCSI: the portal of the base storage, and which storage it sits on
+                if ($type eq 'lvm' && ($scfg->{base} // '') =~ /^([^:]+):/ && $cfg->{ids}->{$1}) {
+                    my $base = $1;
+                    $server = $cfg->{ids}->{$base}->{portal} // $cfg->{ids}->{$base}->{server} // $server;
+                    $share .= " (on $base)";
+                }
                 push @$result, {
                     storage   => $sid,
                     type      => $type,

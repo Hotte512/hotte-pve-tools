@@ -30,6 +30,8 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   unused disks, `vmstate`, `cicustom` snippets, hook scripts; LXC rootfs, mount points, unused disks and bind mounts
   below the storage path. GUI: column *Guests* (count, running from `/cluster/resources`, backup jobs), window with
   the details (click, double-click or *Show guests*), the reconnect confirmations name the running guests.
+  rc5 (seen on a live host): the *Guests* cell showed "0" before the job count and was cut off; icons per storage
+  type; LVM on iSCSI shows the portal of its base storage as server and "(on <base>)" after the volume group.
 - `CONTRIBUTING.md`: how to report problems and review findings, what to test first (clusters, PBS,
   network storage) and the rules for pull requests (taint mode, `protected`, permissions, ASCII, Safe Apply).
 

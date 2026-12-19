@@ -28,7 +28,11 @@ Ext.define('PVE.homelab.StorageReconnectPanel', {
             dataIndex: 'storage',
             flex: 1,
             renderer: function(value, meta, record) {
-                var icon = record.data.type === 'nfs' ? 'fa-database' : 'fa-windows';
+                var icons = {
+                    nfs: 'fa-folder-open', cifs: 'fa-windows', pbs: 'fa-floppy-o', cephfs: 'fa-cubes', rbd: 'fa-cubes',
+                    glusterfs: 'fa-sitemap', iscsi: 'fa-hdd-o', iscsidirect: 'fa-hdd-o', lvm: 'fa-th-large', zfs: 'fa-th',
+                };
+                var icon = icons[record.data.type] || 'fa-database';
                 return '<i class="fa ' + icon + '"></i> ' + Ext.htmlEncode(value);
             },
         },
@@ -90,25 +94,33 @@ Ext.define('PVE.homelab.StorageReconnectPanel', {
         {
             text: gettext('Guests'),
             dataIndex: 'guests',
-            width: 140,
+            width: 190,
             renderer: function(value, meta, record) {
                 var guests = value || [];
-                var hidden = record.data.guests_hidden || 0;
+                var count = guests.length + (record.data.guests_hidden || 0);
                 var jobs = (record.data.backup_jobs || []).length;
-                if (!guests.length && !hidden && !jobs) {
+                if (!count && !jobs) {
                     return '<span style="color: #999;">' + gettext('none') + '</span>';
                 }
                 var running = PVE.homelab.storageRunningCount(guests);
-                var txt = guests.length + hidden;
-                if (running) {
-                    txt += ' (' + Ext.String.format(gettext('{0} running'), running) + ')';
+                var parts = [];
+                if (count) {
+                    parts.push('<i class="fa fa-desktop"></i> ' + count +
+                        (running ? ' <span style="color: #27ae60;">(' + Ext.String.format(gettext('{0} running'), running) + ')</span>' : ''));
                 }
                 if (jobs) {
-                    txt += (guests.length + hidden ? ', ' : '') + '<i class="fa fa-floppy-o"></i> ' + jobs;
+                    parts.push('<i class="fa fa-floppy-o"></i> ' + Ext.String.format(gettext('{0} job(s)'), jobs));
                 }
-                meta.tdAttr = 'data-qtip="' + Ext.htmlEncode(gettext('Click to show the guests and backup jobs')) + '"';
-                return '<a style="cursor: pointer; text-decoration: underline;">' +
-                    (guests.length + hidden ? '<i class="fa fa-desktop"></i> ' : '') + txt + '</a>';
+                var tip = [];
+                if (count) {
+                    tip.push(Ext.String.format(gettext('{0} guest(s), {1} running'), count, running));
+                }
+                if (jobs) {
+                    tip.push(Ext.String.format(gettext('{0} backup job(s) with this target'), jobs));
+                }
+                tip.push(gettext('Click for details'));
+                meta.tdAttr = 'data-qtip="' + Ext.htmlEncode(tip.join('<br>')) + '"';
+                return '<span style="cursor: pointer;">' + parts.join('&nbsp;&nbsp;') + '</span>';
             },
         },
         {
