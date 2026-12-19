@@ -61,6 +61,7 @@ In a cluster install the plugin on **every** node: node-local endpoints are forw
 | ![Backup Tasks](docs/screenshots/backup-tasks.png)<br>Backup Tasks | ![Network Storage](docs/screenshots/storage-reconnect.png)<br>Network Storage |
 
 More pictures and a description of every tab: [docs/MANUAL.md](docs/MANUAL.md) (German: [docs/HANDBUCH.md](docs/HANDBUCH.md)).
+On a Hetzner dedicated server: step-by-step guide [docs/HETZNER.md](docs/HETZNER.md).
 
 ---
 
@@ -522,6 +523,7 @@ hotte-pve-tools/
 │   ├── API.md                  # REST API reference
 │   ├── MANUAL.md               # User manual (English)
 │   ├── HANDBUCH.md             # User manual (German)
+│   ├── HETZNER.md              # Guide: Hetzner dedicated server (English)
 │   └── TESTING.md              # Test guide for a PVE test host
 ├── tests/
 │   ├── smoke-test.sh           # Automated smoke test (run on the host)

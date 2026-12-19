@@ -9,6 +9,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `docs/HETZNER.md`: step-by-step guide (English) for a Hetzner dedicated server: MAC filter, private NAT
+  network with routed IPv6, NPMplus with ports 80/443, Proxmox VE route, additional IPv4 (1:1 NAT, routing, virtual MAC),
+  vSwitch (manual), recovery.
+
 ## [0.13.0] - 2026-12-19
 
 ### Added

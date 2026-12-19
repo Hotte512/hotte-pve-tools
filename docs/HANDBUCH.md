@@ -676,6 +676,8 @@ Bestehende Schnittstellen werden nicht verändert. Gibt es unter *System → Net
 Danach: Gäste mit `vmbr1`, IP z. B. `10.10.10.10/24` und Gateway `10.10.10.1` anlegen. Eingehende Verbindungen
 über *Port Forwarding* oder den *Reverse Proxy* einrichten.
 
+> Schritt für Schritt für einen Hetzner-Dedicated-Server (Englisch): [HETZNER.md](HETZNER.md).
+
 > Hetzner: Gäste mit eigener öffentlicher Zusatz-IP direkt an der Uplink-Bridge brauchen die virtuelle MAC aus dem
 > Robot, sonst sperrt Hetzner den Verkehr. Für das private Netz ist das nicht nötig.
 

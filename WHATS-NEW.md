@@ -7,6 +7,10 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 
 ## [Unreleased]
 
+- **New guide for Hetzner servers.** [docs/HETZNER.md](docs/HETZNER.md) walks you from a fresh Proxmox VE install on a
+  Hetzner dedicated server to guests in a private network, web services with certificates and a protected host -
+  including additional IPs, IPv6 and the vSwitch.
+
 ## [0.13.0] - 2026-12-19
 
 - **One NPMplus per node, if you want.** Until now the Reverse Proxy tab managed one NPMplus for the whole cluster.

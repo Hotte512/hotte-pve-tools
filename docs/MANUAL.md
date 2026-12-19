@@ -670,6 +670,8 @@ applied yet, the wizard stops, because otherwise it would apply them too.
 After that: create guests with `vmbr1`, IP e.g. `10.10.10.10/24` and gateway `10.10.10.1`. Set up incoming connections
 via *Port Forwarding* or the *Reverse Proxy*.
 
+> Step by step for a Hetzner dedicated server: [HETZNER.md](HETZNER.md).
+
 > Hetzner: guests with their own public additional IP directly on the uplink bridge need the virtual MAC from the
 > Robot, otherwise Hetzner blocks the traffic. This is not needed for the private network.
 

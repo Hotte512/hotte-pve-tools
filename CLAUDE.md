@@ -154,6 +154,7 @@ docs/API.md                   REST-Referenz
 docs/TESTING.md               Testanleitung für PVE-Testhost
 docs/HANDBUCH.md              Benutzerhandbuch (Deutsch, Installation + Bedienung)
 docs/MANUAL.md                User manual (Englisch, Übersetzung von HANDBUCH.md, gleiche Gliederung)
+docs/HETZNER.md               Anleitung Hetzner Dedicated (nur Englisch, Nutzerentscheidung 2026-12-19) - bei Änderungen an Wizard/NAT/Proxy mitpflegen; nicht bei Hetzner einreichen (dort keine KI-Texte, nichts schon Veröffentlichtes)
 tests/smoke-test.sh           automatischer Smoke-Test (auf dem PVE-Host als root)
 tests/safe-apply-test.sh      Safe-Apply-Test über HTTPS (harmlose Änderungen, ~6 Min, als root auf dem Host)
 README.md, CHANGELOG.md
