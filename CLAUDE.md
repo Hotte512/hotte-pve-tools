@@ -23,6 +23,10 @@ Größere Punkte aus dem Review noch offen, siehe „Offen aus dem Review 2026-1
 **rc3** (Nutzer, Live-Host pve3: SMB-Freigabe auf dem Server entfernt → `NT_STATUS_BAD_NETWORK_NAME`, Reconnect hatte
 das Stale-Mount ausgehängt und konnte nicht neu mounten): `_storage_probe` (Logik wie PVE `check_connection`, mit Grund)
 vor dem `umount`, Spalte *Problem*; `storage-status` ist dafür `protected` (liest `/etc/pve/priv/storage/<id>.pw`).
+**rc4** (Nutzerwunsch): Tab Network Storage zeigt alle Netzwerk-/SAN-Speicher (`_storage_is_network`) mit Spalte
+*Guests*: `_storage_guest_usage` liest die aktuellen Abschnitte aller Gast-Configs aus pmxcfs (nie den Speicher,
+also auch bei hängendem Mount sicher), `_storage_backup_jobs` liest `jobs.cfg`; Filter per `VM.Audit`, Laufstatus holt
+die GUI aus `/cluster/resources`. Reconnect nur nfs/cifs (`reconnect`-Feld). TESTING 110.
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
 **Ausnahme: Benutzerhandbuch `docs/HANDBUCH.md` (Deutsch)** – bei jeder Änderung an Bedienung, GUI oder Installation mitpflegen,

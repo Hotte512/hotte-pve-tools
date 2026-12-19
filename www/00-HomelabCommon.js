@@ -31,7 +31,7 @@ PVE.homelab.isTestVersion = function(v) {
  */
 PVE.homelab.overviewTools = [
     // [tab itemId, icon, name, short description]
-    ['homelab-storage', 'fa-hdd-o', gettext('Network Storage'), gettext('Reconnect NFS/CIFS storages')],
+    ['homelab-storage', 'fa-hdd-o', gettext('Network Storage'), gettext('Guests, status, reconnect')],
     ['homelab-backup', 'fa-archive', gettext('Backup Tasks'), gettext('Stop hanging backups')],
     ['homelab-backup-coverage', 'fa-calendar-check-o', gettext('Backup Coverage'), gettext('Guests without a backup')],
     ['homelab-hostbackup', 'fa-floppy-o', gettext('Host Backup'), gettext('Host files to a PBS')],

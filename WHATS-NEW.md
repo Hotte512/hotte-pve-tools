@@ -13,6 +13,11 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
   Now a node can also have its own - useful if your nodes have their own public IPs, e.g. several rented servers in
   one cluster. When you create or link a container, choose *Used for: cluster-wide* or *only this node*. Nodes
   without their own keep using the cluster-wide one, so nothing changes for existing setups.
+- **Which VMs and containers use a network storage?** The *Network Storage* tab now lists all network storages of
+  the node (also iSCSI, LVM on iSCSI, Ceph, PBS) with a column *Guests*: how many guests have something on it, how
+  many of them run, and backup jobs that save to it. Click it to see the details - disks, ISOs, cloud-init files,
+  hook scripts and container bind mounts. Handy before you remove or rebuild a share. *Reconnect* names the running
+  guests it would affect.
 - **Fixes after a review of backups, network storage and rollback** (thanks to the hint in our GitHub discussion):
   - *Network Storage* now notices broken connections ("stale file handle", "host is down") that it showed as
     connected before, and does not claim a reconnect worked when it did not. It no longer reconnects disabled

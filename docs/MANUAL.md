@@ -240,8 +240,16 @@ a vulnerability* in the GitHub repository.
 
 ![Network Storage](screenshots/storage-reconnect.png)
 
-Shows the NFS/CIFS storages of this node with server, share and status. Storages that are restricted to other nodes
-are not listed. *Stale* means the mount hangs or answers with an error (e.g. "stale file handle", "host is down").
+Shows the network storages of this node (NFS, SMB/CIFS, iSCSI, LVM on iSCSI, Ceph, GlusterFS, ZFS over iSCSI, PBS)
+with server, share and status. Storages that are restricted to other nodes are not listed. The connection status is
+only checked for NFS and SMB/CIFS, and only those can be reconnected.
+
+**Guests** shows how many VMs and containers have something on the storage (in brackets: how many run) and, with
+the disk icon, how many backup jobs save to it. Click the cell (or double-click the row, or *Show guests*) for the
+list: guest, node, status and what exactly is on the storage - disks, ISO images, cloud-init drive and snippets,
+EFI/TPM disks, unused disks, hook scripts and container bind mounts below the storage path. It comes from the
+current guest configurations (snapshots are not included) and works even if the storage hangs. Check it before
+you remove or rebuild a share. Guests you have no *VM.Audit* permission for are only counted. *Stale* means the mount hangs or answers with an error (e.g. "stale file handle", "host is down").
 
 - **Reconnect** – unmounts the selected storage (even if the connection hangs) and mounts it again.
   If a backup to this storage is running, the plugin refuses the reconnect. Disabled storages are not reconnected.

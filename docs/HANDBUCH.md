@@ -240,8 +240,17 @@ a vulnerability* im GitHub-Repository.
 
 ![Network Storage](screenshots/storage-reconnect.png)
 
-Zeigt die NFS-/CIFS-Speicher dieses Knotens mit Server, Freigabe und Status. Speicher, die auf andere Knoten
-beschränkt sind, fehlen. *Stale* heißt: das Mount hängt oder antwortet mit einem Fehler (z. B. „stale file handle“,
+Zeigt die Netzwerk-Speicher dieses Knotens (NFS, SMB/CIFS, iSCSI, LVM auf iSCSI, Ceph, GlusterFS, ZFS over iSCSI,
+PBS) mit Server, Freigabe und Status. Speicher, die auf andere Knoten beschränkt sind, fehlen. Den Verbindungsstatus
+prüft das Plugin nur bei NFS und SMB/CIFS, und nur diese lassen sich neu verbinden.
+
+**Guests** zeigt, wie viele VMs und Container etwas auf dem Speicher haben (in Klammern: wie viele laufen) und mit
+dem Disketten-Symbol, wie viele Backup-Jobs dorthin sichern. Klick auf die Zelle (oder Doppelklick auf die Zeile,
+oder *Show guests*) öffnet die Liste: Gast, Knoten, Status und was genau auf dem Speicher liegt - Disks, ISO-Images,
+Cloud-Init-Laufwerk und -Snippets, EFI-/TPM-Disks, ungenutzte Disks, Hookscripts und Bind-Mounts von Containern unter
+dem Speicherpfad. Die Angaben kommen aus den aktuellen Gast-Konfigurationen (ohne Snapshots) und funktionieren auch,
+wenn der Speicher hängt. Vor dem Entfernen oder Umbauen einer Freigabe ansehen. Gäste ohne *VM.Audit*-Recht werden
+nur mitgezählt. *Stale* heißt: das Mount hängt oder antwortet mit einem Fehler (z. B. „stale file handle“,
 „host is down“).
 
 - **Reconnect** – hängt den gewählten Speicher aus (auch bei hängender Verbindung) und wieder ein.

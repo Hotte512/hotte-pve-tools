@@ -75,11 +75,17 @@ List mount status of all NFS/CIFS network storages.
 
 ---
 
+**`storage-status` (since 0.13.0):** all network/SAN storages of the node (nfs, cifs, cephfs, glusterfs, iscsi,
+iscsidirect, rbd, zfs, pbs, lvm with `base`/`shared`). Extra fields per storage: `reconnect` (bool, nfs/cifs only;
+`mounted`/`stale`/`problem` only for those), `guests[]` = `{ vmid, node, type, name, template, uses[] }` (current
+guest configs of the cluster, filtered by `VM.Audit`), `guests_hidden` (count of the others), `backup_jobs[]` =
+`{ id, enabled, schedule, comment }` (vzdump jobs in `jobs.cfg` with this `storage`).
+
 ### `POST /nodes/{node}/homelab-tools/storage-reconnect`
 
 Reconnect (unmount + remount) a network storage.
 
-**Permissions:** `Datastore.Allocate` on `/storage/{storage}`. Refused for disabled storages and storages restricted
+**Permissions:** `Datastore.Allocate` on `/storage/{storage}`. Only `nfs`/`cifs` (`reconnect=1` in `storage-status`). Refused for disabled storages and storages restricted
 to other nodes (`storage-status` does not list the latter). Before unmounting, the share is checked like PVE's
 `check_connection` (CIFS `smbclient`, NFS `showmount`/TCP 2049); if it is not usable, `success=0` with the reason
 and nothing is unmounted. `storage-status` (protected since 0.13.0) returns `problem` (text) for enabled storages

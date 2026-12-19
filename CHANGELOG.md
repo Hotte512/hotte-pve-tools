@@ -21,6 +21,15 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   only the one instance). GUI: card *Used for*, list of the other instances, *Used for* in *Create NPMplus LXC* and
   *Use existing NPMplus LXC*, *Setup -> Remove own NPMplus of this node*. Existing installations keep their NPMplus as
   the cluster-wide one.
+- Network Storage (rc4, user request): **which guests use a storage**. `storage-status` lists all network/SAN
+  storages of the node (nfs, cifs, cephfs, glusterfs, iscsi, iscsidirect, rbd, zfs over iSCSI, pbs, lvm with `base`
+  or `shared`) and returns per storage `guests[]` (`vmid`, `node`, `type`, `name`, `template`, `uses[]`),
+  `guests_hidden` (no `VM.Audit`) and `backup_jobs[]` (vzdump jobs from `jobs.cfg` with this target), plus
+  `reconnect` (only nfs/cifs; `mounted`/`stale` only for those). `_storage_guest_usage` reads the current section of
+  all guest configs of the cluster (pmxcfs, never the storage itself): QEMU disks, ISO, cloud-init drive, EFI/TPM,
+  unused disks, `vmstate`, `cicustom` snippets, hook scripts; LXC rootfs, mount points, unused disks and bind mounts
+  below the storage path. GUI: column *Guests* (count, running from `/cluster/resources`, backup jobs), window with
+  the details (click, double-click or *Show guests*), the reconnect confirmations name the running guests.
 - `CONTRIBUTING.md`: how to report problems and review findings, what to test first (clusters, PBS,
   network storage) and the rules for pull requests (taint mode, `protected`, permissions, ASCII, Safe Apply).
 

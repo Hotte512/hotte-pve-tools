@@ -27,7 +27,12 @@ pointing to a missing share. After updating to rc3, the author also saw the righ
 for an SMB share that had been removed on the server. Separately, the author ran one host backup to a real PBS in
 their own setup, and it finished; nothing else of the host backup was tried there.
 
+The guest list per storage (rc4) was checked through the API on the test host with a temporary storage entry and two
+test guest configurations that were never started; the test host has no real network storage.
+
 Not checked at all yet - feedback especially welcome:
+- **The *Guests* column with real network storages** (iSCSI, LVM on iSCSI, Ceph, NFS/SMB) and in a cluster -
+  are all guests found, and is anything missing or wrong?
 - **Network Storage with a real NFS or CIFS server going away and coming back** - does the tab show *stale*, and does
   *Reconnect* bring it back (or say clearly why not)?
 - **Host Backup against a real PBS**: restore, retention (prune), encryption, the new restore folder and the exclude

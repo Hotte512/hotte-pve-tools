@@ -191,8 +191,14 @@ __PACKAGE__->register_method({
                 server     => { type => 'string', description => 'Remote server address' },
                 share      => { type => 'string', optional => 1, description => 'Remote share/export path' },
                 mountpoint => { type => 'string', description => 'Local mount point' },
-                mounted    => { type => 'boolean', description => 'Currently mounted' },
-                stale      => { type => 'boolean', description => 'Mount appears stale/hung' },
+                mounted    => { type => 'boolean', optional => 1, description => 'Currently mounted (nfs/cifs only)' },
+                stale      => { type => 'boolean', optional => 1, description => 'Mount appears stale/hung (nfs/cifs only)' },
+                reconnect  => { type => 'boolean', description => 'Reconnect is supported (nfs/cifs)' },
+                guests     => { type => 'array', items => { type => 'object' },
+                    description => 'Guests with something on this storage: [{ vmid, node, type, name, template, uses[] }] (only guests the user may audit).' },
+                guests_hidden => { type => 'integer', optional => 1, description => 'Guests on the storage the user may not see.' },
+                backup_jobs => { type => 'array', items => { type => 'object' },
+                    description => 'Backup jobs with this storage as target: [{ id, enabled, schedule, comment }].' },
                 enabled    => { type => 'boolean', description => 'Enabled in config' },
                 problem    => { type => 'string', optional => 1,
                     description => 'Why the share is not usable (only checked if not mounted or stale).' },
@@ -204,13 +210,51 @@ __PACKAGE__->register_method({
 
         my $cfg = PVE::Storage::config();
         my $result = [];
+        my $rpcenv = PVE::RPCEnvironment::get();
+        my $authuser = $rpcenv->get_user();
+        # only from configs (pmxcfs), never from the storage itself: safe with hung mounts
+        my $usage = eval { _storage_guest_usage($cfg) } // {};
+        warn "homelab-tools: reading guest configs failed: $@" if $@;
+        my $jobs = eval { _storage_backup_jobs() } // {};
+        warn "homelab-tools: reading jobs.cfg failed: $@" if $@;
 
         foreach my $sid (sort keys %{$cfg->{ids}}) {
             my $scfg = $cfg->{ids}->{$sid};
             my $type = $scfg->{type};
-            next unless $type =~ /^(nfs|cifs)$/;
+            next unless _storage_is_network($scfg);
             # like PVE: a storage restricted to other nodes is not used (and not mounted) here
             next if !_storage_on_node($scfg, PVE::INotify::nodename());
+
+            my (@guests, $hidden);
+            foreach my $g (@{ $usage->{$sid} // [] }) {
+                if ($rpcenv->check($authuser, "/vms/$g->{vmid}", ['VM.Audit'], 1)) {
+                    push @guests, $g;
+                } else {
+                    $hidden++;
+                }
+            }
+            my %common = (
+                guests      => \@guests,
+                ($hidden ? (guests_hidden => $hidden) : ()),
+                backup_jobs => $jobs->{$sid} // [],
+            );
+
+            if ($type !~ /^(nfs|cifs)$/) {
+                my $server = $scfg->{server} // $scfg->{portal} // $scfg->{monhost} // '';
+                my $share = $scfg->{target} // $scfg->{export} // $scfg->{share} // $scfg->{datastore}
+                    // $scfg->{pool} // $scfg->{vgname} // '';
+                push @$result, {
+                    storage   => $sid,
+                    type      => $type,
+                    server    => $server,
+                    share     => $share,
+                    mountpoint => $scfg->{path} // '',
+                    enabled   => $scfg->{disable} ? 0 : 1,
+                    reconnect => 0,
+                    %common,
+                };
+                next;
+            }
 
             my $mountpoint = _storage_mountpoint($cfg, $sid);
             my $server     = $scfg->{server}  // '';
@@ -232,7 +276,9 @@ __PACKAGE__->register_method({
                 mounted    => $mounted ? 1 : 0,
                 stale      => $stale ? 1 : 0,
                 enabled    => $enabled ? 1 : 0,
+                reconnect  => 1,
                 (defined($problem) ? (problem => $problem) : ()),
+                %common,
             };
         }
 
@@ -7999,6 +8045,123 @@ sub _storage_probe {
         return undef;
     }
     return undef;
+}
+
+# Storages that live on another machine (network/SAN). lvm only if it sits on iSCSI (base) or is shared.
+sub _storage_is_network {
+    my ($scfg) = @_;
+    my $t = $scfg->{type} // '';
+    return 1 if $t =~ /^(?:nfs|cifs|cephfs|glusterfs|iscsi|iscsidirect|rbd|zfs|pbs)$/;
+    return 1 if $t eq 'lvm' && ($scfg->{base} || $scfg->{shared});
+    return 0;
+}
+
+# What every guest has on which storage, from the guest configs (current config, not snapshots).
+# Returns { sid => [ { vmid, node, type, name, template, uses => [text, ...] } ] }.
+sub _storage_guest_usage {
+    my ($cfg) = @_;
+    my $ids = $cfg->{ids} // {};
+    # path-based storages: bind mounts of containers below their path
+    my @paths;
+    foreach my $sid (keys %$ids) {
+        my $t = $ids->{$sid}->{type} // '';
+        next if $t !~ /^(?:nfs|cifs|cephfs|glusterfs|dir|btrfs)$/;
+        my $path = $ids->{$sid}->{path} // "/mnt/pve/$sid";
+        $path =~ s|/+$||;
+        push @paths, [$sid, $path] if $path ne '';
+    }
+    my $volsid = sub {
+        my ($v) = @_;
+        return undef if !defined($v);
+        $v =~ s/^(?:file|volume)=//;
+        return $1 if $v =~ /^([A-Za-z][A-Za-z0-9\-_.]*[A-Za-z0-9]):/ && $ids->{$1};
+        return undef;
+    };
+    my $res = {};
+    my $vmlist = (PVE::Cluster::get_vmlist() // {})->{ids} // {};
+    foreach my $vmid (sort { $a <=> $b } keys %$vmlist) {
+        my $vm = $vmlist->{$vmid};
+        my $type = $vm->{type} // '';
+        my $node = $vm->{node} // '';
+        next if $type !~ /^(?:qemu|lxc)$/ || $node !~ /^[A-Za-z0-9.\-]+$/ || $vmid !~ /^\d+$/;
+        my $dir = $type eq 'qemu' ? 'qemu-server' : 'lxc';
+        my $file = "/etc/pve/nodes/$node/$dir/$vmid.conf";
+        my $raw = eval { file_get_contents($file, 1024 * 1024) } // next;
+        my (%conf, %uses);
+        foreach my $line (split(/\n/, $raw)) {
+            last if $line =~ /^\[/; # snapshots follow
+            next if $line =~ /^\s*(?:#|$)/;
+            my ($k, $v) = $line =~ /^([a-z][a-z0-9_]*):\s*(.*?)\s*$/ or next;
+            $conf{$k} = $v;
+        }
+        my $add = sub { my ($sid, $what) = @_; push @{ $uses{$sid} }, $what if defined($sid); };
+        foreach my $k (sort keys %conf) {
+            my $v = $conf{$k};
+            my $first = (split(/,/, $v))[0];
+            if ($type eq 'qemu' && $k =~ /^(?:ide|sata|scsi|virtio)\d+$|^efidisk0$|^tpmstate0$|^unused\d+$/) {
+                my $sid = $volsid->($first) // next;
+                my $what = $first =~ /:iso\// ? "ISO ($k)"
+                    : $first =~ /cloudinit/ ? "cloud-init drive ($k)"
+                    : $k =~ /^unused/ ? "unused disk ($k)"
+                    : $k eq 'efidisk0' ? 'EFI disk' : $k eq 'tpmstate0' ? 'TPM state' : "disk $k";
+                $add->($sid, $what);
+            } elsif ($type eq 'lxc' && $k =~ /^(?:rootfs|mp\d+|unused\d+)$/) {
+                (my $vol = $first) =~ s/^volume=//;
+                if (my $sid = $volsid->($vol)) {
+                    $add->($sid, $k eq 'rootfs' ? 'root disk' : $k =~ /^unused/ ? "unused disk ($k)" : "mount point $k");
+                } elsif ($vol =~ m|^/|) {
+                    foreach my $p (@paths) {
+                        next if $vol ne $p->[1] && index($vol, "$p->[1]/") != 0;
+                        $add->($p->[0], "bind mount $k ($vol)");
+                    }
+                }
+            } elsif ($k eq 'hookscript') {
+                $add->($volsid->($v), 'hook script');
+            } elsif ($k eq 'cicustom') {
+                foreach my $part (split(/,/, $v)) {
+                    my ($ck, $cv) = $part =~ /^(\w+)=(.*)$/ or next;
+                    $add->($volsid->($cv), "cloud-init $ck snippet");
+                }
+            } elsif ($type eq 'qemu' && $k eq 'vmstate') {
+                $add->($volsid->($v), 'saved RAM state');
+            }
+        }
+        next if !%uses;
+        my $name = $conf{name} // $conf{hostname} // '';
+        foreach my $sid (keys %uses) {
+            push @{ $res->{$sid} }, {
+                vmid => int($vmid), node => $node, type => $type, name => $name,
+                template => ($conf{template} // '') =~ /^1/ ? 1 : 0, uses => $uses{$sid},
+            };
+        }
+    }
+    return $res;
+}
+
+# Backup jobs per target storage from /etc/pve/jobs.cfg: { sid => [ { id, enabled, schedule, comment } ] }
+sub _storage_backup_jobs {
+    my $res = {};
+    my $file = '/etc/pve/jobs.cfg';
+    return $res if !-f $file;
+    my $raw = file_get_contents($file, 4 * 1024 * 1024);
+    my $cur;
+    my $flush = sub {
+        return if !$cur || !defined($cur->{storage});
+        push @{ $res->{ $cur->{storage} } }, {
+            id => $cur->{id}, enabled => ($cur->{enabled} // 1) ? 1 : 0,
+            schedule => $cur->{schedule} // '', comment => $cur->{comment} // '',
+        };
+    };
+    foreach my $line (split(/\n/, $raw)) {
+        if ($line =~ /^(\S+):\s*(\S+)\s*$/) {
+            $flush->();
+            $cur = $1 eq 'vzdump' ? { id => $2 } : undef;
+        } elsif ($cur && $line =~ /^\s+(storage|enabled|schedule|comment)\s+(.*?)\s*$/) {
+            $cur->{$1} = $2;
+        }
+    }
+    $flush->();
+    return $res;
 }
 
 # Storage not restricted to other nodes (storage.cfg 'nodes'; parsed as a hash, older code as a string)

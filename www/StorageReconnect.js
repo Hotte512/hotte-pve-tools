@@ -57,6 +57,10 @@ Ext.define('PVE.homelab.StorageReconnectPanel', {
             dataIndex: 'mounted',
             width: 120,
             renderer: function(value, meta, record) {
+                if (!record.data.reconnect) {
+                    meta.tdAttr = 'data-qtip="' + Ext.htmlEncode(gettext('The connection is only checked for NFS and SMB/CIFS.')) + '"';
+                    return '<span style="color: #999;">-</span>';
+                }
                 if (record.data.stale) {
                     meta.tdCls = 'pve-homelab-status-stale';
                     return '<span style="color: #e67e22; font-weight: bold;">' +
@@ -84,6 +88,30 @@ Ext.define('PVE.homelab.StorageReconnectPanel', {
             },
         },
         {
+            text: gettext('Guests'),
+            dataIndex: 'guests',
+            width: 140,
+            renderer: function(value, meta, record) {
+                var guests = value || [];
+                var hidden = record.data.guests_hidden || 0;
+                var jobs = (record.data.backup_jobs || []).length;
+                if (!guests.length && !hidden && !jobs) {
+                    return '<span style="color: #999;">' + gettext('none') + '</span>';
+                }
+                var running = PVE.homelab.storageRunningCount(guests);
+                var txt = guests.length + hidden;
+                if (running) {
+                    txt += ' (' + Ext.String.format(gettext('{0} running'), running) + ')';
+                }
+                if (jobs) {
+                    txt += (guests.length + hidden ? ', ' : '') + '<i class="fa fa-floppy-o"></i> ' + jobs;
+                }
+                meta.tdAttr = 'data-qtip="' + Ext.htmlEncode(gettext('Click to show the guests and backup jobs')) + '"';
+                return '<a style="cursor: pointer; text-decoration: underline;">' +
+                    (guests.length + hidden ? '<i class="fa fa-desktop"></i> ' : '') + txt + '</a>';
+            },
+        },
+        {
             text: gettext('Problem'),
             dataIndex: 'problem',
             flex: 2,
@@ -100,7 +128,8 @@ Ext.define('PVE.homelab.StorageReconnectPanel', {
     store: {
         fields: [
             'storage', 'type', 'server', 'share',
-            'mountpoint', 'mounted', 'stale', 'enabled', 'problem',
+            'mountpoint', 'mounted', 'stale', 'enabled', 'problem', 'reconnect',
+            'guests', 'guests_hidden', 'backup_jobs',
         ],
         proxy: {
             type: 'proxmox',
@@ -123,6 +152,13 @@ Ext.define('PVE.homelab.StorageReconnectPanel', {
             handler: 'onForceReconnect',
             disabled: true,
             itemId: 'forceReconnectBtn',
+        },
+        {
+            text: gettext('Show guests'),
+            iconCls: 'fa fa-desktop',
+            handler: 'onShowGuests',
+            disabled: true,
+            itemId: 'guestsBtn',
         },
         '-',
         {
@@ -148,8 +184,52 @@ Ext.define('PVE.homelab.StorageReconnectPanel', {
             // Update node in store URL based on current node
             me.updateNodeUrl();
 
+            view.getStore().on('load', function() { me.loadRunning(); });
             view.getStore().load();
             me.refreshTask = PVE.homelab.startAutoRefresh(view, 30000);
+        },
+
+        // run state of all guests (native API, rights of the user) for the Guests column
+        loadRunning: function() {
+            var me = this;
+            var view = me.getView();
+            Proxmox.Utils.API2Request({
+                url: '/cluster/resources',
+                params: { type: 'vm' },
+                method: 'GET',
+                success: function(r) {
+                    var map = {};
+                    (r.result.data || []).forEach(function(v) {
+                        map[v.vmid] = v.status;
+                    });
+                    PVE.homelab.storageGuestState = map;
+                    if (!view.isDestroyed) {
+                        view.getView().refresh();
+                    }
+                },
+            });
+        },
+
+        onShowGuests: function() {
+            var sel = this.getView().getSelection();
+            if (sel && sel.length) {
+                PVE.homelab.storageGuestsWindow(sel[0].data);
+            }
+        },
+
+        // list of running guests on the storage for the confirm text
+        runningText: function(rec) {
+            var state = PVE.homelab.storageGuestState || {};
+            var names = (rec.guests || []).filter(function(g) {
+                return state[g.vmid] === 'running';
+            }).map(function(g) {
+                return Ext.htmlEncode(g.vmid + (g.name ? ' ' + g.name : ''));
+            });
+            if (!names.length) {
+                return '';
+            }
+            return '<br><br><b style="color: #e67e22; font-weight: bold;">' +
+                Ext.String.format(gettext('Running guests use this storage: {0}'), names.join(', ')) + '</b>';
         },
 
         updateNodeUrl: function() {
@@ -169,9 +249,11 @@ Ext.define('PVE.homelab.StorageReconnectPanel', {
 
         onReconnect: function() {
             var me = this;
+            var sel = me.getView().getSelection();
+            var extra = sel && sel.length ? me.runningText(sel[0].data) : '';
             Ext.Msg.confirm(
                 gettext('Confirm'),
-                gettext('The storage is unmounted and mounted again. VMs and containers with disks on it can hang or fail while it is away; running guests may keep using the old connection until they are restarted. Continue?'),
+                gettext('The storage is unmounted and mounted again. VMs and containers with disks on it can hang or fail while it is away; running guests may keep using the old connection until they are restarted. Continue?') + extra,
                 function(btn) {
                     if (btn === 'yes') {
                         me.doReconnect(false);
@@ -182,9 +264,11 @@ Ext.define('PVE.homelab.StorageReconnectPanel', {
 
         onForceReconnect: function() {
             var me = this;
+            var sel = me.getView().getSelection();
+            var extra = sel && sel.length ? me.runningText(sel[0].data) : '';
             Ext.Msg.confirm(
                 gettext('Confirm'),
-                gettext('Force reconnect also runs while a backup to this storage is in progress. The backup is not stopped; it will most likely fail. VMs and containers with disks on the storage can hang or fail. Continue?'),
+                gettext('Force reconnect also runs while a backup to this storage is in progress. The backup is not stopped; it will most likely fail. VMs and containers with disks on the storage can hang or fail. Continue?') + extra,
                 function(btn) {
                     if (btn === 'yes') {
                         me.doReconnect(true);
@@ -211,8 +295,10 @@ Ext.define('PVE.homelab.StorageReconnectPanel', {
             }
             var setBusy = function(busy) {
                 me.busy = busy;
-                view.down('#reconnectBtn').setDisabled(busy || !view.getSelection().length);
-                view.down('#forceReconnectBtn').setDisabled(busy || !view.getSelection().length);
+                var sel = view.getSelection();
+                var can = !busy && sel.length && sel[0].data.reconnect;
+                view.down('#reconnectBtn').setDisabled(!can);
+                view.down('#forceReconnectBtn').setDisabled(!can);
             };
             setBusy(true);
 
@@ -266,12 +352,101 @@ Ext.define('PVE.homelab.StorageReconnectPanel', {
     listeners: {
         selectionchange: function(sm, selections) {
             var view = this;
-            var hasSelection = selections.length > 0 && !view.getController()?.busy;
-            view.down('#reconnectBtn')?.setDisabled(!hasSelection);
-            view.down('#forceReconnectBtn')?.setDisabled(!hasSelection);
+            var can = selections.length > 0 && !!selections[0].data.reconnect && !view.getController()?.busy;
+            view.down('#reconnectBtn')?.setDisabled(!can);
+            view.down('#forceReconnectBtn')?.setDisabled(!can);
+            view.down('#guestsBtn')?.setDisabled(!selections.length);
+        },
+        cellclick: function(table, td, cellIndex, record, tr, rowIndex, e) {
+            var col = table.getHeaderCt().getHeaderAtIndex(cellIndex);
+            if (col && col.dataIndex === 'guests') {
+                PVE.homelab.storageGuestsWindow(record.data);
+            }
+        },
+        itemdblclick: function(grid, record) {
+            PVE.homelab.storageGuestsWindow(record.data);
         },
     },
 });
+
+PVE.homelab.storageRunningCount = function(guests) {
+    var state = PVE.homelab.storageGuestState || {};
+    return (guests || []).filter(function(g) { return state[g.vmid] === 'running'; }).length;
+};
+
+// Window: guests and backup jobs that use one storage
+PVE.homelab.storageGuestsWindow = function(rec) {
+    var state = PVE.homelab.storageGuestState || {};
+    var rows = (rec.guests || []).map(function(g) {
+        return {
+            vmid: g.vmid, name: g.name, node: g.node, type: g.type, template: g.template,
+            status: g.template ? 'template' : state[g.vmid] || 'unknown',
+            uses: (g.uses || []).join(', '),
+        };
+    });
+    var jobs = rec.backup_jobs || [];
+    var notes = [];
+    if (rec.guests_hidden) {
+        notes.push(Ext.String.format(gettext('{0} more guest(s) on this storage are not shown (no VM.Audit permission).'), rec.guests_hidden));
+    }
+    if (jobs.length) {
+        notes.push('<b style="font-weight: bold;">' + gettext('Backup jobs with this storage as target') + ':</b> ' + jobs.map(function(j) {
+            return Ext.htmlEncode(j.id) + (j.comment ? ' (' + Ext.htmlEncode(j.comment) + ')' : '') +
+                (j.schedule ? ', ' + Ext.htmlEncode(j.schedule) : '') + (j.enabled ? '' : ', ' + gettext('disabled'));
+        }).join('; '));
+    }
+    notes.push('<span style="color: #666;">' + gettext('From the current guest configurations (not snapshots). Disks, ISOs, cloud-init, hook scripts and container bind mounts below the storage path count.') + '</span>');
+    Ext.create('Ext.window.Window', {
+        title: Ext.String.format(gettext('Guests on storage {0}'), Ext.htmlEncode(rec.storage)),
+        width: 820,
+        height: 460,
+        modal: true,
+        layout: { type: 'vbox', align: 'stretch' },
+        items: [
+            {
+                xtype: 'grid',
+                flex: 1,
+                emptyText: gettext('No guest uses this storage.'),
+                store: {
+                    fields: ['vmid', 'name', 'node', 'type', 'status', 'uses', 'template'],
+                    data: rows,
+                    sorters: [{ property: 'vmid', direction: 'ASC' }],
+                },
+                columns: [
+                    { text: 'ID', dataIndex: 'vmid', width: 70 },
+                    {
+                        text: gettext('Name'), dataIndex: 'name', flex: 1,
+                        renderer: function(v, m, r) {
+                            var icon = r.data.type === 'qemu' ? 'fa-desktop' : 'fa-cube';
+                            return '<i class="fa ' + icon + '"></i> ' + Ext.htmlEncode(v || '');
+                        },
+                    },
+                    { text: gettext('Node'), dataIndex: 'node', width: 90, renderer: Ext.htmlEncode },
+                    {
+                        text: gettext('Status'), dataIndex: 'status', width: 90,
+                        renderer: function(v) {
+                            var color = v === 'running' ? '#27ae60' : '#666';
+                            return '<span style="color: ' + color + ';">' + Ext.htmlEncode(v) + '</span>';
+                        },
+                    },
+                    {
+                        text: gettext('Uses'), dataIndex: 'uses', flex: 2,
+                        renderer: function(v, m) {
+                            m.tdAttr = 'data-qtip="' + Ext.htmlEncode(Ext.htmlEncode(v)) + '"';
+                            return Ext.htmlEncode(v);
+                        },
+                    },
+                ],
+            },
+            {
+                xtype: 'component',
+                padding: 10,
+                html: notes.join('<br>'),
+            },
+        ],
+        buttons: [{ text: gettext('Close'), handler: function() { this.up('window').close(); } }],
+    }).show();
+};
 
 /*
  * Registration: Add "Network Storage" tab to node view
