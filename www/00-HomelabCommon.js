@@ -1392,7 +1392,12 @@ PVE.homelab.safeConfirm = function(rb, opts) {
             timeout: 10000,
             success: function(r) {
                 var e = (r.result.data || []).find(function(x) { return x.id === rb.id; });
-                if (!e || e.state === 'reverted') {
+                if (e && e.state === 'failed') {
+                    setInfo(PVE.homelab.hint(gettext('The automatic rollback ran, but not every step worked. Check the host on the console.') +
+                        (e.errors ? ' ' + e.errors : ''), 'error'));
+                    showClose();
+                    win.result = 'unknown';
+                } else if (!e || e.state === 'reverted') {
                     setInfo(PVE.homelab.hint(e
                         ? gettext('The changes were reverted automatically.')
                         : gettext('The change is no longer pending.'), 'info'));

@@ -153,7 +153,10 @@ Drei Aktionen können die Verbindung zum Host kappen: der **Network Wizard**, **
 
 Lädt man die Seite während des Countdowns neu, erscheint das Fenster beim Öffnen des Tabs wieder. Es kann immer nur
 eine Änderung pro Knoten auf Bestätigung warten. Startet der Host während des Countdowns neu, wird nicht
-zurückgesetzt; der Tab zeigt die Änderung dann ohne Countdown an (*Keep* oder *Revert now* wählen).
+zurückgesetzt; der Tab zeigt die Änderung dann ohne Countdown an (*Keep* oder *Revert now* wählen). Klappt ein
+Schritt des Zurücksetzens nicht (z. B. eine Datei lässt sich nicht zurückschreiben), meldet das Fenster das mit dem
+Fehler statt „reverted“ - dann den Host an der Konsole prüfen. Bricht das Anwenden einer Änderung mittendrin ab, wird
+der schon aktive Teil sofort zurückgesetzt.
 
 Notfall ohne GUI (an der Konsole): `ls /var/lib/pve-homelab-tools/rollback/` und
 `sh /var/lib/pve-homelab-tools/rollback/<id>/revert.sh` setzt die wartende Änderung sofort zurück.
@@ -237,11 +240,17 @@ a vulnerability* im GitHub-Repository.
 
 ![Network Storage](screenshots/storage-reconnect.png)
 
-Zeigt alle NFS-/CIFS-Speicher mit Server, Freigabe und Status.
+Zeigt die NFS-/CIFS-Speicher dieses Knotens mit Server, Freigabe und Status. Speicher, die auf andere Knoten
+beschränkt sind, fehlen. *Stale* heißt: das Mount hängt oder antwortet mit einem Fehler (z. B. „stale file handle“,
+„host is down“).
 
 - **Reconnect** – hängt den gewählten Speicher aus (auch bei hängender Verbindung) und wieder ein.
-  Läuft gerade ein Backup auf diesen Speicher, verweigert das Plugin den Reconnect.
-- **Force Reconnect** – wie Reconnect, auch wenn gerade ein Backup darauf läuft (das Backup bricht dann ab).
+  Läuft gerade ein Backup auf diesen Speicher, verweigert das Plugin den Reconnect. Deaktivierte Speicher werden nicht
+  verbunden. **Vorsicht:** Laufende VMs und Container mit Disks auf dem Speicher können hängen oder abbrechen, solange
+  er weg ist, und nutzen eventuell bis zum Neustart die alte Verbindung. Das Plugin prüft das nicht - wenn möglich
+  vorher stoppen.
+- **Force Reconnect** – wie Reconnect, auch wenn gerade ein Backup darauf läuft. Das Backup wird **nicht** gestoppt,
+  es schlägt dann sehr wahrscheinlich fehl (vorher in *Backup Tasks* beenden).
 
 ### 2.4 Backup Tasks
 
@@ -489,7 +498,9 @@ Benutzer mit *Sys.Modify* auf dem Knoten.
   - `/root`, `/var/spool/cron` (Crontabs), `/usr/local` (eigene Skripte)
 
   Optional: `/var/lib/pve-cluster`, `/var/lib/vz/snippets`, `/opt`, `/home`. Darunter beliebige **weitere Pfade**
-  (ein Pfad pro Zeile, ohne Leerzeichen) und **Ausschlüsse** (z. B. `*.tmp`).
+  (ein Pfad pro Zeile, ohne Leerzeichen) und **Ausschlüsse** (z. B. `*.tmp`). Ausschlüsse gelten für jedes Archiv und
+  **relativ zum Archiv**, nicht zum Host: `/.cache` schließt im Archiv von `/root` den Ordner `/root/.cache` aus,
+  `/root/.cache` träfe nichts.
   Jeder Pfad wird ein eigenes Archiv. `/etc/pve` ist ein eigenes Dateisystem und steckt deshalb **nicht** in `/etc`,
   es muss extra angehakt sein (ist voreingestellt).
 - *Schedule & Retention*: **Zeitplan** an/aus und wann (z. B. täglich 02:30, alle 6 Stunden, sonntags 03:00 oder
@@ -506,8 +517,11 @@ Benutzer mit *Sys.Modify* auf dem Knoten.
 - Statuskarten: Ziel, Zeitplan mit nächstem Lauf, letztes Ergebnis, Verschlüsselung.
 - Die Liste zeigt alle Host-Backups dieses Knotens auf dem PBS.
 - **Restore archive** – stellt ein Archiv (z. B. `etc.pxar`) aus dem gewählten Backup in einen **neuen Ordner**
-  `/root/host-backup-restore/<Zeit>-<Archiv>` wieder her. Am laufenden System wird nichts überschrieben; die
-  benötigten Dateien kopierst du selbst zurück (z. B. `/etc/network/interfaces`).
+  `/var/lib/pve-homelab-tools/host-backup-restore/<Zeit>-<Archiv>` wieder her (bis 0.12: unter `/root`, das selbst
+  gesichert wird - alte Restore-Ordner dort löschen). Am laufenden System wird nichts überschrieben; die
+  benötigten Dateien kopierst du selbst zurück (z. B. `/etc/network/interfaces`). Schlägt ein Restore fehl, wird der
+  halbe Ordner gelöscht. Verschlüsselte Backups werden mit dem Schlüssel wiederhergestellt, auch wenn die
+  Verschlüsselung inzwischen aus ist.
 
 **Verschlüsselung:** Beim ersten Speichern mit *Encryption* erzeugt das Plugin einen Schlüssel. **Sofort mit
 *Export key* sichern** (Passwortmanager oder Ausdruck des Paper-Keys). Ohne den Schlüssel lassen sich die Backups

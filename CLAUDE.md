@@ -16,6 +16,10 @@ Smoke-Test 55/55, Beta-Kanal, Zählung an. **Ohne** die geplanten Prüfungen TES
 2026-12-07: **v0.12.2-rc1** (Nutzerwunsch): Host Backup übernimmt einen PBS-Speicher aus PVE (TESTING 105); Doku: `.deb` aus `/tmp` installieren. rc2: Scroll-Fix. rc3: Spalte *Guest* in Port Forwarding (TESTING 106).
 2026-12-10: **v0.12.2 ist „latest“** (Nutzerwunsch, enthält 0.12.1, das nur als rc erschien).
 2026-12-19: **v0.13.0-rc1** (Nutzerwunsch): ein NPMplus je Knoten neben dem clusterweiten (TESTING 107).
+2026-12-19: Discussion #2 (Trevor, will im nested 2-Node-Cluster testen, nannte PBS/Storage/Rollback ohne Details) →
+eigenes Review per Agenten, kleine Fixes als **0.13.0-rc2** (TESTING 108, CHANGELOG `[0.13.0]` *Fixed*). Nutzer hat
+ein echtes PBS-Host-Backup gemacht (eigene Umgebung, nicht Testhost): Backup lief, Restore/Prune/Verschlüsselung offen.
+Größere Punkte aus dem Review noch offen, siehe „Offen aus dem Review 2026-12-19“.
 
 Sprache mit dem Nutzer: Deutsch, kurz und direkt. Code, Kommentare, Commits und Doku: Englisch.
 **Ausnahme: Benutzerhandbuch `docs/HANDBUCH.md` (Deutsch)** – bei jeder Änderung an Bedienung, GUI oder Installation mitpflegen,
@@ -333,7 +337,9 @@ Weitere Regeln (seit 0.8.0):
 - **Firewall-Presets:** Tag `(homelab-preset:<id>)` im Regelkommentar (bleibt beim Neuschreiben durch PVE erhalten),
   Erkennen/Entfernen nur über den Tag. Lockdown = Alias `local_network` (PVE fügt ihn immer ins `management`-IPSet
   ein) + `policy_in: DROP`; vorherige Policy in `/etc/pve/homelab-tools/firewall-state.json`.
-- **Host Backup:** Config `/etc/pve/homelab-tools/host-backup/<node>.json`, Secret/Key in `/etc/pve/priv/homelab-tools/`
+- **Host Backup:** Restore-Ziel seit 0.13.0 `/var/lib/pve-homelab-tools/host-backup-restore` (nie unter einem
+  Standard-Backup-Pfad); pxar-`--exclude` gilt relativ zu jedem Archiv (`/.cache`, nicht `/root/.cache`) - so in der GUI
+  erklärt (unbestätigt gegen echten PBS, TESTING 108). Config `/etc/pve/homelab-tools/host-backup/<node>.json`, Secret/Key in `/etc/pve/priv/homelab-tools/`
   (Key erst in `/run` erzeugen, pmxcfs kann kein chmod). Timer `pve-homelab-host-backup.timer` ruft
   `pvesh create /nodes/<node>/homelab-tools/host-backup-run` (Task im Log). Uninstall deaktiviert den Timer,
   Install aktiviert ihn wieder. Secret nur per `PBS_PASSWORD`-Env, nie argv.
@@ -394,7 +400,7 @@ Weitere Regeln (seit 0.8.0):
   - `revert.sh` und `safe-confirm` nutzen dieselbe `flock`-Datei `<id>/lock`; Marker `armed` entscheidet, wer
     gewinnt (Confirm löscht ihn, Revert löscht ihn vor dem Restore). Ohne `files/` beendet sich `revert.sh`.
   - Schreibende Endpunkte bekommen `rollback` (Sekunden, 0 = aus, Default 0 für API-Kompatibilität) und `preview`;
-    die GUI sendet immer `rollback=60`. Fehler nach `_safe_begin` → `_safe_discard` (Snapshot weg, Timer aus).
+    die GUI sendet immer `rollback=60`. Fehler nach `_safe_begin` → `_safe_abort` (seit 0.13.0, s. u.).
   - Wizard: `safe-begin kind=network timeout=180` als Sicherheitsnetz vor `PUT /network`, nach allen Schritten
     `safe-arm timeout=60` (neue Unit je Arm) → Dialog. Fehler eines Schritts → sofort `safe-revert`.
   - Lockdown läuft **ohne proxyto** auf dem Knoten, der die Anfrage bekommt; Snapshot liegt dort
@@ -404,6 +410,10 @@ Weitere Regeln (seit 0.8.0):
     Lockdown `proxyto` setzen. Lockdown-Dialog prüft `safe-pending` auf `Proxmox.NodeName`.
   - Uplink-Forwards: TCP-Ports 22, 8006, 3128, 5900-5999, 60000-60050 (`$NAT_CRITICAL_PORTS`, Bereiche per Überlappung)
     nur mit `force`.
+  - `revert.sh` sammelt Fehler (`fail`) in `<id>/errors`, schreibt dann `failed` (+ `reverted`) und endet mit 1;
+    `safe-pending` → `state=failed`. Fehler nach `_safe_begin` → `_safe_abort` (vergleicht die Dateien: unverändert =
+    verwerfen, sonst sofort revert.sh), nicht mehr `_safe_discard`. `_safe_arm` startet den neuen Timer vor dem
+    Stoppen des alten, Timer mit `RemainAfterElapse=no`.
   - Transiente Timer überleben keinen Reboot: Snapshot bleibt `pending` mit `timer_active=0`, GUI zeigt ihn ohne
     Countdown. Uninstall stoppt Timer und löscht `/var/lib/pve-homelab-tools/rollback` (Änderung bleibt).
 - **Tabs mit `vbox`-Layout** (mehrere Tabellen untereinander) brauchen `scrollable: 'y'` und `minHeight` je `flex`-Tabelle,
@@ -576,6 +586,20 @@ GitHub-Konto), Rechteprüfung Storage/SDN in `proxy-create-lxc` (durch root@pam-
 - Uninstall entfernt den Timer (`remove_update_timer`) – nur per `bash -n` geprüft.
 - Port Forwarding: Tabelle „outside this plugin“ und Vorschau-Warnung im Browser (Backend per HTTPS geprüft).
 - Community Scripts: Kopierfenster im Browser; Nutzer meldete, dass uBlock Origin etwas blockiert (vermutlich Logos) – offen.
+
+**Offen aus dem Review 2026-12-19 (größere Punkte, nicht in rc2)**
+- Safe Apply: Reboot während des Countdowns → kein Revert (Boot-Unit, die abgelaufene `armed`-Snapshots zurückspielt);
+  Revert überschreibt fremde Änderungen derselben Dateien während des Countdowns (auch `cluster.fw` von anderen Knoten,
+  Lockdown-Snapshot außerhalb `_fw_lock`, revert.sh ohne `cfs_lock_domain`); Network Wizard: `waitTask` kann länger als
+  der 180-s-Timer laufen, danach laufen NAT-Schritte ohne Schutz; `_safe_arm` prüft `armed` nicht unter `<id>/lock`;
+  Uninstall stoppt nur `.timer`, nicht laufende Revert-Services.
+- Storage Reconnect: Gäste mit Disks auf dem Speicher anzeigen/prüfen, Worker-Task + Lock je Speicher, Server vor dem
+  `umount` prüfen, Status parallel/gecacht (viele hängende Mounts blockieren pveproxy), Mount-Erkennung auch per
+  fstype/device (`PVE::ProcFSTools::parse_proc_mounts`), nur NFS/CIFS (CephFS/Gluster/PBS nicht).
+- Host Backup: Schlüssel-Import (nach Neuinstallation sonst kein GUI-Restore verschlüsselter Backups),
+  Verschlüsselung als Default/Warnung (`/etc/pve/priv/authkey.key` im Klartext auf dem PBS), PBS-Owner-Check beim
+  Wechsel der Zugangsdaten (Hinweis/Doku), Restore-Anleitung im Handbuch (`--ns`, `PBS_FINGERPRINT`, Token-ACL,
+  Rollen statt „Datastore.Prune“), `running`-Status außerhalb des Locks, Platzprüfung vor Restore.
 
 **Später**
 - Ideen: IPv6-Portweiterleitung (ip6-Tabelle); Proxy-ARP für Provider, die Zusatz-IPs nicht routen (OVH u. a.).

@@ -403,6 +403,12 @@ Ext.define('PVE.homelab.HostBackupPanel', {
                                     xtype: 'textareafield', name: 'excludes', fieldLabel: gettext('Exclude patterns'), height: 70,
                                     value: (isNew ? s.default_excludes || [] : cfg.excludes || []).join('\n'), emptyText: '*.tmp',
                                 },
+                                {
+                                    xtype: 'component',
+                                    html: '<div style="color: #666;">' +
+                                        gettext('Patterns apply to every archive and are relative to the archive root: /.cache excludes /root/.cache in root.pxar, /root/.cache matches nothing.') +
+                                        '</div>',
+                                },
                             ],
                         },
                         {
@@ -512,7 +518,7 @@ Ext.define('PVE.homelab.HostBackupPanel', {
                 {
                     xtype: 'component',
                     html: '<div style="color: #666; margin-bottom: 10px;">' +
-                        Ext.String.format(gettext('The archive is restored into a new folder below {0} on this node. Nothing on the running system is overwritten - copy the files you need from there.'), '/root/host-backup-restore') +
+                        Ext.String.format(gettext('The archive is restored into a new folder below {0} on this node. Nothing on the running system is overwritten - copy the files you need from there.'), '/var/lib/pve-homelab-tools/host-backup-restore') +
                         '</div>',
                 },
                 { xtype: 'displayfield', fieldLabel: gettext('Snapshot'), value: Ext.htmlEncode(rec.data.snapshot) },

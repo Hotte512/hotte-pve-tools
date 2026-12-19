@@ -154,7 +154,10 @@ Three actions can cut the connection to the host: the **Network Wizard**, **Lock
 
 If you reload the page during the countdown, the window appears again when you open the tab. Only one change per
 node can wait for confirmation at a time. If the host restarts during the countdown, nothing is
-reverted; the tab then shows the change without a countdown (choose *Keep* or *Revert now*).
+reverted; the tab then shows the change without a countdown (choose *Keep* or *Revert now*). If a step of the
+rollback does not work (e.g. a file cannot be written back), the window says so with the error instead of
+"reverted" - then check the host at the console. If applying a change fails half-way, the part that was already
+active is reverted at once.
 
 Emergency without the GUI (at the console): `ls /var/lib/pve-homelab-tools/rollback/` and
 `sh /var/lib/pve-homelab-tools/rollback/<id>/revert.sh` reverts the waiting change immediately.
@@ -237,11 +240,15 @@ a vulnerability* in the GitHub repository.
 
 ![Network Storage](screenshots/storage-reconnect.png)
 
-Shows all NFS/CIFS storages with server, share and status.
+Shows the NFS/CIFS storages of this node with server, share and status. Storages that are restricted to other nodes
+are not listed. *Stale* means the mount hangs or answers with an error (e.g. "stale file handle", "host is down").
 
 - **Reconnect** – unmounts the selected storage (even if the connection hangs) and mounts it again.
-  If a backup to this storage is running, the plugin refuses the reconnect.
-- **Force Reconnect** – like Reconnect, even if a backup to it is running (the backup is then aborted).
+  If a backup to this storage is running, the plugin refuses the reconnect. Disabled storages are not reconnected.
+  **Careful:** running VMs and containers with disks on the storage can hang or fail while it is away, and may keep
+  using the old connection until they are restarted. The plugin does not check this - stop them first if possible.
+- **Force Reconnect** – like Reconnect, even if a backup to it is running. The backup is **not** stopped, it will most
+  likely fail (stop it in *Backup Tasks* first).
 
 ### 2.4 Backup Tasks
 
@@ -488,7 +495,9 @@ restore.
   - `/root`, `/var/spool/cron` (crontabs), `/usr/local` (your own scripts)
 
   Optional: `/var/lib/pve-cluster`, `/var/lib/vz/snippets`, `/opt`, `/home`. Below that, any **additional paths**
-  (one path per line, without spaces) and **exclusions** (e.g. `*.tmp`).
+  (one path per line, without spaces) and **exclusions** (e.g. `*.tmp`). Exclusions apply to every archive and are
+  **relative to the archive**, not to the host: `/.cache` excludes `/root/.cache` in the `/root` archive,
+  `/root/.cache` would match nothing.
   Each path becomes its own archive. `/etc/pve` is a separate file system and is therefore **not** included in `/etc`;
   it must be ticked separately (it is preset).
 - *Schedule & Retention*: **schedule** on/off and when (e.g. daily 02:30, every 6 hours, Sundays 03:00 or
@@ -505,8 +514,10 @@ restore.
 - Status cards: target, schedule with next run, last result, encryption.
 - The list shows all host backups of this node on the PBS.
 - **Restore archive** – restores an archive (e.g. `etc.pxar`) from the selected backup into a **new folder**
-  `/root/host-backup-restore/<time>-<archive>`. Nothing is overwritten on the running system; you copy the
-  files you need back yourself (e.g. `/etc/network/interfaces`).
+  `/var/lib/pve-homelab-tools/host-backup-restore/<time>-<archive>` (up to 0.12: below `/root`, which is backed up
+  itself - delete old restore folders there). Nothing is overwritten on the running system; you copy the
+  files you need back yourself (e.g. `/etc/network/interfaces`). If a restore fails, the partial folder is removed.
+  Encrypted backups are restored with the key even if encryption is switched off now.
 
 **Encryption:** When you first save with *Encryption*, the plugin creates a key. **Save it right away with
 *Export key*** (password manager or a printout of the paper key). Without the key the backups cannot be

@@ -24,6 +24,38 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `CONTRIBUTING.md`: how to report problems and review findings, what to test first (clusters, PBS,
   network storage) and the rules for pull requests (taint mode, `protected`, permissions, ASCII, Safe Apply).
 
+### Fixed (rc2, own review of the areas named in discussion #2)
+- Host Backup: the `server` pattern of `host-backup-config`/`host-backup-fingerprint` was not anchored (top-level
+  `|`), so `pbs.lan:8007` or values with spaces passed and produced a bogus IPv6 repository.
+- Host Backup: a custom Backup ID (from the JSON config, tainted) went into the task UPID; it is now untainted in
+  `_hb_backup_id` (the worker could fail to start over HTTPS).
+- Host Backup: restore passes `--keyfile` whenever the key exists, not only while encryption is on (older encrypted
+  snapshots could not be restored after switching it off). A failed restore removes its partial folder.
+- Host Backup: restores now go to `/var/lib/pve-homelab-tools/host-backup-restore` instead of
+  `/root/host-backup-restore`; `/root` is a default backup path, so restored copies (incl. `etc_pve/priv`) were
+  backed up again. Default excludes are archive-relative (`*.tmp`, `/.cache`): pxar matches `--exclude` relative to
+  each archive root, the old `/root/...` patterns matched nothing. The dialog explains this.
+- Host Backup: error messages and notifications contain the client's stderr also when a custom `errfunc` is used
+  (before: only "exit code 255"). Skipped missing paths end the run as `warning`, not `ok`.
+- `install.sh`: the host backup timer is re-enabled with `hostname -s` (node name), not `hostname`.
+- Storage Reconnect: `_is_stale` treated only a hanging `stat` as stale; an immediate error (ESTALE, EHOSTDOWN,
+  ENOTCONN) showed as connected and a reconnect reported success on a still broken mount. Now any failure of
+  `timeout stat -f` counts.
+- Storage Reconnect: disabled storages and storages restricted to other nodes are refused (and the latter are not
+  listed); permission is `Datastore.Allocate` on `/storage/{storage}`; unmount errors are reported instead of
+  swallowed; `/proc/mounts` is read with a 16 MB limit and octal escapes (`\040`) are decoded; the result message
+  says whether the storage is not mounted or mounted but not responding.
+- Storage Reconnect GUI: *Reconnect* asks for confirmation and warns about guests with disks on the storage; the
+  buttons are disabled while a request runs; the *Force* text no longer claims to abort the backup (manuals fixed).
+- Safe Apply: `revert.sh` always reported success. Failed steps (file not restored, `ifreload`, `nft`, routes) are
+  now collected in `<id>/errors`, the script writes `failed` and exits 1; `safe-pending` returns `state=failed` +
+  `errors`, `safe-revert` fails with the text, the countdown dialog shows it.
+- Safe Apply: when a write with `rollback` failed after `_safe_begin`, the snapshot was dropped even if part of the
+  change was already live (e.g. `nat.nft` active, `routes.sh` failed). New `_safe_abort`: compares the snapshotted
+  files and reverts at once if one changed, drops the snapshot only if nothing changed.
+- Safe Apply: `_safe_arm` starts the new timer before stopping the old one (a failed `systemd-run` left the change
+  without any timer); timers get `RemainAfterElapse=no`.
+
 ## [0.12.2] - 2026-12-10
 
 First final release after 0.12.0; it also contains everything from 0.12.1 (only released as a pre-release).

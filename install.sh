@@ -250,7 +250,7 @@ __PACKAGE__->register_method({
 HB_TIMER="pve-homelab-host-backup.timer"
 restore_timers() {
     local node cfg
-    node="$(hostname)"
+    node="$(hostname -s)"
     cfg="/etc/pve/homelab-tools/host-backup/${node}.json"
     if [[ -f "/etc/systemd/system/${HB_TIMER}" && -f "$cfg" ]] \
         && perl -MJSON -e 'exit(decode_json(do { local $/; <STDIN> })->{schedule_enabled} ? 0 : 1)' < "$cfg" 2>/dev/null; then

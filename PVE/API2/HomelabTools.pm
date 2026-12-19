@@ -205,6 +205,8 @@ __PACKAGE__->register_method({
             my $scfg = $cfg->{ids}->{$sid};
             my $type = $scfg->{type};
             next unless $type =~ /^(nfs|cifs)$/;
+            # like PVE: a storage restricted to other nodes is not used (and not mounted) here
+            next if !_storage_on_node($scfg, PVE::INotify::nodename());
 
             my $mountpoint = _storage_mountpoint($cfg, $sid);
             my $server     = $scfg->{server}  // '';
@@ -240,7 +242,7 @@ __PACKAGE__->register_method({
     description => 'Reconnect (unmount + remount) a network storage.',
     protected  => 1,
     permissions => {
-        check => ['perm', '/storage', ['Datastore.Allocate']],
+        check => ['perm', '/storage/{storage}', ['Datastore.Allocate']],
     },
     parameters => {
         additionalProperties => 0,
@@ -278,6 +280,10 @@ __PACKAGE__->register_method({
         die "Storage '$sid' is not a network mount type (nfs/cifs).\n"
             unless $scfg->{type} =~ /^(nfs|cifs)$/;
 
+        die "Storage '$sid' is disabled. Enable it first (Datacenter > Storage).\n" if $scfg->{disable};
+        die "Storage '$sid' is not used on node '$param->{node}' (restricted to other nodes).\n"
+            if !_storage_on_node($scfg, PVE::INotify::nodename());
+
         my $mountpoint = _storage_mountpoint($cfg, $sid);
 
         if (!$force && _storage_has_active_backups($sid)) {
@@ -287,8 +293,18 @@ __PACKAGE__->register_method({
             };
         }
 
-        # Lazy unmount (handles stale mounts)
-        eval { run_command(['umount', '-l', $mountpoint], timeout => 15); };
+        # Lazy unmount (handles stale mounts). Errors are reported, "not mounted" is fine.
+        my $umount_err = '';
+        eval {
+            run_command(['umount', '-l', $mountpoint], timeout => 15,
+                outfunc => sub {}, errfunc => sub { $umount_err .= "$_[0] "; });
+        };
+        if (my $e = $@) {
+            $umount_err = $e if $umount_err eq '';
+            $umount_err =~ s/\s+$//;
+            return { success => 0, message => "Could not unmount $mountpoint: $umount_err" }
+                if _is_mounted($mountpoint);
+        }
         sleep(1);
 
         # Re-activate through PVE's own mechanism
@@ -302,7 +318,9 @@ __PACKAGE__->register_method({
         } else {
             return {
                 success => 0,
-                message => "Storage '$sid' mount verification failed. Check server connectivity.",
+                message => _is_mounted($mountpoint)
+                    ? "Storage '$sid' is mounted again, but the mount does not respond. Check server connectivity."
+                    : "Storage '$sid' is not mounted after the reconnect. Check server connectivity.",
             };
         }
     },
@@ -2522,7 +2540,13 @@ __PACKAGE__->register_method({
             : undef;
         my $r = eval { _proxy_forward_apply($node, $iface, $to_ip, $param->{replace}, $ctid, $sources) };
         if (my $err = $@) {
-            _safe_discard($rb->{id}) if $rb;
+            if ($rb) {
+                my $note = _safe_abort($rb->{id});
+                if ($note ne '' && !ref($err)) {
+                    $err =~ s/\s+$//;
+                    $err .= "$note\n";
+                }
+            }
             die $err;
         }
         return {
@@ -2876,7 +2900,13 @@ __PACKAGE__->register_method({
                 });
             };
             if (my $err = $@) {
-                _safe_discard($rb->{id}) if $rb;
+                if ($rb) {
+                    my $note = _safe_abort($rb->{id});
+                    if ($note ne '' && !ref($err)) {
+                        $err =~ s/\s+$//;
+                        $err .= "$note\n";
+                    }
+                }
                 die $err;
             }
             my $dc = -f $file ? (_fw_get_option(file_get_contents($file), 'enable') // '0') : '0';
@@ -2999,7 +3029,8 @@ my $HB_UNIT_DIR = '/etc/systemd/system';
 my $HB_STATE_DIR = '/var/lib/pve-homelab-tools';
 my $HB_STATE_FILE = "$HB_STATE_DIR/host-backup-last.json";
 my $HB_LOCK_FILE = '/run/lock/pve-homelab-host-backup.lck';
-my $HB_RESTORE_BASE = '/root/host-backup-restore';
+# Not below /root: /root is a default backup path, restored copies (incl. etc_pve/priv) would be backed up again
+my $HB_RESTORE_BASE = '/var/lib/pve-homelab-tools/host-backup-restore';
 my $PBS_CLIENT = '/usr/bin/proxmox-backup-client';
 
 # Suggested paths shown in the GUI (default => preselected for a new config)
@@ -3015,7 +3046,8 @@ my $HB_SUGGESTED_PATHS = [
     { path => '/home',                default => 0, label => 'User home directories' },
 ];
 
-my $HB_DEFAULT_EXCLUDES = ['/root/host-backup-restore', '*.tmp', '/root/.cache'];
+# Exclude patterns are matched relative to each archive root (a leading / anchors there), not to the host
+my $HB_DEFAULT_EXCLUDES = ['*.tmp', '/.cache'];
 
 my $hb_path_re = qr!^/(?:[A-Za-z0-9._\-+@]+/?)*$!;
 my $hb_exclude_re = qr{^[A-Za-z0-9._\-+@/*?\[\]!]{1,200}$};
@@ -3178,10 +3210,17 @@ sub _hb_client {
     my %env = _hb_env($node, $cfg);
     my ($out, $err) = ('', '');
     local @ENV{keys %env} = values %env;
+    # keep the end of stderr even with a custom errfunc, so the error message names the cause
+    my $errfunc = $opts{errfunc};
+    my $collect = sub {
+        $errfunc->($_[0]) if $errfunc;
+        $err .= "$_[0]\n";
+        $err = substr($err, -4000) if length($err) > 8000;
+    };
     eval {
         run_command([$PBS_CLIENT, @$args],
             outfunc => $opts{outfunc} // sub { $out .= "$_[0]\n"; },
-            errfunc => $opts{errfunc} // sub { $err .= "$_[0]\n"; },
+            errfunc => $collect,
             timeout => $opts{timeout} // 60,
         );
     };
@@ -3324,9 +3363,11 @@ sub _hb_read_state {
     return ref($s) eq 'HASH' ? $s : undef;
 }
 
+# Untainted: the id becomes part of the task UPID (log file path, a taint sink in pvedaemon)
 sub _hb_backup_id {
     my ($node, $cfg) = @_;
-    return $cfg->{'backup-id'} || $node;
+    my $id = $cfg->{'backup-id'} || $node;
+    return _untaint_re($id, qr/[A-Za-z0-9_][A-Za-z0-9._\-]{0,63}/, 'backup ID');
 }
 
 # ============================================================
@@ -3405,7 +3446,7 @@ __PACKAGE__->register_method({
         properties => {
             node => get_standard_option('pve-node'),
             server => {
-                type => 'string', maxLength => 253, pattern => '[A-Za-z0-9.\-]+|[0-9A-Fa-f:]+',
+                type => 'string', maxLength => 253, pattern => '(?:[A-Za-z0-9.\-]+|[0-9A-Fa-f:]+)',
                 description => 'PBS host name or IP.',
             },
             port => { type => 'integer', minimum => 1, maximum => 65535, optional => 1, default => 8007 },
@@ -3588,7 +3629,7 @@ __PACKAGE__->register_method({
         additionalProperties => 0,
         properties => {
             node => get_standard_option('pve-node'),
-            server => { type => 'string', maxLength => 253, pattern => '[A-Za-z0-9.\-]+|[0-9A-Fa-f:]+' },
+            server => { type => 'string', maxLength => 253, pattern => '(?:[A-Za-z0-9.\-]+|[0-9A-Fa-f:]+)' },
             port => { type => 'integer', minimum => 1, maximum => 65535, optional => 1, default => 8007 },
         },
     },
@@ -3675,11 +3716,12 @@ __PACKAGE__->register_method({
             _hb_write_state({ status => 'running', start => $start, upid => $upid });
 
             my $res = PVE::Tools::lock_file($HB_LOCK_FILE, 10, sub {
-                my @specs;
+                my (@specs, @skipped, @warn);
                 foreach my $a (@{ _hb_archive_names($cfg->{paths}) }) {
                     my ($archive, $path) = @$a;
                     if (!-e $path) {
                         print "WARN: $path does not exist - skipped\n";
+                        push @skipped, $path;
                         next;
                     }
                     die "$path is not a directory (only directories can be backed up as .pxar).\n" if !-d $path;
@@ -3687,6 +3729,7 @@ __PACKAGE__->register_method({
                     print "archive $archive <- $path\n";
                 }
                 die "None of the configured paths exists.\n" if !@specs;
+                push @warn, 'skipped missing ' . join(', ', @skipped) if @skipped;
 
                 my @args = ('backup', @specs, '--backup-type', 'host', '--backup-id', $backup_id,
                     _hb_common_args($cfg), _hb_crypt_args($node, $cfg));
@@ -3708,10 +3751,10 @@ __PACKAGE__->register_method({
                     if (my $err = $@) {
                         # backup itself succeeded; the PBS user may lack Datastore.Prune
                         print "WARN: prune failed: $err";
-                        return 'prune failed';
+                        push @warn, 'prune failed';
                     }
                 }
-                return 'ok';
+                return @warn ? join('; ', @warn) : 'ok';
             });
             my $err = $@;
 
@@ -3821,12 +3864,31 @@ __PACKAGE__->register_method({
         die "$target already exists.\n" if -e $target;
 
         my $worker = sub {
+            mkdir($HB_STATE_DIR, 0755) if !-d $HB_STATE_DIR;
             mkdir($HB_RESTORE_BASE, 0700) if !-d $HB_RESTORE_BASE;
             print "restoring $snap $archive -> $target\n";
             my $print = sub { print "$_[0]\n"; };
-            my @crypt = $cfg->{encrypt} && -f _hb_key_file($node) ? ('--keyfile', _hb_key_file($node)) : ();
-            _hb_client($node, $cfg, ['restore', $snap, $archive, $target, _hb_common_args($cfg), @crypt],
-                timeout => 6 * 3600, outfunc => $print, errfunc => $print);
+            # pass the key whenever it exists: older snapshots may be encrypted even if encryption is off now
+            my $key = _hb_key_file($node);
+            my @crypt = -f $key ? ('--keyfile', $key) : ();
+            eval {
+                _hb_client($node, $cfg, ['restore', $snap, $archive, $target, _hb_common_args($cfg), @crypt],
+                    timeout => 6 * 3600, outfunc => $print, errfunc => $print);
+            };
+            if (my $err = $@) {
+                # remove the partial folder (created by this task, checked not to exist before) so a retry works
+                if (-d $target && !-l $target) {
+                    require File::Path;
+                    my $rm_err;
+                    eval { File::Path::remove_tree($target, { safe => 1, error => \$rm_err }); };
+                    if ($@ || ($rm_err && @$rm_err) || -e $target) {
+                        print "WARN: could not remove the partial folder $target - delete it before retrying\n";
+                    } else {
+                        print "removed the partial folder $target\n";
+                    }
+                }
+                die $err;
+            }
             print "\nRestored to $target - copy what you need from there.\n";
         };
         return $rpcenv->fork_worker('homelabhostrestore', $aname, $authuser, $worker);
@@ -4684,7 +4746,13 @@ __PACKAGE__->register_method({
             : undef;
         my $added = eval { _nat_update($param->{node}, sub { return scalar(@{ $add->(shift) }); }) };
         if (my $err = $@) {
-            _safe_discard($rb->{id}) if $rb;
+            if ($rb) {
+                my $note = _safe_abort($rb->{id});
+                if ($note ne '' && !ref($err)) {
+                    $err =~ s/\s+$//;
+                    $err .= "$note\n";
+                }
+            }
             die $err;
         }
         return { success => 1, message => "$added port forward(s) added and applied.", rollback => $rb };
@@ -4876,7 +4944,13 @@ __PACKAGE__->register_method({
             : undef;
         eval { _nat_update($param->{node}, sub { $add->(shift) }) };
         if (my $err = $@) {
-            _safe_discard($rb->{id}) if $rb;
+            if ($rb) {
+                my $note = _safe_abort($rb->{id});
+                if ($note ne '' && !ref($err)) {
+                    $err =~ s/\s+$//;
+                    $err .= "$note\n";
+                }
+            }
             die $err;
         }
         return {
@@ -5038,7 +5112,13 @@ __PACKAGE__->register_method({
             : undef;
         eval { _nat_update($param->{node}, sub { $add->(shift) }) };
         if (my $err = $@) {
-            _safe_discard($rb->{id}) if $rb;
+            if ($rb) {
+                my $note = _safe_abort($rb->{id});
+                if ($note ne '' && !ref($err)) {
+                    $err =~ s/\s+$//;
+                    $err .= "$note\n";
+                }
+            }
             die $err;
         }
         return { %$res, success => 1, rollback => $rb, message => "$net is routed to $dev." };
@@ -5321,7 +5401,13 @@ sub _safe_list {
             if ($age > 3600) { _safe_remove_dir($id); next; }
         }
         next if !$meta;
-        my $state = $armed ? 'pending' : ($reverted ? 'reverted' : 'unknown');
+        my $failed = !$armed && -f "$d/failed";
+        my $state = $armed ? 'pending' : ($failed ? 'failed' : ($reverted ? 'reverted' : 'unknown'));
+        my $errors;
+        if ($failed) {
+            $errors = eval { PVE::Tools::file_get_contents("$d/errors", 4096) } // '';
+            $errors =~ s/\s+$//;
+        }
         my $timer = $armed ? _safe_timer_active($meta->{unit}) : 0;
         push @$res, {
             id          => $id,
@@ -5336,6 +5422,7 @@ sub _safe_list {
             state       => $state,
             timer_active => $timer,
             reverted_at => $reverted || undef,
+            ($failed ? (errors => $errors) : ()),
         };
     }
     return $res;
@@ -5357,12 +5444,17 @@ sub _safe_arm {
     my $d = _safe_dir($id);
     my $meta = _safe_read_meta($id) or die "Rollback $id not found.\n";
     die "Rollback $id is no longer pending.\n" if !-f "$d/armed";
-    _safe_stop_timer($meta->{unit}) if $meta->{unit};
     my $expires = time() + $timeout;
     my $unit = "$SAFE_UNIT-$id-$expires";
-    run_command(['systemd-run', "--unit=$unit", '--quiet', "--description=Hotte Lab Tools: automatic rollback $id",
-        "--on-active=${timeout}s", '--timer-property=AccuracySec=1s', '/bin/sh', "$d/revert.sh"],
-        outfunc => sub {}, timeout => 30);
+    my $old = $meta->{unit};
+    # start the new timer first: if that fails, the old one still protects the change
+    if (!defined($old) || $old ne $unit) {
+        run_command(['systemd-run', "--unit=$unit", '--quiet', "--description=Hotte Lab Tools: automatic rollback $id",
+            "--on-active=${timeout}s", '--timer-property=AccuracySec=1s', '--timer-property=RemainAfterElapse=no',
+            '/bin/sh', "$d/revert.sh"],
+            outfunc => sub {}, timeout => 30);
+        _safe_stop_timer($old) if $old;
+    }
     $meta->{unit} = $unit;
     $meta->{expires} = $expires;
     $meta->{timeout} = $timeout;
@@ -5391,14 +5483,17 @@ sub _safe_revert_script {
         '[ -f "$D/armed" ] || exit 0',
         'rm -f "$D/armed"',
         "echo \"rollback $id ($kind): restoring files\"",
-        'put() { cat "$D/files/$1" > "$2.homelab-rollback" && mv -f "$2.homelab-rollback" "$2" || echo "rollback: could not restore $2" >&2; }',
+        'RC=0',
+        'fail() { echo "rollback: $*" >&2; echo "$*" >> "$D/errors"; RC=1; }',
+        'put() { if cat "$D/files/$1" > "$2.homelab-rollback" && mv -f "$2.homelab-rollback" "$2"; then :; '
+            . 'else rm -f "$2.homelab-rollback"; fail "could not restore $2"; fi; }',
     );
     foreach my $e (@$entries) {
         push @s, $e->{saved} ? "put $e->{index} " . $q->($e->{path}) : 'rm -f ' . $q->($e->{path});
     }
     if ($kind eq 'network') {
         push @s, 'rm -f /etc/network/interfaces.new',
-            'ifreload -a || echo "rollback: ifreload -a failed" >&2';
+            'ifreload -a || fail "ifreload -a failed"';
     }
     if ($kind eq 'network' || $kind eq 'nat') {
         my $unit = "/etc/systemd/system/$NAT_UNIT.service";
@@ -5406,15 +5501,19 @@ sub _safe_revert_script {
             push @s, "if [ -f '$unit' ]; then systemctl disable --now '$NAT_UNIT.service' >/dev/null 2>&1; "
                 . "rm -f '$unit'; systemctl daemon-reload; fi";
         }
-        push @s, "if [ -f '$NAT_NFT_FILE' ]; then $NFT -f '$NAT_NFT_FILE' || echo \"rollback: nft failed\" >&2; "
+        push @s, "if [ -f '$NAT_NFT_FILE' ]; then $NFT -f '$NAT_NFT_FILE' || fail \"nft -f $NAT_NFT_FILE failed\"; "
             . "else $NFT delete table ip $NAT_TABLE >/dev/null 2>&1; fi";
-        push @s, "if [ -f '$NAT_ROUTES_SH' ]; then /bin/sh '$NAT_ROUTES_SH' || echo \"rollback: routes failed\" >&2; "
+        push @s, "if [ -f '$NAT_ROUTES_SH' ]; then /bin/sh '$NAT_ROUTES_SH' || fail \"$NAT_ROUTES_SH failed\"; "
             . "else ip -4 route flush proto $NAT_ROUTE_PROTO >/dev/null 2>&1; fi";
         push @s, "sysctl -q -w net.ipv4.ip_forward=$ctx->{ip_forward}" if defined($ctx->{ip_forward});
         push @s, "sysctl -q -w net.ipv6.conf.all.forwarding=$ctx->{ip6_forward}" if defined($ctx->{ip6_forward});
     }
     # firewall: pve-firewall reads the restored cluster.fw within 10 seconds
+    # 'reverted' marks the run as finished; 'failed' says that a step of it did not work
     push @s, 'date +%s > "$D/reverted"',
+        'if [ "$RC" -ne 0 ]; then date +%s > "$D/failed"; '
+            . "logger -p user.err -t pve-homelab-tools \"rollback $id ($kind) FAILED, see \$D/errors\" || true; "
+            . "echo \"rollback $id ($kind): FAILED\"; exit 1; fi",
         "logger -t pve-homelab-tools \"rollback $id ($kind) applied\" || true",
         "echo \"rollback $id ($kind): done\"", '';
     return join("\n", @s);
@@ -5490,6 +5589,41 @@ sub _safe_discard {
         _safe_remove_dir($id);
     };
     warn "homelab-tools: discarding rollback failed: $@" if $@;
+}
+
+# Apply failed after _safe_begin. If no snapshotted file changed, nothing went live: drop the
+# snapshot. Otherwise a part may already be active (nft rules, routes): revert now instead of
+# dropping the only safety net. Returns a note for the error message.
+sub _safe_abort {
+    my ($id) = @_;
+    $id = eval { _safe_untaint_id($id) } // return '';
+    my $d = _safe_dir($id);
+    my $changed = eval {
+        my $meta = _safe_read_meta($id) or return 0;
+        my ($i, $c) = (0, 0);
+        foreach my $f (@{ $meta->{files} // [] }) {
+            my $idx = $i++;
+            my $now = -f $f->{path} ? file_get_contents($f->{path}, 16 * 1024 * 1024) : undef;
+            my $old = $f->{saved} ? file_get_contents("$d/files/$idx", 16 * 1024 * 1024) : undef;
+            $c = 1 if defined($now) != defined($old) || (defined($now) && $now ne $old);
+        }
+        return $c;
+    };
+    $changed = 1 if $@; # unknown: better revert
+    if (!$changed) {
+        _safe_discard($id);
+        return '';
+    }
+    my $meta = _safe_read_meta($id);
+    _safe_stop_timer($meta->{unit}) if $meta;
+    eval {
+        run_command(['systemd-run', "--unit=$SAFE_UNIT-$id-abort-" . time(), '--quiet', '--wait', '--collect',
+            "--description=Hotte Lab Tools: rollback $id after a failed change", '/bin/sh', "$d/revert.sh"],
+            outfunc => sub {}, errfunc => sub {}, timeout => 180);
+    };
+    return -f "$d/reverted" && !-f "$d/failed"
+        ? " (The part that was already applied has been reverted.)"
+        : " (Reverting the part that was already applied did not work completely - check the host.)";
 }
 
 # firewall rollbacks touch cluster.fw -> need Sys.Modify on /
@@ -5695,6 +5829,11 @@ __PACKAGE__->register_method({
                 outfunc => sub { $out .= "$_[0]\n"; }, errfunc => sub { $out .= "$_[0]\n"; }, timeout => 180);
         };
         my $err = $@;
+        if (-f "$d/failed") {
+            my $e = eval { PVE::Tools::file_get_contents("$d/errors", 4096) } // '';
+            $e =~ s/\s+$//;
+            die "Rollback ran, but not every step worked: $e. Check the host on the console.\n";
+        }
         die "Rollback failed: $err$out" if $err || !-f "$d/reverted";
         return { success => 1, message => "Change reverted ($meta->{description})." };
     },
@@ -7731,12 +7870,17 @@ sub _is_mounted {
     my ($path) = @_;
     return 0 unless defined $path && length($path);
     my $mounts = '';
-    eval { $mounts = file_get_contents('/proc/mounts'); };
-    return 0 if $@;
+    # explicit limit: the default is too small for hosts with many mounts (ZFS datasets, CTs)
+    eval { $mounts = file_get_contents('/proc/mounts', 16 * 1024 * 1024); };
+    if ($@) {
+        warn "could not read /proc/mounts: $@";
+        return 0;
+    }
     $path =~ s|/+$||;
     foreach my $line (split(/\n/, $mounts)) {
         my @fields = split(/\s+/, $line);
         my $mp = $fields[1] // '';
+        $mp =~ s/\\([0-7]{3})/chr(oct($1))/ge; # /proc/mounts escapes space, tab, newline, backslash
         $mp =~ s|/+$||;
         return 1 if $mp eq $path;
     }
@@ -7745,15 +7889,25 @@ sub _is_mounted {
 
 # stat() in a child process with a hard limit: on a hung mount stat sleeps uninterruptibly,
 # alarm() cannot break that, and the API worker would hang. NFS/CIFS waits are killable.
+# Any failure counts: a hang (timeout 124/137) as well as an immediate error such as
+# ESTALE (stale file handle), EHOSTDOWN or ENOTCONN, where stat exits with 1.
 sub _is_stale {
     my ($path) = @_;
     my $rc = eval {
-        run_command(['timeout', '-k', '1', '3', 'stat', '-t', '--', $path],
+        run_command(['timeout', '-k', '1', '3', 'stat', '-f', '-t', '--', $path],
             outfunc => sub {}, errfunc => sub {}, noerr => 1, timeout => 8);
     };
     return 1 if $@; # run_command itself timed out
-    $rc //= 0;
-    return ($rc == 124 || $rc == 137) ? 1 : 0;
+    return ($rc // 0) != 0 ? 1 : 0;
+}
+
+# Storage not restricted to other nodes (storage.cfg 'nodes'; parsed as a hash, older code as a string)
+sub _storage_on_node {
+    my ($scfg, $node) = @_;
+    my $nodes = $scfg->{nodes};
+    return 1 if !$nodes;
+    return $nodes->{$node} ? 1 : 0 if ref($nodes) eq 'HASH';
+    return (grep { $_ eq $node } split(/[,;\s]+/, $nodes)) ? 1 : 0;
 }
 
 # NFS/CIFS storages are mounted by PVE at <path> (default /mnt/pve/<storage>).

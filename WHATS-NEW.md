@@ -13,6 +13,16 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
   Now a node can also have its own - useful if your nodes have their own public IPs, e.g. several rented servers in
   one cluster. When you create or link a container, choose *Used for: cluster-wide* or *only this node*. Nodes
   without their own keep using the cluster-wide one, so nothing changes for existing setups.
+- **Fixes after a review of backups, network storage and rollback** (thanks to the hint in our GitHub discussion):
+  - *Network Storage* now notices broken connections ("stale file handle", "host is down") that it showed as
+    connected before, and does not claim a reconnect worked when it did not. It no longer reconnects disabled
+    storages or storages meant for other nodes, and asks before a reconnect.
+  - *Host Backup*: restored files now go to `/var/lib/pve-homelab-tools/host-backup-restore` - before they landed in
+    `/root` and were backed up again with the next run (delete old folders in `/root/host-backup-restore`). Old
+    encrypted backups can be restored even after you switched encryption off. Errors say what went wrong instead of
+    just "exit code 255". Entering `server:port` in the server field is refused with a clear message.
+  - *Automatic rollback*: if undoing a change does not fully work, you now see the error instead of "reverted". If a
+    change fails half-way, the part that was already active is undone at once.
 
 ## [0.12.2] - 2026-12-10
 

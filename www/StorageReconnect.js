@@ -156,14 +156,23 @@ Ext.define('PVE.homelab.StorageReconnectPanel', {
         },
 
         onReconnect: function() {
-            this.doReconnect(false);
+            var me = this;
+            Ext.Msg.confirm(
+                gettext('Confirm'),
+                gettext('The storage is unmounted and mounted again. VMs and containers with disks on it can hang or fail while it is away; running guests may keep using the old connection until they are restarted. Continue?'),
+                function(btn) {
+                    if (btn === 'yes') {
+                        me.doReconnect(false);
+                    }
+                }
+            );
         },
 
         onForceReconnect: function() {
             var me = this;
             Ext.Msg.confirm(
                 gettext('Confirm'),
-                gettext('Force reconnect may interrupt running operations. Continue?'),
+                gettext('Force reconnect also runs while a backup to this storage is in progress. The backup is not stopped; it will most likely fail. VMs and containers with disks on the storage can hang or fail. Continue?'),
                 function(btn) {
                     if (btn === 'yes') {
                         me.doReconnect(true);
@@ -185,6 +194,16 @@ Ext.define('PVE.homelab.StorageReconnectPanel', {
             var sid = record.data.storage;
             var node = view.pveSelNode?.data?.node || view.nodename || 'localhost';
 
+            if (me.busy) {
+                return;
+            }
+            var setBusy = function(busy) {
+                me.busy = busy;
+                view.down('#reconnectBtn').setDisabled(busy || !view.getSelection().length);
+                view.down('#forceReconnectBtn').setDisabled(busy || !view.getSelection().length);
+            };
+            setBusy(true);
+
             var statusText = view.down('#statusText');
             statusText.setHtml(
                 '<i class="fa fa-spinner fa-spin"></i> ' +
@@ -198,6 +217,9 @@ Ext.define('PVE.homelab.StorageReconnectPanel', {
                 params: {
                     storage: sid,
                     force: force ? 1 : 0,
+                },
+                callback: function() {
+                    setBusy(false);
                 },
                 success: function(response) {
                     var data = response.result.data;
@@ -231,8 +253,8 @@ Ext.define('PVE.homelab.StorageReconnectPanel', {
 
     listeners: {
         selectionchange: function(sm, selections) {
-            var hasSelection = selections.length > 0;
             var view = this;
+            var hasSelection = selections.length > 0 && !view.getController()?.busy;
             view.down('#reconnectBtn')?.setDisabled(!hasSelection);
             view.down('#forceReconnectBtn')?.setDisabled(!hasSelection);
         },

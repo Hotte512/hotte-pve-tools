@@ -19,7 +19,16 @@ Checked on: the author's single test host only (Proxmox VE 9.3.1, one node, no c
 second, harmless container was linked as the node's own NPMplus for a short time and removed again: status, refusals,
 fallback to the cluster-wide NPMplus and the dialogs were looked at through the API and in the browser.
 
+The fixes in rc2 (network storage, host backup, automatic rollback) were checked on the same test host only with
+small test cases against the changed code (including taint mode), the automatic smoke test and the rollback test
+script. The test host has no NFS/CIFS storage and no PBS. Separately, the author ran one host backup to a real PBS in
+their own setup, and it finished; nothing else of the host backup was tried there.
+
 Not checked at all yet - feedback especially welcome:
+- **Network Storage with a real NFS or CIFS server going away and coming back** - does the tab show *stale*, and does
+  *Reconnect* bring it back (or say clearly why not)?
+- **Host Backup against a real PBS**: restore, retention (prune), encryption, the new restore folder and the exclude
+  patterns (`/.cache`).
 - **Clusters with one NPMplus per node** - this is what the feature is for, and the author has no cluster to try it.
   Especially: two nodes with an own NPMplus each, a node without (uses the cluster-wide one), and moving a container
   to another node.

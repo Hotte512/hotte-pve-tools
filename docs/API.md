@@ -79,7 +79,9 @@ List mount status of all NFS/CIFS network storages.
 
 Reconnect (unmount + remount) a network storage.
 
-**Permissions:** `Datastore.Allocate` on `/storage`
+**Permissions:** `Datastore.Allocate` on `/storage/{storage}`. Refused for disabled storages and storages restricted
+to other nodes (`storage-status` does not list the latter). Unmount errors are returned; `stale` = `stat -f` hangs
+or fails (ESTALE, EHOSTDOWN, ...).
 
 **Parameters:**
 
@@ -547,7 +549,8 @@ Afterwards a notification is sent through the PVE notification system (`PVE::Not
 ### `POST host-backup-restore` — `Sys.Modify`
 
 Parameters `snapshot` (`host/<id>/<RFC3339 time>`), `archive` (`<name>.pxar`). Worker task `homelabhostrestore`,
-restores into `/root/host-backup-restore/<time>-<name>` (must not exist).
+restores into `/var/lib/pve-homelab-tools/host-backup-restore/<time>-<name>` (must not exist; removed again if the
+restore fails). The key file is passed whenever it exists.
 
 ### `GET host-backup-key` — root@pam only, protected
 
@@ -734,7 +737,8 @@ kept or reverted. Finished snapshots are removed after one hour.
 ### `GET safe-pending` — `Sys.Audit` on `/nodes/{node}`
 
 `[{ id, kind, node, description, user, created, expires, timeout, remaining, state, timer_active, reverted_at }]`,
-`state` = `pending` | `reverted` | `unknown`. `timer_active=0` with `state=pending`: the timer is gone (reboot) –
+`state` = `pending` | `reverted` | `failed` | `unknown`; `failed` = the revert ran but a step did not work (file not
+restored, `ifreload`/`nft`/routes failed), with `errors` (text). `timer_active=0` with `state=pending`: the timer is gone (reboot) –
 keep or revert by hand.
 
 ### `POST safe-begin` — `Sys.Modify` on `/nodes/{node}`
@@ -758,7 +762,12 @@ already ran. Firewall rollbacks additionally need `Sys.Modify` on `/`.
 
 ### `POST safe-revert` — `Sys.Modify`
 
-Parameter `id`: stops the timer and runs `revert.sh` now (`systemd-run --wait`, outside pvedaemon).
+Parameter `id`: stops the timer and runs `revert.sh` now (`systemd-run --wait`, outside pvedaemon). Fails with the
+error text if a step of the revert did not work.
+
+If a write with `rollback` fails after the snapshot was taken, the plugin reverts at once when a snapshotted file
+already changed (e.g. rules active, routes failed) and only drops the snapshot when nothing changed; the error
+message says which.
 
 ## IP Overview
 
