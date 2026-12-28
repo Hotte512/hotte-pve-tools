@@ -40,6 +40,9 @@ browser there. Nothing of it was tried on a cluster or on other nodes. The web i
 from the app's GitHub page (rc8) were tried the same way for a handful of scripts; in a sample of 40 LXC scripts 35 had
 an address and 28 a GitHub link, so some scripts show neither.
 
+The final 0.13.0 has the same program code as rc8. The author used the test version for a while without noticing a further problem,
+and nobody reported one - but only very few people used the test versions.
+
 Not checked at all yet - feedback especially welcome:
 - **Community Scripts with the new index source and *GitHub file list***: does the list look complete, do the
   commands start the right script, do the details (OS, privileged/unprivileged, tags, links) match the script, and are

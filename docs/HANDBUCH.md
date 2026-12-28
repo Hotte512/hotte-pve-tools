@@ -1,6 +1,6 @@
 # Handbuch — Hotte Lab Tools for Proxmox VE
 
-Benutzerhandbuch für das Plugin (Stand **v0.12.0**, Proxmox VE 9.x).
+Benutzerhandbuch für das Plugin (Stand **v0.13.0**, Proxmox VE 9.x).
 Technische Details: `README.md`, `docs/API.md`; Testablauf: `docs/TESTING.md`.
 
 > **Alpha-Version.** Bisher nur auf einem Testhost geprüft. Zuerst auf einem Testhost installieren, vorher ein
@@ -35,18 +35,18 @@ neuesten Release unter https://github.com/Hotte512/hotte-pve-tools/releases/late
 
 ```bash
 cd /tmp
-wget https://github.com/Hotte512/hotte-pve-tools/releases/download/v0.12.0/hotte-pve-tools_0.12.0_all.deb
-apt install ./hotte-pve-tools_0.12.0_all.deb
+wget https://github.com/Hotte512/hotte-pve-tools/releases/download/v0.13.0/hotte-pve-tools_0.13.0_all.deb
+apt install ./hotte-pve-tools_0.13.0_all.deb
 ```
 
 Hat der Host keinen Zugang zu GitHub: die `.deb` im Browser bei *Releases* herunterladen, auf den Host kopieren und
 dort installieren:
 
 ```powershell
-scp hotte-pve-tools_0.12.0_all.deb root@192.168.1.10:/tmp/
+scp hotte-pve-tools_0.13.0_all.deb root@192.168.1.10:/tmp/
 ```
 ```bash
-apt install /tmp/hotte-pve-tools_0.12.0_all.deb
+apt install /tmp/hotte-pve-tools_0.13.0_all.deb
 ```
 
 Warum `/tmp` und nicht `/root`: apt liest lokale Pakete als Benutzer `_apt`, der `/root` nicht lesen darf. Aus
@@ -232,7 +232,7 @@ diese Zahlen sind öffentlich (GitHub-API). Wer keinerlei Verbindung möchte, sc
   (*Open on GitHub*).
 - **Questions and ideas** – öffnet die *Discussions* des Repositorys auf GitHub.
 
-Läuft eine **Testversion** (z. B. `0.12.0~rc4`), zeigt die Übersicht zusätzlich einen schmalen orangefarbenen Hinweis
+Läuft eine **Testversion** (z. B. `0.13.0~rc4`), zeigt die Übersicht zusätzlich einen schmalen orangefarbenen Hinweis
 mit den Links *Test status* und *Give test feedback*. Sicherheitsprobleme bitte **nicht** als öffentliches Issue melden, sondern über *Security → Report
 a vulnerability* im GitHub-Repository.
 

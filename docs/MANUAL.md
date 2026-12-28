@@ -2,7 +2,7 @@
 
 *Deutsche Fassung: [HANDBUCH.md](HANDBUCH.md)*
 
-User manual for the plugin (as of **v0.12.0**, Proxmox VE 9.x).
+User manual for the plugin (as of **v0.13.0**, Proxmox VE 9.x).
 Technical details: `README.md`, `docs/API.md`; test procedure: `docs/TESTING.md`.
 
 > **Alpha version.** So far only checked on one test host. Install it on a test host first, make a backup/snapshot
@@ -37,18 +37,18 @@ latest release under https://github.com/Hotte512/hotte-pve-tools/releases/latest
 
 ```bash
 cd /tmp
-wget https://github.com/Hotte512/hotte-pve-tools/releases/download/v0.12.0/hotte-pve-tools_0.12.0_all.deb
-apt install ./hotte-pve-tools_0.12.0_all.deb
+wget https://github.com/Hotte512/hotte-pve-tools/releases/download/v0.13.0/hotte-pve-tools_0.13.0_all.deb
+apt install ./hotte-pve-tools_0.13.0_all.deb
 ```
 
 If the host cannot reach GitHub: download the `.deb` in your browser from *Releases*, copy it to the host and
 install it there:
 
 ```powershell
-scp hotte-pve-tools_0.12.0_all.deb root@192.168.1.10:/tmp/
+scp hotte-pve-tools_0.13.0_all.deb root@192.168.1.10:/tmp/
 ```
 ```bash
-apt install /tmp/hotte-pve-tools_0.12.0_all.deb
+apt install /tmp/hotte-pve-tools_0.13.0_all.deb
 ```
 
 Why `/tmp` and not `/root`: apt reads local packages as the user `_apt`, which cannot read `/root`. From `/root`
@@ -232,7 +232,7 @@ overview or press *Check now*.
   GitHub (*Open on GitHub*).
 - **Questions and ideas** – opens the repository's *Discussions* on GitHub.
 
-If a **test version** is running (e.g. `0.12.0~rc4`), the overview also shows a small orange notice
+If a **test version** is running (e.g. `0.13.0~rc4`), the overview also shows a small orange notice
 with the links *Test status* and *Give test feedback*. Please do **not** report security problems as a public issue, but via *Security → Report
 a vulnerability* in the GitHub repository.
 

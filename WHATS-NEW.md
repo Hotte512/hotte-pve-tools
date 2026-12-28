@@ -7,11 +7,7 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 
 ## [Unreleased]
 
-- **New guide for Hetzner servers.** [docs/HETZNER.md](docs/HETZNER.md) walks you from a fresh Proxmox VE install on a
-  Hetzner dedicated server to guests in a private network, web services with certificates and a protected host -
-  including additional IPs, IPv6 and the vSwitch.
-
-## [0.13.0] - 2026-12-19
+## [0.13.0] - 2026-12-28
 
 - **One NPMplus per node, if you want.** Until now the Reverse Proxy tab managed one NPMplus for the whole cluster.
   Now a node can also have its own - useful if your nodes have their own public IPs, e.g. several rented servers in
@@ -22,21 +18,14 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
   many of them run, and backup jobs that save to it. Click it to see the details - disks, ISOs, cloud-init files,
   hook scripts and container bind mounts. Handy before you remove or rebuild a share. *Reconnect* names the running
   guests it would affect.
-- **Community Scripts: the catalog was closed by its owner.** On 2026-12-19 community-scripts.org stopped serving
-  its public catalog to programs, so the tab showed "Catalog is empty". The tab now says so clearly. Use the new
-  switch *Source: GitHub file list* to get a plain list of all scripts straight from GitHub: names, categories and
-  the install command, but no descriptions, logos, requirements or notes (a link opens the script on GitHub so you
-  can read it). The plugin still never runs a script for you.
-- **Community Scripts works again with a new data source.** The maintainers of community-scripts.org offered a
-  public scripts index for tools like this one (thanks to them - the tab credits the project). It is now the default
-  source: names, types and status of all scripts. Select a script and the tab reads the header of the script file
-  from GitHub to show the operating system, whether the container is unprivileged, the architecture, tags, the
-  author and links to the project website and GitHub. There are still no long descriptions and no notes, and the
-  logos are guessed from the name, so some are missing. *Source: GitHub file list* stays as a second source. The
-  plugin still never runs a script for you.
-- **Community Scripts shows more details again:** the address of the web interface after the install (for example
-  `http://<IP of the guest>:3000`) and a short description of the app. The description comes from the app's own
-  GitHub page and the tab says so. Notes and default logins are still only on community-scripts.org.
+- **Community Scripts works again.** On 2026-12-19 community-scripts.org closed the catalog that older versions of this
+  plugin read, so the tab showed "Catalog is empty" or old data. The maintainers offered a public scripts index for
+  tools like this one (thanks to them - the tab credits the project), and the tab now uses it: names, types and status
+  of all scripts. Select a script to see more, read from the script file on GitHub: operating system,
+  privileged or unprivileged, tags, author, links and often the address of the web interface after the install (for
+  example `http://<IP of the guest>:3000`). A short description comes from the app's own GitHub page, and the tab says so.
+  Notes and default logins are only on community-scripts.org, and some logos are missing. If the index does not
+  answer, switch to *Source: GitHub file list*. The plugin still never runs a script for you.
 - **Fixes after a review of backups, network storage and rollback** (thanks to the hint in our GitHub discussion):
   - *Network Storage* now notices broken connections ("stale file handle", "host is down") that it showed as
     connected before, and does not claim a reconnect worked when it did not. It no longer reconnects disabled
@@ -45,11 +34,15 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
     `/root` and were backed up again with the next run (delete old folders in `/root/host-backup-restore`). Old
     encrypted backups can be restored even after you switched encryption off. Errors say what went wrong instead of
     just "exit code 255". Entering `server:port` in the server field is refused with a clear message.
-  - *Network Storage* (rc3): a new column *Problem* says why a share is not available, e.g. *share 'backup' does not
+  - *Network Storage*: a new column *Problem* says why a share is not available, e.g. *share 'backup' does not
     exist on 10.0.0.5* or *login failed*. *Reconnect* checks this first and leaves the storage alone if the server
     does not offer the share - before, it unmounted it and could not mount it again.
   - *Automatic rollback*: if undoing a change does not fully work, you now see the error instead of "reverted". If a
     change fails half-way, the part that was already active is undone at once.
+- **New guide for Hetzner servers (draft).** The [Hetzner guide](https://github.com/Hotte512/hotte-pve-tools/blob/main/docs/HETZNER.md)
+  walks you from a fresh Proxmox VE install on a Hetzner dedicated server to guests in a private network, web services
+  with certificates and a protected host - including additional IPs, IPv6 and the vSwitch. The steps on Hetzner's side
+  come from their documentation and were not tried on a real server yet.
 
 ## [0.12.2] - 2026-12-10
 

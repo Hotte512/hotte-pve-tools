@@ -5,7 +5,7 @@ Name gewählt 2026-11-27. Interne Kennungen bleiben bewusst `homelab`/`pve-homel
 „Proxmox“ nur als „for Proxmox VE“ verwenden (Marke).
 
 GUI-Plugin für **Proxmox VE 9.x**, das HomeLab-Funktionen als zusätzliche Tabs in der Node-Ansicht einbaut.
-Stand: **v0.12.0-rc1** (2026-12-05: Backup Coverage, NPMplus-Zugriffsschutz, Quell-Einschränkung für Forwards, Meine Adressen, Login-Schutz/fail2ban), danach Bug-Review + Security-Audit (rc2) und optionaler Bann-Umfang alle Ports/Forwards (rc3), danach 1:1-NAT und Routing für Zusatz-IPs (rc4), Teststand + Rückmelde-Knöpfe (rc5); letzte finale Version v0.11.2 — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
+Stand: **v0.12.0-rc1** (2026-12-05: Backup Coverage, NPMplus-Zugriffsschutz, Quell-Einschränkung für Forwards, Meine Adressen, Login-Schutz/fail2ban), danach Bug-Review + Security-Audit (rc2) und optionaler Bann-Umfang alle Ports/Forwards (rc3), danach 1:1-NAT und Routing für Zusatz-IPs (rc4), Teststand + Rückmelde-Knöpfe (rc5); letzte finale Version v0.13.0 — Code gegen den Quellcode von pve-manager 9.3.1 geprüft (github.com/proxmox/pve-manager),
 **teilweise auf dem Testhost geprüft** (was offen ist: Abschnitt „Bekannte Probleme“) → `docs/TESTING.md`,
 `tests/smoke-test.sh`, `tests/safe-apply-test.sh`.
 Release-Stand 2026-12-05 (abends): **v0.12.0 ist „latest“** (veröffentlicht auf Nutzerwunsch nach einer ersten öffentlichen Vorstellung,
@@ -14,7 +14,9 @@ Smoke-Test 55/55, Beta-Kanal, Zählung an. **Ohne** die geplanten Prüfungen TES
 (TESTING-STATUS nennt Cluster als ungeprüft); Issue-Formulare einmal angemeldet auf GitHub ansehen (Nutzer).
 2026-12-06: **v0.12.1-rc1** (Nutzerwunsch): Routen außerhalb des Plugins anzeigen + 1:1-NAT-Prüfung dagegen (TESTING 104).
 2026-12-07: **v0.12.2-rc1** (Nutzerwunsch): Host Backup übernimmt einen PBS-Speicher aus PVE (TESTING 105); Doku: `.deb` aus `/tmp` installieren. rc2: Scroll-Fix. rc3: Spalte *Guest* in Port Forwarding (TESTING 106).
-2026-12-10: **v0.12.2 ist „latest“** (Nutzerwunsch, enthält 0.12.1, das nur als rc erschien).
+2026-12-10: **v0.12.2 war „latest“** (Nutzerwunsch, enthält 0.12.1, das nur als rc erschien).
+2026-12-28: **v0.13.0 final** (Nutzerwunsch, Code = rc8, keine Fehlermeldungen). Ungeprüft: NPMplus je Knoten im
+Cluster, Host-Backup-Restore/Prune/Verschlüsselung, NFS/SMB-Ausfall (TESTING-STATUS `[0.13.0]`).
 2026-12-19: **v0.13.0-rc1** (Nutzerwunsch): ein NPMplus je Knoten neben dem clusterweiten (TESTING 107).
 2026-12-19: Discussion #2 (Trevor, will im nested 2-Node-Cluster testen, nannte PBS/Storage/Rollback ohne Details) →
 eigenes Review per Agenten, kleine Fixes als **0.13.0-rc2** (TESTING 108, CHANGELOG `[0.13.0]` *Fixed*). Nutzer hat

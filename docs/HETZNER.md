@@ -104,12 +104,12 @@ A reboot during the countdown stops the timer: then nothing is reverted. Details
 ## Step 1 - Install the plugin
 
 Open a shell on the host as `root` (SSH, or *Datacenter → your node → Shell*). Look up the current version at
-[Releases](https://github.com/Hotte512/hotte-pve-tools/releases/latest) and use it in place of `0.12.2`:
+[Releases](https://github.com/Hotte512/hotte-pve-tools/releases/latest) and use it in place of `0.13.0`:
 
 ```bash
 cd /tmp
-wget https://github.com/Hotte512/hotte-pve-tools/releases/download/v0.12.2/hotte-pve-tools_0.12.2_all.deb
-apt install ./hotte-pve-tools_0.12.2_all.deb
+wget https://github.com/Hotte512/hotte-pve-tools/releases/download/v0.13.0/hotte-pve-tools_0.13.0_all.deb
+apt install ./hotte-pve-tools_0.13.0_all.deb
 ```
 
 Reload the web interface in the browser (Ctrl+Shift+R). In the menu of your node there is now an entry **Hotte Lab

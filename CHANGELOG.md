@@ -9,13 +9,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Added
-
-- `docs/HETZNER.md`: step-by-step guide (English) for a Hetzner dedicated server: MAC filter, private NAT
-  network with routed IPv6, NPMplus with ports 80/443, Proxmox VE route, additional IPv4 (1:1 NAT, routing, virtual MAC),
-  vSwitch (manual), recovery.
-
-## [0.13.0] - 2026-12-19
+## [0.13.0] - 2026-12-28
 
 ### Added
 - Reverse Proxy: **one NPMplus per node** besides the cluster-wide one. A node uses its own instance
@@ -78,6 +72,9 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `http://<IP of the guest>:<port>`. Cached details carry `v` 2; older cache entries are read again.
 - `CONTRIBUTING.md`: how to report problems and review findings, what to test first (clusters, PBS,
   network storage) and the rules for pull requests (taint mode, `protected`, permissions, ASCII, Safe Apply).
+- `docs/HETZNER.md`: step-by-step guide (English) for a Hetzner dedicated server: MAC filter, private NAT
+  network with routed IPv6, NPMplus with ports 80/443, Proxmox VE route, additional IPv4 (1:1 NAT, routing, virtual MAC),
+  vSwitch (manual), recovery.
 
 ### Fixed (rc2, own review of the areas named in discussion #2)
 - Host Backup: the `server` pattern of `host-backup-config`/`host-backup-fingerprint` was not anchored (top-level

@@ -73,8 +73,8 @@ On a Hetzner dedicated server: step-by-step guide [docs/HETZNER.md](docs/HETZNER
 # On the PVE host as root. Use the version of the latest release:
 # https://github.com/Hotte512/hotte-pve-tools/releases/latest
 cd /tmp
-wget https://github.com/Hotte512/hotte-pve-tools/releases/download/v0.12.0/hotte-pve-tools_0.12.0_all.deb
-apt install ./hotte-pve-tools_0.12.0_all.deb
+wget https://github.com/Hotte512/hotte-pve-tools/releases/download/v0.13.0/hotte-pve-tools_0.13.0_all.deb
+apt install ./hotte-pve-tools_0.13.0_all.deb
 # Reload the browser (Ctrl+Shift+R)
 ```
 
