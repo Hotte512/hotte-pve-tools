@@ -28,19 +28,19 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 | [Backup Force Stop](#-backup-force-stop) | 0.2.0 | ✅ Active | Kill hanging backups + cleanup locks |
 | [Single Node Mode](#-single-node-mode) | 0.3.0 | ✅ Active | Cluster/quorum status, disable HA services |
 | [Simple Firewall](#-simple-firewall) | 0.4.0 | ✅ Active | Preset-based firewall rules + overview |
+| [IP Overview](#-ip-overview-disk-health-certificates) | 0.8.0 | ✅ Active | All guest/host IPs, duplicate detection |
+| [Disk Health](#-ip-overview-disk-health-certificates) | 0.8.0 | ✅ Active | SMART + ZFS pool summary |
+| [Certificates](#-ip-overview-disk-health-certificates) | 0.8.0 | ✅ Active | Expiry of PVE and NPMplus certificates |
 | [Reverse Proxy](#-reverse-proxy-manager) | 0.9.0 | ✅ Active | NPMplus LXC + proxy host GUI, PVE route with ACME pass-through for the node certificate |
 | [Host Backup](#-host-backup-pbs) | 0.9.0 | ✅ Active | Host paths to Proxmox Backup Server, scheduled, PVE notifications |
 | [Port Forwarding](#-port-forwarding--nat) | 0.9.0 | ✅ Active | DNAT/masquerade for guests (nftables), presets, hairpin NAT, IPv6 forwarding, 1:1 NAT and routing of additional public IPs; shows forwards set up outside the plugin (iptables/nftables) and warns about overlaps |
 | [Network Wizard](#-port-forwarding--nat) | 0.9.0 | ✅ Active | Private NAT network for hosted servers (e.g. Hetzner) in one step |
-| [IP Overview](#-ip-overview-disk-health-certificates) | 0.8.0 | ✅ Active | All guest/host IPs, duplicate detection |
-| [Disk Health](#-ip-overview-disk-health-certificates) | 0.8.0 | ✅ Active | SMART + ZFS pool summary |
-| [Login Protection](#-ip-overview-disk-health-certificates) | 0.12.0 | 🆕 New | fail2ban for the PVE login (port 8006) and SSH: install, settings, banned addresses, failed logins |
-| [Scheduled Tasks](#-ip-overview-disk-health-certificates) | 0.14.0 | 🆕 New | All cron jobs and systemd timers with next run; edit the crontab of root with preview, warnings, two confirmations and backup |
-| [DNS Aliases](#-ip-overview-disk-health-certificates) | 0.14.0 | 🆕 New | Firewall aliases that follow a DNS name (dyndns), checked every 5 minutes |
-| [Certificates](#-ip-overview-disk-health-certificates) | 0.8.0 | ✅ Active | Expiry of PVE and NPMplus certificates |
-| [Backup Coverage](#-ip-overview-disk-health-certificates) | 0.12.0 | 🆕 New | Guests without backup job, only in disabled jobs, never backed up or with old backups |
 | Plugin update | 0.10.0 | ✅ Active | Update check against GitHub Releases + 1-click update of the .deb on the Overview page; channel *Stable* or *Beta (pre-releases)* |
 | [Community Scripts](#-community-scripts) | 0.10.0 | ✅ Active | Scripts index of community-scripts.org (credited; optional GitHub file list): copy the install command, open the node shell (nothing is run for you) |
+| [Login Protection](#-ip-overview-disk-health-certificates) | 0.12.0 | 🆕 New | fail2ban for the PVE login (port 8006) and SSH: install, settings, banned addresses, failed logins |
+| [Backup Coverage](#-ip-overview-disk-health-certificates) | 0.12.0 | 🆕 New | Guests without backup job, only in disabled jobs, never backed up or with old backups |
+| [Scheduled Tasks](#-ip-overview-disk-health-certificates) | 0.14.0 | 🆕 New | All cron jobs and systemd timers with next run; edit the crontab of root with preview, warnings, two confirmations and backup |
+| [DNS Aliases](#-ip-overview-disk-health-certificates) | 0.14.0 | 🆕 New | Firewall aliases that follow a DNS name (dyndns), checked every 5 minutes |
 
 All tools are grouped under one node menu entry **Hotte Lab Tools**.
 Tabs are only shown to users with the matching privilege (`Sys.Audit` on the node, `Datastore.Audit` for storage).
