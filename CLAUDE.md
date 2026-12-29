@@ -489,7 +489,9 @@ Weitere Regeln (seit 0.8.0):
 - **Screenshots** (`docs/screenshots/*.png`, 1600x1000, im README + HANDBUCH + MANUAL): bei sichtbaren GUI-Änderungen neu aufnehmen.
   Bewährt (2026-12-05): lokales headless Chrome (`--remote-debugging-port`) + kleines CDP-Skript (Node, `Emulation.setDeviceMetricsOverride`
   1600x1000, Cookie `PVEAuthCookie` aus `PVE::AccessControl::assemble_ticket('root@pam')` auf dem Host, Datei danach löschen),
-  je Tab `about:blank` → `#v1:0:=node%2Fpve:4:=<itemId>`; jedes Bild ansehen, Disk-Seriennummer schwärzen. Das Browser-Pane liefert oft nur 800x500.
+  je Tab `about:blank` → `#v1:0:=node%2Fpve:4:=<itemId>`; jedes Bild ansehen, Disk-Seriennummer schwärzen.
+  **Nie echte IP-Adressen oder persönliche Details** (Nutzerwunsch 2026-12-29): nur Testhost, IPs/MACs/E-Mails vor der Aufnahme im DOM durch
+  Beispielwerte (`192.0.2.x`) ersetzen. Das Browser-Pane liefert oft nur 800x500.
 - **Lokaler Test ohne PVE:** echte `pve-common`-Quellen (`git clone github.com/proxmox/pve-common`) + Stubs für
   `PVE::Cluster`/`PVE::RPCEnvironment`/`PVE::Storage`, dann `PVE::RESTHandler::validate_method_schemas()` und die Methoden direkt aufrufen (`PVE::API2::HomelabTools->firewall_preset({...})`). JS: `node --check www/*.js`.
   **Seit 2026-12-04 fest eingebaut:** `tests/perl-check.sh` (Stubs in `tests/stubs/PVE/`, pve-common gepinnt per

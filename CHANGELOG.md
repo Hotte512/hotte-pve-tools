@@ -29,6 +29,9 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `local_network` (Lockdown) is refused. Existing aliases only with `adopt=1`. In a cluster one node does the work,
   another one takes over if it is offline. Uninstall removes the timer, the aliases keep their last address.
 
+### Documentation
+- All screenshots retaken with 0.14.0 and example addresses; Scheduled Tasks and DNS Aliases added to the README.
+
 ## [0.13.0] - 2026-12-28
 
 ### Added

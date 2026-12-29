@@ -61,6 +61,7 @@ In a cluster install the plugin on **every** node: node-local endpoints are forw
 | ![Host Backup](docs/screenshots/host-backup.png)<br>Host Backup | ![Certificates](docs/screenshots/certificates.png)<br>Certificates |
 | ![Login Protection](docs/screenshots/login-protection.png)<br>Login Protection | ![Backup Coverage](docs/screenshots/backup-coverage.png)<br>Backup Coverage |
 | ![Backup Tasks](docs/screenshots/backup-tasks.png)<br>Backup Tasks | ![Network Storage](docs/screenshots/storage-reconnect.png)<br>Network Storage |
+| ![Scheduled Tasks](docs/screenshots/scheduled-tasks.png)<br>Scheduled Tasks | ![DNS Aliases](docs/screenshots/dns-aliases.png)<br>DNS Aliases |
 
 More pictures and a description of every tab: [docs/MANUAL.md](docs/MANUAL.md) (German: [docs/HANDBUCH.md](docs/HANDBUCH.md)).
 On a Hetzner dedicated server: step-by-step guide [docs/HETZNER.md](docs/HETZNER.md).
