@@ -18,6 +18,8 @@ Smoke-Test 55/55, Beta-Kanal, Zählung an. **Ohne** die geplanten Prüfungen TES
 2026-12-28: **v0.13.0 final** (Nutzerwunsch, Code = rc8, keine Fehlermeldungen). Ungeprüft: NPMplus je Knoten im
 Cluster, Host-Backup-Restore/Prune/Verschlüsselung, NFS/SMB-Ausfall (TESTING-STATUS `[0.13.0]`).
 2026-12-29: **v0.14.0-rc1** (Nutzerwunsch): Tabs *Scheduled Tasks* (cron, TESTING 114) und *DNS Aliases* (DynDNS in Firewall-Aliasen, TESTING 115).
+**Beim finalen 0.14.0** (Nutzer-OK 2026-12-29): README-Modultabelle (nach Version sortiert) *Login Protection* und *Backup Coverage*
+von „New“ auf „Active“ setzen, Installationsbefehle in README/HANDBUCH/MANUAL auf 0.14.0.
 2026-12-19: **v0.13.0-rc1** (Nutzerwunsch): ein NPMplus je Knoten neben dem clusterweiten (TESTING 107).
 2026-12-19: Discussion #2 (Trevor, will im nested 2-Node-Cluster testen, nannte PBS/Storage/Rollback ohne Details) →
 eigenes Review per Agenten, kleine Fixes als **0.13.0-rc2** (TESTING 108, CHANGELOG `[0.13.0]` *Fixed*). Nutzer hat
