@@ -9,6 +9,26 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.14.0] - unreleased (rc1)
+
+### Added
+- **Scheduled Tasks** tab (user request): all cron jobs of the node (`/etc/crontab`, `/etc/cron.d`, crontabs of root and
+  other users, `cron.hourly/daily/weekly/monthly`) with schedule in plain words and next run, plus the systemd timers.
+  `GET cron-jobs` (`Sys.Audit`; commands from files that are not world-readable only for root@pam). Editor for the
+  crontab of root only, `POST cron-job` (`add|update|enable|disable|delete`, root@pam only, no API tokens): digest check,
+  own schedule parser, `crontab -n`, backup in `/var/lib/pve-homelab-tools/cron-backup/` (last 20), read-back check, entry
+  in the cluster log without the command. `preview=1` returns the changed lines, the next three runs and hints
+  (deleting commands, reboot/stop, `curl | bash`, unescaped `%`, PATH, every minute, mail output). GUI: preview with a
+  required check mark (dangerous commands: also type `root`), then a second question with *No* as default. System,
+  package and PVE files are never changed.
+- **DNS Aliases** tab (user request): datacenter firewall aliases that follow a DNS name (dyndns). The PVE firewall takes only
+  addresses, so `hotte-pve-tools-dns.timer` (every 5 minutes, idle without entries) resolves the names and updates the alias
+  through PVE's own alias API. `GET dns-aliases`, `POST`/`DELETE dns-alias`, `POST dns-alias-run`. At most 10 names, IPv4 or IPv6, one
+  address per alias (stays with the current one while DNS still returns it). If a name does not resolve, the last
+  address stays. Never accepted: loopback, link-local, multicast, `0.x`; private addresses only with `private=1`;
+  `local_network` (Lockdown) is refused. Existing aliases only with `adopt=1`. In a cluster one node does the work,
+  another one takes over if it is offline. Uninstall removes the timer, the aliases keep their last address.
+
 ## [0.13.0] - 2026-12-28
 
 ### Added

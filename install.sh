@@ -9,7 +9,7 @@ set -euo pipefail
 
 PLUGIN_NAME="pve-homelab-tools"   # internal id (markers/backups), keep for compatibility
 DISPLAY_NAME="Hotte Lab Tools for Proxmox VE"
-PLUGIN_VERSION="0.13.0"
+PLUGIN_VERSION="0.14.0"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Paths
@@ -294,6 +294,41 @@ UNIT
     systemctl enable --now "${UC_UNIT}.timer" >/dev/null 2>&1 && log_ok "Daily update check timer enabled." \
         || log_warn "Could not enable ${UC_UNIT}.timer."
 }
+# Firewall aliases that follow a DNS name: every 5 minutes, idle (condition) while there are none
+DNS_UNIT="hotte-pve-tools-dns"
+install_dns_timer() {
+    cat > "/etc/systemd/system/${DNS_UNIT}.service" <<'UNIT'
+[Unit]
+Description=Hotte Lab Tools: update firewall aliases that follow a DNS name
+After=pve-cluster.service network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/pve/homelab-tools/dns-aliases.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/pvesh create /nodes/localhost/homelab-tools/dns-alias-run --output-format json
+StandardOutput=null
+UNIT
+    cat > "/etc/systemd/system/${DNS_UNIT}.timer" <<'UNIT'
+[Unit]
+Description=Hotte Lab Tools: firewall aliases that follow a DNS name
+
+[Timer]
+OnCalendar=*:0/5
+RandomizedDelaySec=30
+
+[Install]
+WantedBy=timers.target
+UNIT
+    systemctl daemon-reload
+    systemctl enable --now "${DNS_UNIT}.timer" >/dev/null 2>&1 && log_ok "DNS alias timer enabled (idle until used)." \
+        || log_warn "Could not enable ${DNS_UNIT}.timer."
+}
+remove_dns_timer() {
+    systemctl disable --now "${DNS_UNIT}.timer" >/dev/null 2>&1 || true
+    rm -f "/etc/systemd/system/${DNS_UNIT}.service" "/etc/systemd/system/${DNS_UNIT}.timer"
+    systemctl daemon-reload
+}
 remove_update_timer() {
     systemctl disable --now "${UC_UNIT}.timer" >/dev/null 2>&1 || true
     rm -f "/etc/systemd/system/${UC_UNIT}.service" "/etc/systemd/system/${UC_UNIT}.timer"
@@ -356,6 +391,7 @@ do_install() {
     restart_services
     restore_timers
     install_update_timer
+    install_dns_timer
 
     echo ""
     log_ok "Installation complete!"
@@ -410,6 +446,9 @@ do_uninstall() {
     cancel_rollbacks
     remove_update_timer
     log_ok "Daily update check timer removed."
+    remove_dns_timer
+    [[ -f /etc/pve/homelab-tools/dns-aliases.json ]] \
+        && log_warn "Firewall aliases no longer follow their DNS names; they keep the last address."
     log_info "Data in /etc/pve/homelab-tools/ and firewall rules were kept."
 
     systemctl restart pvedaemon.service pveproxy.service

@@ -154,6 +154,11 @@ __PACKAGE__->register_method({
             { subdir => 'plugin-docs' },
             { subdir => 'community-scripts' },
             { subdir => 'community-scripts-details' },
+            { subdir => 'cron-jobs' },
+            { subdir => 'cron-job' },
+            { subdir => 'dns-aliases' },
+            { subdir => 'dns-alias' },
+            { subdir => 'dns-alias-run' },
         ];
     },
 });
@@ -6467,7 +6472,7 @@ __PACKAGE__->register_method({
 # ################################################################
 
 # Keep in sync with install.sh PLUGIN_VERSION, metadata.json and PVE.homelab.version (00-HomelabCommon.js).
-our $PLUGIN_VERSION = '0.13.0';
+our $PLUGIN_VERSION = '0.14.0';
 
 my $UPDATE_REPO      = 'Hotte512/hotte-pve-tools';
 my $UPDATE_PACKAGE   = 'hotte-pve-tools';
@@ -8012,6 +8017,698 @@ __PACKAGE__->register_method({
         $msg .= ' Login protection NOT updated on: ' . join(', ', @failed)
             . ' - save its settings there again.' if @failed;
         return { success => 1, addresses => $list, message => $msg };
+    },
+});
+
+# ################################################################
+# MODULE: Scheduled Tasks (cron)
+# Overview of everything cron runs on this node (/etc/crontab, /etc/cron.d, cron.hourly/daily/...,
+# user crontabs) and of the systemd timers. Only the crontab of root can be changed here, and only by
+# root@pam (a cron command runs as root). Files of packages and of PVE are read-only.
+# Every change: digest check, 'crontab -n' syntax check, backup of the old crontab.
+# ################################################################
+
+my $CRON_SPOOL = '/var/spool/cron/crontabs';
+my $CRON_LOCK = '/run/lock/hotte-pve-tools-cron.lck';
+my $CRON_BACKUP_DIR = '/var/lib/pve-homelab-tools/cron-backup';
+my $CRON_BACKUP_KEEP = 20;
+my $CRON_OFF = '#disabled#'; # marker of a job switched off in the GUI
+my %CRON_SHORT = map { $_ => 1 } qw(@reboot @yearly @annually @monthly @weekly @daily @midnight @hourly);
+my %CRON_SHORT_FIELDS = ('@yearly' => '0 0 1 1 *', '@annually' => '0 0 1 1 *', '@monthly' => '0 0 1 * *',
+    '@weekly' => '0 0 * * 0', '@daily' => '0 0 * * *', '@midnight' => '0 0 * * *', '@hourly' => '0 * * * *');
+
+# One field -> { value => 1 }; undef if invalid.
+sub _cron_field {
+    my ($text, $min, $max, $names) = @_;
+    my %set;
+    foreach my $part (split(/,/, $text, -1)) {
+        my ($range, $step) = $part =~ m{^([^/]+)(?:/([0-9]{1,3}))?$} or return undef;
+        my ($from, $to);
+        if ($range eq '*') {
+            ($from, $to) = ($min, $max);
+        } else {
+            my ($a, $b) = lc($range) =~ /^([a-z0-9]+)(?:-([a-z0-9]+))?$/ or return undef;
+            return undef if defined($step) && !defined($b);
+            $b //= $a;
+            foreach ($a, $b) {
+                $_ = $names->{$_} if $names && exists($names->{$_});
+                return undef if !/^[0-9]{1,2}$/;
+            }
+            ($from, $to) = (int($a), int($b));
+        }
+        $step //= 1;
+        return undef if $step < 1 || $from < $min || $to > $max || $from > $to;
+        for (my $i = $from; $i <= $to; $i += $step) { $set{$i} = 1; }
+    }
+    return %set ? \%set : undef;
+}
+
+# Parsed schedule; undef if invalid. '@reboot' has no fields.
+sub _cron_schedule {
+    my ($text) = @_;
+    return { reboot => 1 } if $text eq '@reboot';
+    $text = $CRON_SHORT_FIELDS{$text} // $text;
+    my @f = split(/\s+/, $text);
+    return undef if @f != 5;
+    my ($i, $j) = (1, 0);
+    my %mon = map { $_ => $i++ } qw(jan feb mar apr may jun jul aug sep oct nov dec);
+    my %dow = map { $_ => $j++ } qw(sun mon tue wed thu fri sat);
+    my $s = { min => _cron_field($f[0], 0, 59), hour => _cron_field($f[1], 0, 23), dom => _cron_field($f[2], 1, 31),
+        mon => _cron_field($f[3], 1, 12, \%mon), dow => _cron_field($f[4], 0, 7, \%dow) };
+    return undef if grep { !$s->{$_} } qw(min hour dom mon dow);
+    $s->{dow}->{0} = 1 if $s->{dow}->{7};
+    # cron: if both day fields are restricted, one match is enough
+    $s->{any_day} = ($f[2] !~ /^\*/ && $f[4] !~ /^\*/) ? 1 : 0;
+    return $s;
+}
+
+# The next $count run times (epoch) after $now, local time.
+sub _cron_next {
+    my ($text, $count, $now) = @_;
+    my $s = _cron_schedule($text);
+    return [] if !$s || $s->{reboot};
+    $now //= time();
+    my @t = localtime($now);
+    my @hours = sort { $a <=> $b } keys %{ $s->{hour} };
+    my @mins = sort { $a <=> $b } keys %{ $s->{min} };
+    my @out;
+    for my $d (0 .. 3000) { # Feb 29 is at most 8 years away
+        my $noon = POSIX::mktime(0, 0, 12, $t[3] + $d, $t[4], $t[5], 0, 0, -1) // last;
+        my @day = localtime($noon);
+        next if !$s->{mon}->{ $day[4] + 1 };
+        my ($dom, $dow) = ($s->{dom}->{ $day[3] }, $s->{dow}->{ $day[6] });
+        next if !($s->{any_day} ? ($dom || $dow) : ($dom && $dow));
+        foreach my $h (@hours) {
+            foreach my $m (@mins) {
+                my $e = POSIX::mktime(0, $m, $h, $day[3], $day[4], $day[5], 0, 0, -1) // next;
+                next if $e <= $now || (localtime($e))[2] != $h; # past, or skipped by daylight saving
+                push @out, $e;
+                return \@out if @out >= $count;
+            }
+        }
+    }
+    return \@out;
+}
+
+# One line -> { schedule, user, command } or undef (comment, variable, empty, not understood)
+sub _cron_parse_line {
+    my ($line, $has_user) = @_;
+    return undef if $line =~ /^\s*(?:#|$)/ || $line =~ /^\s*["']?[A-Za-z_][A-Za-z0-9_]*["']?\s*=/;
+    my ($sched, $rest) = $line =~ /^\s*(\@[a-z]+|\S+\s+\S+\s+\S+\s+\S+\s+\S+)\s+(\S.*?)\s*$/ or return undef;
+    $sched =~ s/\s+/ /g;
+    return undef if $sched =~ /^\@/ && !$CRON_SHORT{$sched};
+    my $user = '';
+    if ($has_user) {
+        ($user, $rest) = $rest =~ /^(\S+)\s+(\S.*)$/ or return undef;
+    }
+    return { schedule => $sched, user => $user, command => $rest };
+}
+
+# Things to look at before a job runs unattended as root.
+sub _cron_hints {
+    my ($sched, $cmd) = @_;
+    my @h;
+    my $c = $cmd;
+    push @h, { level => 'error', text => 'The command can delete data or guests (rm -r, mkfs, dd, wipefs, destroy ...). Check paths and names twice.' }
+        if $c =~ m{\brm\s+(?:\S+\s+)*-\w*[rR]|\brm\s+--recursive|\bmkfs|\bdd\b.*\bof=|\bwipefs\b|\bsgdisk\b|\bshred\b|\b(?:zfs|zpool|qm|pct|pvesm)\s+(?:destroy|free)\b|\bfind\b.*-delete\b|\b(?:lvremove|vgremove|pvremove)\b};
+    push @h, { level => 'error', text => 'The command restarts or stops the host or guests.' }
+        if $c =~ m{\b(?:reboot|poweroff|halt|shutdown)\b|\b(?:qm|pct)\s+(?:stop|shutdown|reboot|reset)\b};
+    push @h, { level => 'error', text => 'The command runs code from the internet as root, without anybody looking at it.' }
+        if $c =~ m{\b(?:curl|wget)\b.*(?:\|\s*(?:sudo\s+)?(?:ba|da|z)?sh\b|\$\()|\$\(\s*(?:curl|wget)\b|<\(\s*(?:curl|wget)\b};
+    push @h, { level => 'warn', text => 'cron turns an unescaped % into a line break. Write \\% instead.' } if $c =~ /(?<!\\)%/;
+    my ($first) = $c =~ /^\s*([A-Za-z0-9._+-]+)(?:\s|$)/;
+    push @h, { level => 'warn', text => "'$first' is in /usr/sbin or /usr/local, which is not in the default PATH of cron. Use the full path." }
+        if defined($first) && !-x "/usr/bin/$first" && !-x "/bin/$first" && grep { -x "$_/$first" } qw(/usr/sbin /sbin /usr/local/bin /usr/local/sbin);
+    my $n = _cron_next($sched, 2);
+    push @h, { level => 'warn', text => 'The job runs every minute. If one run takes longer, runs overlap.' }
+        if @$n == 2 && $n->[1] - $n->[0] <= 60;
+    push @h, { level => 'warn', text => 'The schedule never matches a real date.' } if $sched ne '@reboot' && !@$n;
+    push @h, { level => 'info', text => 'Output of the command is mailed to root. Add >/dev/null 2>&1 or a log file if you do not want that.' }
+        if $c !~ />/;
+    return \@h;
+}
+
+sub _cron_text { # bytes -> characters for the JSON output
+    my ($b) = @_;
+    my $copy = $b;
+    return eval { Encode::decode('UTF-8', $copy, Encode::FB_CROAK()) } // $b;
+}
+
+# Crontab of root as 'crontab -l' prints it ('' if there is none)
+sub _cron_root_read {
+    my ($out, $err) = ('', '');
+    my $rc = run_command(['/usr/bin/crontab', '-u', 'root', '-l'], outfunc => sub { $out .= "$_[0]\n" },
+        errfunc => sub { $err .= "$_[0]\n" }, noerr => 1, timeout => 10);
+    die "Cannot read the crontab of root: $err\n" if $rc && $err !~ /no crontab for/;
+    return $out;
+}
+
+# Jobs of one crontab text. $opt: source, file, has_user, user, editable, hidden
+sub _cron_jobs_of {
+    my ($text, $opt) = @_;
+    my (@jobs, $nr, $comment);
+    foreach my $line (split(/\n/, $text)) {
+        $nr++;
+        my $l = $line;
+        my $enabled = 1;
+        $enabled = 0 if $opt->{editable} && $l =~ s/^\Q$CRON_OFF\E\s*//;
+        my $j = _cron_parse_line($l, $opt->{has_user});
+        if (!$j) {
+            $comment = $l =~ /^\s*#+\s*([^\s*#|].{0,200})/ ? $1 : undef; # not the ASCII art of /etc/crontab
+            next;
+        }
+        my $hide = $opt->{hidden} ? 1 : 0;
+        push @jobs, {
+            source => $opt->{source}, file => $opt->{file}, line => $nr, schedule => $j->{schedule},
+            user => $j->{user} || $opt->{user} || '', command => $hide ? '' : _cron_text($j->{command}),
+            hidden => $hide, enabled => $enabled, editable => $opt->{editable} ? 1 : 0,
+            description => $hide || !defined($comment) ? '' : _cron_text($comment),
+            next => $enabled ? (_cron_next($j->{schedule}, 1)->[0] // 0) : 0, note => $opt->{note} // '',
+        };
+        $comment = undef;
+    }
+    return @jobs;
+}
+
+__PACKAGE__->register_method({
+    name      => 'cron_jobs',
+    path      => 'cron-jobs',
+    method    => 'GET',
+    proxyto   => 'node',
+    protected => 1, # user crontabs are readable by root only
+    description => 'All cron jobs of the node and its systemd timers. Commands from files that are not world-readable '
+        . '(user crontabs) are only shown to root@pam.',
+    permissions => { check => ['perm', '/nodes/{node}', ['Sys.Audit']] },
+    parameters => { additionalProperties => 0, properties => { node => get_standard_option('pve-node') } },
+    returns => { type => 'object' },
+    code => sub {
+        my $root = (PVE::RPCEnvironment::get()->get_user() // '') eq 'root@pam' ? 1 : 0;
+        my $max = 256 * 1024;
+        my (@jobs, @errors);
+
+        my $rootcron = eval { _cron_root_read() };
+        push @errors, $@ if $@;
+        $rootcron //= '';
+        push @jobs, _cron_jobs_of($rootcron, { source => 'root', file => 'crontab -e (root)', user => 'root', editable => 1, hidden => !$root });
+
+        my @files = -f '/etc/crontab' ? (['/etc/crontab', 'system', '']) : ();
+        if (opendir(my $dh, '/etc/cron.d')) {
+            foreach my $n (sort readdir($dh)) {
+                next if $n =~ /^\./ || !-f "/etc/cron.d/$n";
+                push @files, ["/etc/cron.d/$n", 'system', $n =~ /^[A-Za-z0-9_-]+$/ ? '' : 'ignored by cron because of the file name'];
+            }
+            closedir($dh);
+        }
+        foreach my $f (@files) {
+            my $text = eval { file_get_contents($f->[0], $max) };
+            if ($@) { push @errors, "Cannot read $f->[0]"; next; }
+            my $mode = (stat($f->[0]))[2] // 0;
+            push @jobs, _cron_jobs_of($text, { source => $f->[1], file => $f->[0], has_user => 1, note => $f->[2],
+                hidden => !$root && !($mode & 04) });
+        }
+        if (opendir(my $dh, $CRON_SPOOL)) {
+            foreach my $n (sort readdir($dh)) {
+                next if $n eq 'root' || $n !~ /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/ || !-f "$CRON_SPOOL/$n";
+                my $text = eval { file_get_contents("$CRON_SPOOL/$n", $max) } // next;
+                push @jobs, _cron_jobs_of($text, { source => 'user', file => "crontab -e ($n)", user => $n, hidden => !$root });
+            }
+            closedir($dh);
+        }
+        foreach my $p (qw(hourly daily weekly monthly)) {
+            opendir(my $dh, "/etc/cron.$p") or next;
+            foreach my $n (sort readdir($dh)) {
+                next if $n =~ /^\./ || !-f "/etc/cron.$p/$n";
+                my $ok = $n =~ /^[A-Za-z0-9_-]+$/ && -x "/etc/cron.$p/$n";
+                push @jobs, { source => 'scripts', file => "/etc/cron.$p", line => 0, schedule => $p, user => 'root',
+                    command => _cron_text("/etc/cron.$p/$n"), hidden => 0, enabled => $ok ? 1 : 0, editable => 0,
+                    description => '', next => 0, note => $ok ? '' : 'not run: not executable, or a file name run-parts skips' };
+            }
+            closedir($dh);
+        }
+
+        my (@timers, $json);
+        eval {
+            run_command(['systemctl', 'list-timers', '--all', '--output=json'], outfunc => sub { $json .= $_[0] },
+                errfunc => sub {}, timeout => 15);
+            foreach my $t (@{ decode_json($json // '[]') }) {
+                push @timers, { unit => _cs_str($t->{unit}, 200), activates => _cs_str($t->{activates}, 200),
+                    next => int(($t->{next} // 0) / 1000000), last => int(($t->{last} // 0) / 1000000) };
+            }
+        };
+        push @errors, 'Cannot read the systemd timers' if $@;
+        my $active = eval { run_command(['systemctl', 'is-active', '--quiet', 'cron.service'], noerr => 1, timeout => 10,
+            outfunc => sub {}, errfunc => sub {}) };
+        return { jobs => \@jobs, timers => \@timers, digest => Digest::SHA::sha1_hex($rootcron), can_edit => $root,
+            cron_active => (defined($active) && $active == 0) ? 1 : 0, errors => [ map { s/\s+$//r } @errors ],
+            backup_dir => $CRON_BACKUP_DIR };
+    },
+});
+
+# Keep the newest backups only
+sub _cron_backup {
+    my ($text) = @_;
+    File::Path::make_path($CRON_BACKUP_DIR, { mode => 0700 }) if !-d $CRON_BACKUP_DIR;
+    # runs under $CRON_LOCK; the number keeps several changes within one second apart
+    my $base = "$CRON_BACKUP_DIR/root-" . strftime('%Y%m%d-%H%M%S', localtime());
+    my $n = 1;
+    $n++ while -e sprintf('%s-%03d', $base, $n);
+    my $file = sprintf('%s-%03d', $base, $n);
+    PVE::Tools::file_set_contents($file, $text, 0600);
+    opendir(my $dh, $CRON_BACKUP_DIR) or return $file;
+    my @old = sort map { /^(root-[0-9]{8}-[0-9]{6}-[0-9]{3})$/ ? $1 : () } readdir($dh);
+    closedir($dh);
+    while (@old > $CRON_BACKUP_KEEP) {
+        unlink("$CRON_BACKUP_DIR/" . shift(@old));
+    }
+    return $file;
+}
+
+__PACKAGE__->register_method({
+    name      => 'cron_job_change',
+    path      => 'cron-job',
+    method    => 'POST',
+    proxyto   => 'node',
+    protected => 1,
+    description => 'Add, change, switch on/off or delete a job in the crontab of root (root@pam only: the command runs as root). '
+        . 'preview=1 changes nothing and returns the lines, the next runs and hints.',
+    permissions => { check => ['perm', '/nodes/{node}', ['Sys.Modify']] },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            action => { type => 'string', enum => ['add', 'update', 'enable', 'disable', 'delete'] },
+            line => { type => 'integer', minimum => 1, maximum => 100000, optional => 1, description => 'Line of the job (not for add).' },
+            digest => { type => 'string', pattern => '[0-9a-f]{40}', description => 'Digest from cron-jobs; the call fails if the crontab changed since.' },
+            schedule => { type => 'string', maxLength => 200, optional => 1, description => 'Five cron fields or @reboot, @hourly, @daily, ...' },
+            command => { type => 'string', maxLength => 900, optional => 1 },
+            comment => { type => 'string', maxLength => 200, optional => 1, description => 'Comment line above a new job (add only).' },
+            preview => { type => 'boolean', optional => 1, default => 0 },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        _require_root_pam('change cron jobs');
+        my $action = $param->{action};
+
+        my $newjob;
+        if ($action eq 'add' || $action eq 'update') {
+            my ($sched, $cmd) = ($param->{schedule} // '', $param->{command} // '');
+            foreach ($sched, $cmd) { s/^\s+|\s+$//g; }
+            $sched =~ s/\s+/ /g;
+            die "Invalid schedule. Use five fields (minute hour day month weekday) or \@daily, \@reboot, ...\n"
+                if ($sched =~ /^\@/ && !$CRON_SHORT{$sched}) || !_cron_schedule($sched);
+            die "The command is missing.\n" if $cmd eq '';
+            die "The command must be one line without control characters.\n" if $cmd =~ /[\x00-\x1f\x7f]/;
+            $newjob = { schedule => $sched, command => $cmd, line => Encode::encode('UTF-8', "$sched $cmd") };
+        }
+        my $comment = $param->{comment} // '';
+        $comment =~ s/^[\s#]+|\s+$//g;
+        die "Invalid comment.\n" if $comment =~ /[\x00-\x1f\x7f]/;
+
+        my $change = sub {
+            my $old = _cron_root_read();
+            die "The crontab was changed in the meantime. Reload and try again.\n" if Digest::SHA::sha1_hex($old) ne $param->{digest};
+            my @lines = split(/\n/, $old);
+            my (@removed, @added);
+            my ($sched, $cmd) = $newjob ? ($newjob->{schedule}, $newjob->{command}) : ();
+            if ($action eq 'add') {
+                push @added, Encode::encode('UTF-8', "# $comment") if $comment ne '';
+                push @added, $newjob->{line};
+                push @lines, @added;
+            } else {
+                my $i = ($param->{line} // die "The line is missing.\n") - 1;
+                my $cur = $lines[$i] // die "No job in this line.\n";
+                my $off = $cur =~ /^\Q$CRON_OFF\E/ ? 1 : 0;
+                (my $plain = $cur) =~ s/^\Q$CRON_OFF\E\s*//;
+                my $job = _cron_parse_line($plain, 0) // die "No job in this line.\n";
+                ($sched, $cmd) = ($job->{schedule}, _cron_text($job->{command})) if !$newjob;
+                push @removed, $cur;
+                if ($action eq 'delete') {
+                    splice(@lines, $i, 1);
+                } else {
+                    my $l = $action eq 'update' ? $newjob->{line} : $plain;
+                    $off = 1 if $action eq 'disable';
+                    $off = 0 if $action eq 'enable';
+                    $lines[$i] = $off ? "$CRON_OFF $l" : $l;
+                    push @added, $lines[$i];
+                }
+            }
+            my $new = @lines ? join("\n", @lines) . "\n" : '';
+            my $res = { removed => [ map { _cron_text($_) } @removed ], added => [ map { _cron_text($_) } @added ],
+                next => ($action eq 'delete' || $action eq 'disable') ? [] : _cron_next($sched, 3),
+                hints => ($action eq 'delete' || $action eq 'disable') ? [] : _cron_hints($sched, $cmd) };
+
+            my $tmp = File::Temp->new(TEMPLATE => 'hotte-cron-XXXXXXXX', DIR => '/run', UNLINK => 1);
+            my $path = _untaint_re($tmp->filename, qr{/run/hotte-cron-[A-Za-z0-9_]+}, 'temporary file');
+            print $tmp $new;
+            close($tmp) or die "Cannot write the temporary file: $!\n";
+            my $err = '';
+            my $rc = run_command(['/usr/bin/crontab', '-u', 'root', '-n', $path], outfunc => sub {},
+                errfunc => sub { $err .= "$_[0] " }, noerr => 1, timeout => 10);
+            $err =~ s/\Q$path\E/crontab/g;
+            die "cron does not accept this: $err\n" if $rc;
+            return { %$res, preview => 1 } if $param->{preview};
+
+            $res->{backup} = _cron_backup($old) if $old ne '';
+            run_command(['/usr/bin/crontab', '-u', 'root', $path], outfunc => sub {}, errfunc => sub {}, timeout => 10);
+            die "The crontab was not saved as expected. Backup: " . ($res->{backup} // 'none') . "\n" if _cron_root_read() ne $new;
+            # no command in the log, it may contain a password
+            eval { PVE::Cluster::log_msg('notice', 'root@pam', "crontab of root changed in Hotte Lab Tools: $action") };
+            return $res;
+        };
+        my $res = PVE::Tools::lock_file($CRON_LOCK, 15, $change);
+        die $@ if $@;
+        return $res;
+    },
+});
+
+# ################################################################
+# MODULE: DNS Aliases
+# PVE firewall aliases only take addresses. An entry here ties a datacenter alias to a DNS name (e.g.
+# dyndns): a timer on every node resolves the names every 5 minutes and updates the alias when the
+# address changes. Rules use the alias as usual (dc/<alias>).
+#   /etc/pve/homelab-tools/dns-aliases.json  { node, entries: { alias: { host, family, private, ip, changed, error, error_since } } }
+# 'node' does the work (nodes may see different DNS answers); if it is offline another node takes over.
+# If a name does not resolve, the alias keeps its last address.
+# ################################################################
+
+my $DNS_FILE = "$PROXY_CONFIG_DIR/dns-aliases.json"; # the timer unit has this path in its condition
+my $DNS_MAX = 10;
+my $DNS_BUDGET = 20; # seconds for one run: the API answers within 30 s
+my $DNS_ALIAS_RE = qr/[A-Za-z][A-Za-z0-9_-]{1,63}/;
+
+# Re-checked on every read: the values go to commands and to the firewall configuration.
+sub _dns_config {
+    my $raw = _proxy_read_json($DNS_FILE);
+    my %entries;
+    my $src = ref($raw->{entries}) eq 'HASH' ? $raw->{entries} : {};
+    foreach my $k (sort keys %$src) {
+        my $e = $src->{$k};
+        my ($alias) = $k =~ /^($DNS_ALIAS_RE)$/ or next;
+        next if ref($e) ne 'HASH' || lc($alias) eq 'local_network';
+        my $host = eval { _dns_host($e->{host}) } // next;
+        my ($ip) = ($e->{ip} // '') =~ /^([0-9A-Fa-f.:]{2,45})$/;
+        my $num = sub { return ($_[0] // '') =~ /^([0-9]{1,12})$/ ? int($1) : 0 };
+        $entries{$alias} = { host => $host, family => ($e->{family} // '') eq 'ipv6' ? 'ipv6' : 'ipv4',
+            private => $e->{private} ? 1 : 0, ip => $ip // '', changed => $num->($e->{changed}),
+            error => _cs_str($e->{error}, 300), error_since => $num->($e->{error_since}) };
+        last if keys(%entries) >= $DNS_MAX;
+    }
+    return { node => _proxy_node_name($raw->{node}) // PVE::INotify::nodename(), entries => \%entries };
+}
+
+# Read-modify-write under the cluster lock; without entries the file goes away (and the timer stays idle).
+sub _dns_update_config {
+    my ($code) = @_;
+    my $res = PVE::Cluster::cfs_lock_domain($PROXY_LOCK_DOMAIN, 10, sub {
+        my $cfg = _dns_config();
+        my $before = JSON->new->canonical->encode($cfg);
+        my $r = $code->($cfg);
+        if (!%{ $cfg->{entries} }) {
+            unlink($DNS_FILE) if -f $DNS_FILE;
+        } elsif (!-f $DNS_FILE || JSON->new->canonical->encode($cfg) ne $before) {
+            mkdir($PROXY_CONFIG_DIR, 0755) if !-d $PROXY_CONFIG_DIR;
+            PVE::Tools::file_set_contents($DNS_FILE, JSON->new->canonical->pretty->encode($cfg));
+        }
+        return $r;
+    });
+    die $@ if $@;
+    return $res;
+}
+
+sub _dns_host {
+    my ($h) = @_;
+    $h = lc($h // '');
+    $h =~ s/\.$//;
+    my ($ok) = $h =~ /^((?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9]))$/;
+    die "Invalid DNS name (a full name such as home.example.org).\n" if !defined($ok) || length($ok) > 253;
+    return $ok;
+}
+
+# '' = usable, else the reason. A name must never open the firewall for a nonsense or (unless allowed) private address.
+sub _dns_bad_address {
+    my ($ip, $private) = @_;
+    if ($ip !~ /:/) {
+        my @o = split(/\./, $ip);
+        return 'not a usable address' if $o[0] == 0 || $o[0] == 127 || $o[0] >= 224 || ($o[0] == 169 && $o[1] == 254);
+        return 'a private address' if !$private && ($o[0] == 10 || ($o[0] == 172 && $o[1] >= 16 && $o[1] <= 31)
+            || ($o[0] == 192 && $o[1] == 168) || ($o[0] == 100 && $o[1] >= 64 && $o[1] <= 127));
+        return '';
+    }
+    my @b = unpack('C16', inet_pton(AF_INET6, $ip));
+    return '' if ($b[0] & 0xe0) == 0x20;                    # 2000::/3
+    return $private ? '' : 'a private address' if ($b[0] & 0xfe) == 0xfc; # fc00::/7
+    return 'not a usable address';
+}
+
+# Name -> sorted usable addresses; dies with the reason.
+sub _dns_resolve {
+    my ($host, $family, $private) = @_;
+    my %ips;
+    my $rc = run_command(['timeout', '-k', '1', '4', 'getent', $family eq 'ipv6' ? 'ahostsv6' : 'ahostsv4', $host],
+        outfunc => sub {
+            my ($ip) = $_[0] =~ /^([0-9A-Fa-f.:]+)\s/ or return;
+            my $v6 = $ip =~ /:/;
+            return if ($v6 ? 'ipv6' : 'ipv4') ne $family || $ip =~ /^::ffff:/i || !inet_pton($v6 ? AF_INET6 : AF_INET, $ip);
+            $ips{ lc($ip) } = 1;
+        }, errfunc => sub {}, noerr => 1, timeout => 8);
+    my $kind = $family eq 'ipv6' ? 'IPv6' : 'IPv4';
+    die "$host: the DNS server did not answer in time\n" if $rc == 124 || $rc == 137;
+    die "$host has no $kind address (or does not exist)\n" if !%ips;
+    my (@ok, $why);
+    foreach my $ip (sort keys %ips) {
+        my $bad = _dns_bad_address($ip, $private);
+        if ($bad) { $why = "$host points to $ip: $bad"; } else { push @ok, $ip; }
+    }
+    die "$why\n" if !@ok;
+    return \@ok;
+}
+
+sub _dns_fw_aliases {
+    require PVE::Firewall;
+    return PVE::Firewall::load_clusterfw_conf()->{aliases} // {};
+}
+
+# Files that use the datacenter alias in a rule or IP set.
+sub _dns_alias_refs {
+    my ($alias) = @_;
+    my @refs;
+    foreach my $f ($FW_CLUSTER_FILE, glob('/etc/pve/nodes/*/host.fw'), glob('/etc/pve/firewall/[0-9]*.fw')) {
+        my $text = -f $f ? eval { file_get_contents($f, 4 * 1024 * 1024) } // '' : '';
+        my ($n, $section) = (0, '');
+        foreach my $line (split(/\n/, $text)) {
+            if ($line =~ /^\s*\[([A-Za-z]+)/) { $section = lc($1); next; }
+            next if $section eq 'aliases' || $section eq 'options';
+            (my $l = $line) =~ s/#.*//;
+            $n++ if $l =~ m{(?:^|[\s,!])(?:dc/)?\Q$alias\E(?=[\s,]|$)}i;
+        }
+        push @refs, { file => $f =~ m{([^/]+/host\.fw|[^/]+)$} ? "$1" : 'firewall', count => $n } if $n;
+    }
+    return \@refs;
+}
+
+# One run: resolve, compare with the alias in PVE (not with our state: a restored or edited
+# cluster.fw heals itself), update. $force: this node takes over the work.
+sub _dns_run {
+    my ($force) = @_;
+    return { skipped => 'no entries' } if !-f $DNS_FILE;
+    return { skipped => 'no quorum' } if !PVE::Cluster::check_cfs_quorum(1);
+    my $cfg = _dns_config();
+    my $me = PVE::INotify::nodename();
+    if (!$force && $cfg->{node} ne $me) {
+        my $m = (PVE::Cluster::get_members() // {})->{ $cfg->{node} };
+        return { skipped => "node $cfg->{node} does it" } if $m && $m->{online};
+    }
+    my $deadline = time() + $DNS_BUDGET;
+    my $aliases = _dns_fw_aliases();
+    my (%result, @changed);
+    foreach my $alias (sort keys %{ $cfg->{entries} }) {
+        last if time() > $deadline - 8;
+        my $e = $cfg->{entries}->{$alias};
+        my $r = { host => $e->{host}, ip => $e->{ip}, error => '' };
+        eval {
+            my $cur = $aliases->{ lc($alias) } or die "the alias '$alias' does not exist in the Datacenter firewall any more\n";
+            my $ips = _dns_resolve($e->{host}, $e->{family}, $e->{private});
+            # several addresses: stay with the current one as long as it is in the answer
+            my ($ip) = grep { $_ eq lc($cur->{cidr} // '') } @$ips;
+            if (!defined($ip)) {
+                $ip = $ips->[0];
+                PVE::API2::Firewall::ClusterAliases->update_alias({ name => $cur->{name}, cidr => $ip });
+                push @changed, "$alias: $cur->{cidr} -> $ip";
+                eval { PVE::Cluster::log_msg('notice', 'root@pam', "firewall alias $alias ($e->{host}): $cur->{cidr} -> $ip") };
+            }
+            $r->{ip} = $ip;
+        };
+        if (my $err = $@) {
+            $err = "$err";
+            $err =~ s/\s+/ /g;
+            $err =~ s/ $//;
+            $r->{error} = _cs_str($err, 300);
+        }
+        $result{$alias} = $r;
+    }
+    _dns_update_config(sub {
+        my ($c) = @_;
+        $c->{node} = $me;
+        foreach my $alias (keys %result) {
+            my ($e, $r) = ($c->{entries}->{$alias}, $result{$alias});
+            next if !$e || $e->{host} ne $r->{host};
+            $e->{changed} = time() if $e->{ip} ne $r->{ip};
+            $e->{ip} = $r->{ip};
+            $e->{error_since} = $r->{error} ? ($e->{error_since} || time()) : 0;
+            $e->{error} = $r->{error};
+        }
+    });
+    return { changed => \@changed, failed => [ map { "$_: $result{$_}->{error}" } grep { $result{$_}->{error} } sort keys %result ] };
+}
+
+sub _dns_load_api { require PVE::API2::Firewall::Aliases; return 1; }
+
+__PACKAGE__->register_method({
+    name      => 'dns_aliases',
+    path      => 'dns-aliases',
+    method    => 'GET',
+    protected => 1,
+    description => 'Datacenter firewall aliases that follow a DNS name: configuration, current address, errors, usage.',
+    permissions => { check => ['perm', '/', ['Sys.Audit']] },
+    parameters => { additionalProperties => 0, properties => { node => get_standard_option('pve-node') } },
+    returns => { type => 'object' },
+    code => sub {
+        my $cfg = _dns_config();
+        my $aliases = _dns_fw_aliases();
+        my @list;
+        foreach my $alias (sort keys %{ $cfg->{entries} }) {
+            my $cur = $aliases->{ lc($alias) };
+            push @list, { alias => $alias, %{ $cfg->{entries}->{$alias} }, exists => $cur ? 1 : 0,
+                cidr => $cur ? "$cur->{cidr}" : '', refs => _dns_alias_refs($alias) };
+        }
+        my $timer = eval { run_command(['systemctl', 'is-active', '--quiet', 'hotte-pve-tools-dns.timer'], noerr => 1,
+            timeout => 10, outfunc => sub {}, errfunc => sub {}) };
+        my $fw = _fw_get_option(-f $FW_CLUSTER_FILE ? file_get_contents($FW_CLUSTER_FILE, 4 * 1024 * 1024) : '', 'enable') // '0';
+        return { entries => \@list, node => $cfg->{node}, this_node => PVE::INotify::nodename(), max => $DNS_MAX,
+            timer_active => (defined($timer) && $timer == 0) ? 1 : 0, firewall_enabled => $fw eq '1' ? 1 : 0,
+            other_aliases => [ map { { name => $_->{name}, cidr => $_->{cidr} } } map { $aliases->{$_} }
+                grep { my $n = $_; $n ne 'local_network' && !grep { lc($_) eq $n } keys %{ $cfg->{entries} } } sort keys %$aliases ] };
+    },
+});
+
+__PACKAGE__->register_method({
+    name      => 'dns_alias_add',
+    path      => 'dns-alias',
+    method    => 'POST',
+    protected => 1,
+    description => 'Tie a datacenter firewall alias to a DNS name. The name must resolve now. An existing alias is only '
+        . 'taken over with adopt=1. preview=1 changes nothing.',
+    permissions => { check => ['perm', '/', ['Sys.Modify']] },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            alias => { type => 'string', pattern => '[A-Za-z][A-Za-z0-9_-]{1,63}' },
+            host => { type => 'string', maxLength => 254, description => 'DNS name, e.g. home.example.org' },
+            family => { type => 'string', enum => ['ipv4', 'ipv6'], optional => 1, default => 'ipv4' },
+            private => { type => 'boolean', optional => 1, default => 0, description => 'Accept private addresses from DNS.' },
+            adopt => { type => 'boolean', optional => 1, default => 0, description => 'Take over an existing alias; its address is replaced.' },
+            preview => { type => 'boolean', optional => 1, default => 0 },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my $alias = $param->{alias};
+        die "'local_network' defines who may manage the hosts and cannot follow a DNS name.\n" if lc($alias) eq 'local_network';
+        my $host = _dns_host($param->{host});
+        my $family = $param->{family} // 'ipv4';
+        my $private = $param->{private} ? 1 : 0;
+        my $check = sub {
+            my ($cfg) = @_;
+            die "The alias '$alias' already follows a DNS name. Remove that entry first.\n"
+                if grep { lc($_) eq lc($alias) } keys %{ $cfg->{entries} };
+            die "At most $DNS_MAX names.\n" if keys(%{ $cfg->{entries} }) >= $DNS_MAX;
+        };
+        $check->(_dns_config());
+        my $ips = _dns_resolve($host, $family, $private);
+        my $cur = _dns_fw_aliases()->{ lc($alias) };
+        my ($ip) = grep { $cur && $_ eq lc($cur->{cidr} // '') } @$ips;
+        $ip //= $ips->[0];
+        my $res = { alias => $cur ? $cur->{name} : $alias, host => $host, ip => $ip, addresses => $ips, exists => $cur ? 1 : 0,
+            old => $cur ? "$cur->{cidr}" : '', refs => $cur ? _dns_alias_refs($alias) : [] };
+        return { %$res, preview => 1 } if $param->{preview};
+        die "The alias '$alias' already exists ($cur->{cidr}). Use adopt to take it over.\n" if $cur && !$param->{adopt};
+
+        _dns_load_api();
+        _dns_update_config(sub {
+            my ($cfg) = @_;
+            $check->($cfg);
+            if ($cur) {
+                PVE::API2::Firewall::ClusterAliases->update_alias({ name => $cur->{name}, cidr => $ip }) if lc($cur->{cidr}) ne $ip;
+            } else {
+                PVE::API2::Firewall::ClusterAliases->create_alias({ name => $alias, cidr => $ip, comment => "follows $host (Hotte Lab Tools)" });
+            }
+            $cfg->{node} = PVE::INotify::nodename() if !%{ $cfg->{entries} };
+            $cfg->{entries}->{ $res->{alias} } = { host => $host, family => $family, private => $private, ip => $ip,
+                changed => time(), error => '', error_since => 0 };
+        });
+        return $res;
+    },
+});
+
+__PACKAGE__->register_method({
+    name      => 'dns_alias_remove',
+    path      => 'dns-alias',
+    method    => 'DELETE',
+    protected => 1,
+    description => 'Stop following the DNS name. The alias stays with its last address unless remove-alias=1 '
+        . '(refused while a rule or IP set uses it).',
+    permissions => { check => ['perm', '/', ['Sys.Modify']] },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            alias => { type => 'string', pattern => '[A-Za-z][A-Za-z0-9_-]{1,63}' },
+            'remove-alias' => { type => 'boolean', optional => 1, default => 0 },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        my $alias = $param->{alias};
+        _dns_load_api();
+        _dns_update_config(sub {
+            my ($cfg) = @_;
+            die "No such entry.\n" if !$cfg->{entries}->{$alias};
+            if ($param->{'remove-alias'} && _dns_fw_aliases()->{ lc($alias) }) {
+                my $refs = _dns_alias_refs($alias);
+                die "The alias is still used in: " . join(', ', map { $_->{file} } @$refs) . ". Remove those rules first or keep the alias.\n" if @$refs;
+                PVE::API2::Firewall::ClusterAliases->remove_alias({ name => $alias });
+            }
+            delete $cfg->{entries}->{$alias};
+        });
+        return { success => 1 };
+    },
+});
+
+__PACKAGE__->register_method({
+    name      => 'dns_alias_run',
+    path      => 'dns-alias-run',
+    method    => 'POST',
+    protected => 1,
+    description => 'Resolve the names now and update changed aliases (called by the timer every 5 minutes). '
+        . 'Without force only the responsible node works.',
+    permissions => { check => ['perm', '/', ['Sys.Modify']] },
+    parameters => {
+        additionalProperties => 0,
+        properties => {
+            node => get_standard_option('pve-node'),
+            force => { type => 'boolean', optional => 1, default => 0, description => 'Run on this node, which then stays responsible.' },
+        },
+    },
+    returns => { type => 'object' },
+    code => sub {
+        my ($param) = @_;
+        _dns_load_api();
+        return _dns_run($param->{force});
     },
 });
 

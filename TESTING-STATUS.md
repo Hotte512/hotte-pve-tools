@@ -13,6 +13,25 @@ Thank you!
 
 ---
 
+## [0.14.0]
+
+Checked on: the author's single test host only (Proxmox VE 9.3.1, one node, no cluster, no production use).
+
+*Scheduled Tasks* was tried through the API and in the browser with a few harmless jobs: list, add, change, pause, resume,
+delete, wrong schedules, a crontab changed in between, warnings, both confirmations, backups, and an API token that is
+refused. The jobs themselves were not waited for. *DNS Aliases* was tried with invented names in the hosts file of the
+test host and one public name: create, address change through the timer, name gone (last address stays), private address refused,
+alias still used by a rule, remove. The firewall of the test host is switched off, so no real traffic was checked.
+
+Not checked at all yet - feedback especially welcome:
+- **DNS Aliases with a real dyndns name and the firewall switched on**: does the rule let you in after your address has changed?
+- **DNS Aliases in a cluster**: does another node take over when the responsible node is off?
+- DNS Aliases with IPv6 names.
+- **Scheduled Tasks** on hosts with many own jobs, crontabs of other users or unusual lines: is everything shown correctly?
+- Everything listed under 0.13.0 below that is still open.
+
+---
+
 ## [0.13.0]
 
 Checked on: the author's single test host only (Proxmox VE 9.3.1, one node, no cluster, no production use). A

@@ -6,7 +6,7 @@
  */
 Ext.ns('PVE.homelab');
 
-PVE.homelab.version = '0.13.0'; // keep in sync with install.sh PLUGIN_VERSION
+PVE.homelab.version = '0.14.0'; // keep in sync with install.sh PLUGIN_VERSION
 PVE.homelab.groupId = 'homelab';
 PVE.homelab.repoUrl = 'https://github.com/Hotte512/hotte-pve-tools';
 
@@ -38,12 +38,14 @@ PVE.homelab.overviewTools = [
     ['homelab-nat', 'fa-random', gettext('Port Forwarding'), gettext('NAT, 1:1 NAT, routing')],
     ['homelab-proxy', 'fa-exchange', gettext('Reverse Proxy'), gettext('NPMplus, proxy hosts')],
     ['homelab-firewall', 'fa-shield', gettext('Simple Firewall'), gettext('Presets and lockdown')],
+    ['homelab-dns', 'fa-globe', gettext('DNS Aliases'), gettext('Dyndns in firewall rules')],
     ['homelab-login', 'fa-user-secret', gettext('Login Protection'), gettext('fail2ban for login and SSH')],
     ['homelab-netwizard', 'fa-sitemap', gettext('Network Wizard'), gettext('Private network, NAT')],
     ['homelab-ips', 'fa-list', gettext('IP Overview'), gettext('Addresses of all guests')],
     ['homelab-certs', 'fa-certificate', gettext('Certificates'), gettext('Expiry at a glance')],
     ['homelab-disks', 'fa-heartbeat', gettext('Disk Health'), gettext('SMART and ZFS status')],
     ['homelab-singlenode', 'fa-cube', gettext('Single Node'), gettext('Quorum, HA services')],
+    ['homelab-cron', 'fa-clock-o', gettext('Scheduled Tasks'), gettext('Cron jobs and timers')],
     ['homelab-community-scripts', 'fa-download', gettext('Community Scripts'), gettext('Catalog, copy command')],
 ];
 

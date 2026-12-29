@@ -17,6 +17,7 @@ Smoke-Test 55/55, Beta-Kanal, Zählung an. **Ohne** die geplanten Prüfungen TES
 2026-12-10: **v0.12.2 war „latest“** (Nutzerwunsch, enthält 0.12.1, das nur als rc erschien).
 2026-12-28: **v0.13.0 final** (Nutzerwunsch, Code = rc8, keine Fehlermeldungen). Ungeprüft: NPMplus je Knoten im
 Cluster, Host-Backup-Restore/Prune/Verschlüsselung, NFS/SMB-Ausfall (TESTING-STATUS `[0.13.0]`).
+2026-12-29: **v0.14.0-rc1** (Nutzerwunsch): Tabs *Scheduled Tasks* (cron, TESTING 114) und *DNS Aliases* (DynDNS in Firewall-Aliasen, TESTING 115).
 2026-12-19: **v0.13.0-rc1** (Nutzerwunsch): ein NPMplus je Knoten neben dem clusterweiten (TESTING 107).
 2026-12-19: Discussion #2 (Trevor, will im nested 2-Node-Cluster testen, nannte PBS/Storage/Rollback ohne Details) →
 eigenes Review per Agenten, kleine Fixes als **0.13.0-rc2** (TESTING 108, CHANGELOG `[0.13.0]` *Fixed*). Nutzer hat
@@ -152,6 +153,8 @@ www/DiskHealth.js             Tab "Disk Health"
 www/Certificates.js           Tab "Certificates"
 www/BackupCoverage.js         Tab "Backup Coverage" (nur GUI: native /cluster/backup, included_volumes, Storage-Inhalte)
 www/CommunityScripts.js       Tab "Community Scripts" (Katalog, Befehl kopieren, Node-Shell öffnen)
+www/ScheduledTasks.js         Tab "Scheduled Tasks" (cron-Übersicht, Editor für die Crontab von root, systemd-Timer)
+www/DnsAliases.js             Tab "DNS Aliases" (Datacenter-Aliase folgen DNS-Namen)
 www/LoginProtection.js        Tab "Login Protection" (fail2ban: PVE-Login + SSH, Banns, Fehlversuche)
 templates/                    PVE-Notification-Templates (homelab-host-backup-*.hbs)
 packaging/debian/, build-deb.sh, .github/workflows/build.yml   .deb-Paket
@@ -191,6 +194,8 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | Plugin Update | `GET plugin-update` (Version + Cache, `force=1`, `channel`, `usage_ping`), `POST plugin-update` (Worker-Task `homelabupdate`, UPID), `POST plugin-update-channel` (`channel` stable\|beta, `usage_ping`, `auto_check`), `GET plugin-docs` (`doc` manual\|manual-de\|test-status) | Sys.Audit / **nur root@pam**; plugin-docs alle Nutzer |
 | My Addresses | `GET my-addresses` (+ `client_ip`), `POST my-addresses` | Sys.Audit / Sys.Modify auf `/` (protected) |
 | Login Protection | `GET/POST login-protection`, `POST login-protection-install` (Worker `homelabfail2ban`, UPID), `POST login-protection-unban` (protected, proxyto node) | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
+| Scheduled Tasks | `GET cron-jobs`, `POST cron-job` (add\|update\|enable\|disable\|delete, `preview`) (protected, proxyto node) | Sys.Audit / **nur root@pam** |
+| DNS Aliases | `GET dns-aliases`, `POST/DELETE dns-alias`, `POST dns-alias-run` (Timer) (protected) | Sys.Audit / Sys.Modify auf `/` |
 | Community Scripts | `GET community-scripts[?force=1][&source=index\|github]`, `GET community-scripts-details?type=&slug=` (beide protected, proxyto node, Cache 24 h bzw. 7 Tage) | Sys.Audit auf `/nodes/{node}` (Shell-Knopf im GUI: Sys.Console) |
 
 Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in eigenem LXC, Caddy komplett entfernt.
@@ -359,6 +364,22 @@ Login-Schutz (seit 2026-12-05, Nutzerwunsch, Block `# MODULE: Login Protection` 
 - Bekannte Grenze (akzeptiert): CT mit DHCP → seine aktuelle Live-IP steht auf der Ausnahmeliste.
 - Uninstall des Plugins lässt fail2ban + Dateien aktiv (wie NAT). Testhost hat fail2ban seit 2026-12-05.
 - Ideen: Benachrichtigung bei Bann (PVE::Notify), Lockdown-Quelle = Meine Adressen.
+
+Scheduled Tasks (seit 0.14.0, Nutzerwunsch „mit Schutz, doppelte Frage“):
+- Geschrieben wird **nur** die Crontab von root über `crontab -u root <datei>` (nie direkt in `/var/spool/cron`, nie
+  `/etc/crontab`/`cron.d`; `/etc/cron.d/vzdump` ist von PVE generiert), nur root@pam. Ablauf unter `$CRON_LOCK`: Digest (sha1 von `crontab -l`),
+  eigener Parser, `crontab -n`, Backup (max. 20), Schreiben, Gegenlesen. Aus = Präfix `#disabled# `. Befehle nie loggen (Passwörter).
+- Befehle aus nicht weltlesbaren Dateien nur für root@pam (`hidden`). Doppelter Schutz im GUI: Vorschau mit Pflicht-Häkchen (bei `level=error`
+  zusätzlich `root` tippen), dann Yes/No. `_cron_hints` erkennt nur typische Fälle, nie als Sicherheitsprüfung darstellen.
+
+DNS Aliases (seit 0.14.0, Nutzerwunsch):
+- PVE-Aliase und -Regeln nehmen nur Adressen (`parse_ip_or_cidr`) → `hotte-pve-tools-dns.timer` (5 Min, `ConditionPathExists` auf
+  `dns-aliases.json`, leer = Datei gelöscht) ruft `dns-alias-run`; geschrieben wird über `PVE::API2::Firewall::ClusterAliases` (Lock + Format von
+  PVE), verglichen mit dem echten Alias, nicht mit unserem Stand. Namensauflösung per `getent` (nimmt also auch `/etc/hosts`).
+- `node` in der Datei arbeitet, andere nur wenn er offline ist (`get_members`). Fehler → letzte Adresse bleibt. `_dns_bad_address`
+  lehnt Loopback/Link-Local/Multicast immer ab, private nur mit `private`. `local_network` nie (Lockdown).
+- `PVE::Firewall`/`PVE::API2::Firewall::Aliases` nur per Laufzeit-`require` (keine Stubs in der CI).
+- Ideen: Port-Forward-`sources` und „Meine Adressen“ mit DNS-Namen; Namen mit mehreren Adressen als IPSet.
 
 Weitere Regeln (seit 0.8.0):
 - **root@pam-only (Security-Audit 2026-12-04, 0.11.2):** Was praktisch Root auf dem Host gibt, prüft zusätzlich zur

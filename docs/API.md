@@ -860,6 +860,41 @@ pools: [{ name, health, size, alloc, free, frag, cap, scan, errors }], smartctl 
 `{ certificates: [{ source, name, domains, issuer, subject, notafter, days_left, file }], note }` — PVE certificates
 of all nodes, the cluster CA and NPMplus certificates (only on the node that runs the NPMplus CT, otherwise `note`).
 
+## Scheduled Tasks (cron)
+
+### `GET cron-jobs` — `Sys.Audit` on `/nodes/{node}`, protected, proxied
+Returns `jobs[]` (`source` root\|system\|user\|scripts, `file`, `line`, `schedule`, `user`, `command`, `hidden`, `enabled`,
+`editable`, `description`, `next` epoch, `note`), `timers[]` (`unit`, `activates`, `next`, `last`), `digest` (crontab of
+root), `can_edit`, `cron_active`, `backup_dir`, `errors[]`. Commands from files that are not world-readable are empty with
+`hidden` 1 unless the caller is root@pam.
+
+### `POST cron-job` — root@pam only (no API tokens), protected, proxied
+Changes the crontab of root. `action` add\|update\|enable\|disable\|delete, `digest` (from `cron-jobs`), `line` (not for
+add), `schedule`, `command`, `comment` (add only), `preview`. Returns `removed[]`, `added[]`, `next[]` (three runs),
+`hints[]` (`level` info\|warn\|error, `text`), `backup`. Jobs switched off are kept as `#disabled# <line>`.
+
+---
+
+## DNS Aliases
+
+Configuration: `/etc/pve/homelab-tools/dns-aliases.json` (cluster-wide). `hotte-pve-tools-dns.timer` calls `dns-alias-run` every
+5 minutes on every node; only the node named in the file works, another one takes over if it is offline.
+
+### `GET dns-aliases` — `Sys.Audit` on `/`, protected
+`entries[]` (`alias`, `host`, `family`, `private`, `ip`, `cidr` = value in the firewall, `changed`, `error`, `error_since`,
+`exists`, `refs[]`), `node`, `this_node`, `max`, `timer_active`, `firewall_enabled`, `other_aliases[]`.
+
+### `POST dns-alias` — `Sys.Modify` on `/`, protected
+`alias`, `host`, `family` ipv4\|ipv6, `private` (accept private addresses), `adopt` (take over an existing alias), `preview`.
+
+### `DELETE dns-alias` — `Sys.Modify` on `/`, protected
+`alias`, `remove-alias` (also delete the firewall alias; refused while it is used).
+
+### `POST dns-alias-run` — `Sys.Modify` on `/`, protected
+Resolve now. `force` = this node does it and stays responsible. Returns `changed[]`, `failed[]` or `skipped`.
+
+---
+
 ## Community Scripts
 
 ### `GET community-scripts` — `Sys.Audit` on `/nodes/{node}`, protected, proxied

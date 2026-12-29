@@ -88,6 +88,8 @@ api_get "/nat-status"
 api_get "/ip-overview"
 api_get "/disk-health"
 api_get "/certificates"
+api_get "/cron-jobs"            # not in the https_compare list: a token does not see all commands
+api_get "/dns-aliases"
 api_get "/community-scripts"   # not in the https_compare list: the cached/fetched fields differ between calls
 if [[ -f "/etc/pve/homelab-tools/host-backup/${NODE}.json" ]]; then
     api_get "/host-backup-snapshots"
@@ -174,7 +176,7 @@ if [[ $HTTPS -eq 1 ]]; then
             | perl -MJSON::PP -e 'local $/; print decode_json(<STDIN>)->{value}')" && [[ -n "$TOKEN_SECRET" ]]; then
         TOKEN_CREATED=1
         for ep in "" /storage-status /backup-status /single-node-status /firewall-overview /proxy-status \
-                /host-backup-status /nat-status /ip-overview /disk-health /certificates; do
+                /host-backup-status /nat-status /ip-overview /disk-health /certificates /dns-aliases; do
             https_compare "$ep"
         done
         # root@pam-only endpoints must refuse API tokens (tokens are never root@pam)

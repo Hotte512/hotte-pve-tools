@@ -35,6 +35,8 @@ Repository/package name: `hotte-pve-tools`. An independent project, not affiliat
 | [IP Overview](#-ip-overview-disk-health-certificates) | 0.8.0 | ✅ Active | All guest/host IPs, duplicate detection |
 | [Disk Health](#-ip-overview-disk-health-certificates) | 0.8.0 | ✅ Active | SMART + ZFS pool summary |
 | [Login Protection](#-ip-overview-disk-health-certificates) | 0.12.0 | 🆕 New | fail2ban for the PVE login (port 8006) and SSH: install, settings, banned addresses, failed logins |
+| [Scheduled Tasks](#-ip-overview-disk-health-certificates) | 0.14.0 | 🆕 New | All cron jobs and systemd timers with next run; edit the crontab of root with preview, warnings, two confirmations and backup |
+| [DNS Aliases](#-ip-overview-disk-health-certificates) | 0.14.0 | 🆕 New | Firewall aliases that follow a DNS name (dyndns), checked every 5 minutes |
 | [Certificates](#-ip-overview-disk-health-certificates) | 0.8.0 | ✅ Active | Expiry of PVE and NPMplus certificates |
 | [Backup Coverage](#-ip-overview-disk-health-certificates) | 0.12.0 | 🆕 New | Guests without backup job, only in disabled jobs, never backed up or with old backups |
 | Plugin update | 0.10.0 | ✅ Active | Update check against GitHub Releases + 1-click update of the .deb on the Overview page; channel *Stable* or *Beta (pre-releases)* |
@@ -413,6 +415,11 @@ For guests on a private bridge (e.g. `vmbr1` with `10.10.10.1/24`) behind one pu
   failed logins to the PVE GUI/API (port 8006, read from the pvedaemon journal) and SSH, never bans private networks,
   *my addresses* and the NPMplus container (optional settings), banned addresses with unban, failed logins of the
   last 24 hours. `GET`/`POST login-protection`, `POST login-protection-install`, `POST login-protection-unban`
+- **Scheduled Tasks** — all cron jobs (system files, user crontabs, `cron.daily` & co.) and systemd timers with the next
+  run. Only root@pam can change jobs, and only in the crontab of root: preview with the next runs and warnings, two
+  confirmations, automatic backup. `GET cron-jobs`, `POST cron-job`
+- **DNS Aliases** — the PVE firewall takes only addresses; this ties a datacenter alias to a DNS name (e.g. dyndns) and
+  updates it every 5 minutes. On DNS errors the last address stays. `GET dns-aliases`, `POST`/`DELETE dns-alias`
 
 ---
 
@@ -552,6 +559,8 @@ hotte-pve-tools/
     ├── DiskHealth.js           # ExtJS panel: Disk Health
     ├── Certificates.js         # ExtJS panel: Certificates
     ├── BackupCoverage.js       # ExtJS panel: Backup Coverage (GUI only)
+    ├── ScheduledTasks.js       # ExtJS panel: Scheduled Tasks (cron, timers)
+    ├── DnsAliases.js           # ExtJS panel: DNS Aliases (firewall aliases follow DNS names)
     ├── LoginProtection.js      # ExtJS panel: Login Protection (fail2ban)
     └── CommunityScripts.js     # ExtJS panel: Community Scripts catalog
 ```

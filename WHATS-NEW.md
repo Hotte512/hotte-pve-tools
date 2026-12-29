@@ -7,6 +7,18 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 
 ## [Unreleased]
 
+## [0.14.0] - unreleased (rc1)
+
+- **Scheduled Tasks: see what runs when.** A new tab lists all cron jobs of the node - with the schedule in plain words and
+  the next run - and the system timers. You can add, change, pause or delete jobs of root. Because these commands run
+  unattended as root, there are safeguards: only root@pam can do it, you see a preview with the next runs and warnings
+  (for example if a command deletes data), you confirm twice, and the old version is kept as a backup. Entries of the
+  system and of packages are only shown.
+- **DNS Aliases: use a dyndns name in firewall rules.** Proxmox VE firewall rules only accept addresses. Now you can tie a
+  firewall alias to a DNS name, for example your dyndns name at home. The plugin checks the name every 5 minutes and
+  updates the alias when the address changes; your rules simply use the alias. If the name cannot be resolved, the last
+  address stays. Please do not make such an alias your only way to the host.
+
 ## [0.13.0] - 2026-12-28
 
 - **One NPMplus per node, if you want.** Until now the Reverse Proxy tab managed one NPMplus for the whole cluster.

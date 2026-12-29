@@ -1,6 +1,6 @@
 # Handbuch — Hotte Lab Tools for Proxmox VE
 
-Benutzerhandbuch für das Plugin (Stand **v0.13.0**, Proxmox VE 9.x).
+Benutzerhandbuch für das Plugin (Stand **v0.14.0**, Proxmox VE 9.x).
 Technische Details: `README.md`, `docs/API.md`; Testablauf: `docs/TESTING.md`.
 
 > **Alpha-Version.** Bisher nur auf einem Testhost geprüft. Zuerst auf einem Testhost installieren, vorher ein
@@ -818,6 +818,58 @@ fail2ban arbeitet **pro Knoten**: im Cluster auf jedem Knoten einrichten, der vo
 Knoten nicht, nennt die Meldung ihn – dort einmal *Settings* speichern. Beim
 Deinstallieren des Plugins bleibt fail2ban mit diesen Einstellungen aktiv (entfernen: `apt remove fail2ban`).
 
+### 2.17 Scheduled Tasks (Cronjobs)
+
+![Scheduled Tasks](screenshots/scheduled-tasks.png)
+
+Zeigt alles, was auf diesem Knoten nach Zeitplan läuft: Cronjobs mit Zeitplan (auch in Worten), nächstem Lauf, Benutzer,
+Befehl und Quelle, darunter die systemd-Timer. Backup-Jobs der Gäste stehen unter *Datacenter → Backup*.
+
+**Was du ändern kannst:** nur die Crontab von root (dieselbe wie `crontab -e` in der Shell) und nur, wenn du als
+**root@pam** angemeldet bist. Einträge mit Schloss gehören dem System, Paketen oder anderen Benutzern; das Plugin ändert
+sie nie. Andere Benutzer sehen die Liste, aber keine Befehle aus Benutzer-Crontabs (darin können Passwörter stehen).
+
+**Add**, **Edit**, **Disable**/**Enable** und **Remove** laufen immer in zwei Schritten:
+
+1. **Vorschau:** zeigt die Zeilen, die sich ändern, die nächsten drei Läufe und Warnungen, z. B. wenn der Befehl Daten löscht, den
+   Host neu startet, Code aus dem Internet ausführt oder einen vollen Pfad braucht. *Continue* geht erst mit Häkchen; bei gefährlichen Befehlen
+   tippst du zusätzlich `root` ein.
+2. **Zweite Rückfrage** vor dem Speichern.
+
+Der Zeitplan hat fünf Felder: Minute, Stunde, Tag, Monat, Wochentag. Beispiele: `0 3 * * *` = täglich um 03:00,
+`*/15 * * * *` = alle 15 Minuten, `0 3 * * 0` = sonntags um 03:00, `@reboot` = bei jedem Start.
+
+> **Achtung:** Der Befehl läuft unbeaufsichtigt als root. Probiere ihn vorher in der Shell aus. Die Warnungen erkennen
+> nur typische Fälle; keine Warnung heißt nicht, dass ein Befehl harmlos ist.
+
+Vor jeder Änderung wird die alte Crontab in `/var/lib/pve-homelab-tools/cron-backup/` gesichert (die letzten 20).
+Zurückspielen: `crontab /var/lib/pve-homelab-tools/cron-backup/<datei>`.
+
+### 2.18 DNS Aliases (DynDNS in Firewall-Regeln)
+
+![DNS Aliases](screenshots/dns-aliases.png)
+
+Firewall-Regeln von Proxmox VE nehmen nur Adressen an, keine Namen. Hat dein Anschluss zu Hause eine wechselnde
+Adresse, verbindest du hier einen **Firewall-Alias** mit deinem DynDNS-Namen. Das Plugin prüft den Namen alle 5 Minuten
+und aktualisiert den Alias.
+
+1. **Add:** DNS-Name (z. B. `home.example.org`), Name des Alias (z. B. `home`), IPv4 oder IPv6. Die Vorschau zeigt die gefundene
+   Adresse. Wählst du einen vorhandenen Alias, wird seine Adresse ersetzt.
+2. Den Alias in einer Firewall-Regel verwenden: *Datacenter → Firewall → Add*, Feld *Source*: `dc/home`. Das geht auch bei Knoten und Gästen.
+
+Gut zu wissen:
+
+- Lässt sich der Name nicht auflösen, **bleibt die letzte Adresse**, und *Status* nennt den Grund.
+- Ein Alias enthält eine Adresse. Für IPv4 und IPv6 legst du zwei Aliase an. Hat ein Name mehrere Adressen, wird nur eine davon verwendet.
+- Nach einem Adresswechsel kann es ein paar Minuten dauern, bis du wieder hineinkommst (5 Minuten plus die Lebensdauer des DNS-Eintrags).
+  *Resolve now* prüft sofort.
+- Private Adressen werden abgelehnt, außer du erlaubst sie (nur für Namen aus deinem eigenen DNS-Server).
+- Der Alias `local_network` (Lockdown, 2.6) kann keinem Namen folgen, und Port-Weiterleitungen (2.9) nutzen keine Aliase.
+- **Remove** beendet nur die Aktualisierung; der Alias bleibt mit der letzten Adresse. Ohne Regeln kannst du ihn gleich mit löschen.
+
+> **Achtung:** Wer den DNS-Namen kontrolliert, bestimmt, welche Adresse deine Regeln durchlassen. Schütze dein DynDNS-Konto und
+> behalte einen zweiten Weg zum Host (VPN, Konsole des Hosters).
+
 ---
 
 ## 3. Betrieb im Cluster (z. B. 2 Knoten)
@@ -826,7 +878,7 @@ Deinstallieren des Plugins bleibt fail2ban mit diesen Einstellungen aktiv (entfe
   einem Knoten, sind die Tabs zwar sichtbar, aber die Aufrufe für diesen Knoten schlagen fehl.
   Ablauf: Ordner auf jeden Knoten kopieren und dort `bash install.sh install` ausführen.
 - **Tabs gelten pro Knoten.** *Network Storage*, *Backup Tasks*, *Single Node*, *Host Backup*, *Port Forwarding*,
-  *IP Overview*, *Disk Health* und *Login Protection* (seit 0.11.2 auch die Gäste-Liste in *Simple Firewall*) zeigen und ändern nur den Knoten, den du links ausgewählt hast (die Anfrage wird an
+  *IP Overview*, *Disk Health*, *Scheduled Tasks* und *Login Protection* (seit 0.11.2 auch die Gäste-Liste in *Simple Firewall*) zeigen und ändern nur den Knoten, den du links ausgewählt hast (die Anfrage wird an
   diesen Knoten weitergeleitet, dort muss das Plugin also auch installiert sein). Host-Backups und Port-Weiterleitungen
   richtest du je Knoten einzeln ein.
 - **Firewall-Presets** gelten wahlweise für den ganzen Cluster (`cluster.fw`) oder nur für einen Knoten (`host.fw`).
@@ -861,6 +913,9 @@ Deinstallieren des Plugins bleibt fail2ban mit diesen Einstellungen aktiv (entfe
 | `/var/lib/pve-homelab-tools/rollback/<id>/` | Sicherung einer Änderung, die auf *Keep changes* wartet, mit `revert.sh` (pro Knoten, wird nach Bestätigung gelöscht) |
 | `/etc/pve/homelab-tools/login-protection/<knoten>.json` | Einstellungen des Login-Schutzes |
 | `/etc/fail2ban/filter.d/hotte-pve.conf`, `/etc/fail2ban/jail.d/zz-hotte-pve-tools.conf` | erzeugte fail2ban-Konfiguration (pro Knoten) |
+| `/etc/pve/homelab-tools/dns-aliases.json` | Firewall-Aliase, die einem DNS-Namen folgen |
+| `/etc/systemd/system/hotte-pve-tools-dns.timer` | prüft diese Namen alle 5 Minuten (pro Knoten) |
+| `/var/lib/pve-homelab-tools/cron-backup/` | alte Fassungen der Crontab von root (letzte 20, pro Knoten) |
 | `/var/cache/hotte-pve-tools/community-scripts-index.json` | Zwischenspeicher des Community-Scripts-Index (24 h, kann gelöscht werden; pro Knoten) |
 | `/var/cache/hotte-pve-tools/community-scripts-github.json` | Zwischenspeicher der GitHub-Dateiliste (24 h, kann gelöscht werden; pro Knoten) |
 | `/var/cache/hotte-pve-tools/community-scripts-details/` | Zwischenspeicher der Skript-Angaben von GitHub (7 Tage, kann gelöscht werden; pro Knoten) |

@@ -2,7 +2,7 @@
     "name": "hotte-pve-tools",
     "display_name": "Hotte Lab Tools for Proxmox VE",
     "internal_id": "pve-homelab-tools",
-    "version": "0.13.0",
+    "version": "0.14.0",
     "description": "HomeLab convenience tools for Proxmox VE single-node and small cluster setups",
     "author": "HomeLab Community",
     "license": "AGPL-3.0-or-later",
@@ -90,6 +90,18 @@
             "id": "login-protection",
             "name": "Login Protection",
             "description": "fail2ban for the Proxmox VE login and SSH: install, settings, bans, failed logins",
+            "enabled": true
+        },
+        {
+            "id": "scheduled-tasks",
+            "name": "Scheduled Tasks",
+            "description": "Cron jobs and systemd timers of the node; edit the crontab of root with preview, hints and backup",
+            "enabled": true
+        },
+        {
+            "id": "dns-aliases",
+            "name": "DNS Aliases",
+            "description": "Datacenter firewall aliases that follow a DNS name (dyndns), updated every 5 minutes",
             "enabled": true
         }
     ]

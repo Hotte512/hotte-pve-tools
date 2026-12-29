@@ -2,7 +2,7 @@
 
 *Deutsche Fassung: [HANDBUCH.md](HANDBUCH.md)*
 
-User manual for the plugin (as of **v0.13.0**, Proxmox VE 9.x).
+User manual for the plugin (as of **v0.14.0**, Proxmox VE 9.x).
 Technical details: `README.md`, `docs/API.md`; test procedure: `docs/TESTING.md`.
 
 > **Alpha version.** So far only checked on one test host. Install it on a test host first, make a backup/snapshot
@@ -808,6 +808,56 @@ fail2ban works **per node**: in a cluster, set it up on every node that can be r
 node, the message names it – save *Settings* there once. When you
 uninstall the plugin, fail2ban stays active with these settings (to remove it: `apt remove fail2ban`).
 
+### 2.17 Scheduled Tasks (cron jobs)
+
+![Scheduled Tasks](screenshots/scheduled-tasks.png)
+
+Shows everything that runs by schedule on this node: cron jobs with schedule (also in plain words), next run, user, command
+and source, and below the systemd timers. You find backup jobs of guests under *Datacenter → Backup*.
+
+**What you can change:** only the crontab of root (the same as `crontab -e` in the shell), and only when logged in as
+**root@pam**. Entries with a lock belong to the system, to packages or to other users; the plugin never changes them.
+Other users see the list, but no commands from user crontabs (they may contain passwords).
+
+**Add**, **Edit**, **Disable**/**Enable**, **Remove** always work in two steps:
+
+1. **Preview:** shows the lines that change, the next three runs and warnings, e.g. if the command deletes data, restarts the host,
+   runs code from the internet or needs a full path. *Continue* needs the check mark; for dangerous commands you also type `root`.
+2. **Second question** before saving.
+
+The schedule has five fields: minute, hour, day, month, weekday. Examples: `0 3 * * *` = every day at 03:00,
+`*/15 * * * *` = every 15 minutes, `0 3 * * 0` = Sundays at 03:00, `@reboot` = at every start.
+
+> **Caution:** the command runs unattended as root. Try it in the shell first. The warnings only recognize typical cases;
+> no warning does not mean that a command is harmless.
+
+Before each change the old crontab is saved in `/var/lib/pve-homelab-tools/cron-backup/` (the last 20). Restore:
+`crontab /var/lib/pve-homelab-tools/cron-backup/<file>`.
+
+### 2.18 DNS Aliases (dyndns in firewall rules)
+
+![DNS Aliases](screenshots/dns-aliases.png)
+
+Firewall rules of Proxmox VE only accept addresses, no names. If your connection at home has a changing address,
+tie a **firewall alias** to your dyndns name here. Every 5 minutes the plugin checks the name and updates the alias.
+
+1. **Add:** DNS name (e.g. `home.example.org`), name of the alias (e.g. `home`), IPv4 or IPv6. The preview shows
+   the address found. If you choose an existing alias, its address is replaced.
+2. Use the alias in a firewall rule: *Datacenter → Firewall → Add*, field *Source*: `dc/home`. This also works for nodes and guests.
+
+Good to know:
+
+- If the name cannot be resolved, the **last address stays** and *Status* shows the reason.
+- An alias holds one address. For IPv4 and IPv6 create two aliases. If a name has several addresses, only one of them is used.
+- After a change of address it can take a few minutes until you get in again (5 minutes plus the lifetime of the DNS entry). *Resolve now* checks
+  immediately.
+- Private addresses are refused unless you allow them (only for names of your own DNS server).
+- The alias `local_network` (Lockdown, 2.6) cannot follow a name, and port forwards (2.9) do not use aliases.
+- **Remove** only ends the updating; the alias stays with its last address. Without rules you can delete it as well.
+
+> **Caution:** whoever controls the DNS name decides which address your rules allow. Protect your dyndns account, and keep
+> a second way to the host (VPN, console of the hoster).
+
 ---
 
 ## 3. Operation in a cluster (e.g. 2 nodes)
@@ -816,7 +866,7 @@ uninstall the plugin, fail2ban stays active with these settings (to remove it: `
   a node, the tabs are visible, but the calls for this node fail.
   Procedure: copy the folder to every node and run `bash install.sh install` there.
 - **Tabs apply per node.** *Network Storage*, *Backup Tasks*, *Single Node*, *Host Backup*, *Port Forwarding*,
-  *IP Overview*, *Disk Health* and *Login Protection* (since 0.11.2 also the guest list in *Simple Firewall*) show and change only the node you selected on the left (the request is forwarded to
+  *IP Overview*, *Disk Health*, *Scheduled Tasks* and *Login Protection* (since 0.11.2 also the guest list in *Simple Firewall*) show and change only the node you selected on the left (the request is forwarded to
   this node, so the plugin must be installed there too). You set up host backups and port forwards
   for each node separately.
 - **Firewall presets** apply either to the whole cluster (`cluster.fw`) or only to one node (`host.fw`).
@@ -851,6 +901,9 @@ uninstall the plugin, fail2ban stays active with these settings (to remove it: `
 | `/var/lib/pve-homelab-tools/rollback/<id>/` | backup of a change that is waiting for *Keep changes*, with `revert.sh` (per node, deleted after confirmation) |
 | `/etc/pve/homelab-tools/login-protection/<node>.json` | settings of the login protection |
 | `/etc/fail2ban/filter.d/hotte-pve.conf`, `/etc/fail2ban/jail.d/zz-hotte-pve-tools.conf` | generated fail2ban configuration (per node) |
+| `/etc/pve/homelab-tools/dns-aliases.json` | firewall aliases that follow a DNS name |
+| `/etc/systemd/system/hotte-pve-tools-dns.timer` | checks these names every 5 minutes (per node) |
+| `/var/lib/pve-homelab-tools/cron-backup/` | old versions of the crontab of root (last 20, per node) |
 | `/var/cache/hotte-pve-tools/community-scripts-index.json` | cache of the Community Scripts index (24 h, can be deleted; per node) |
 | `/var/cache/hotte-pve-tools/community-scripts-github.json` | cache of the GitHub file list (24 h, can be deleted; per node) |
 | `/var/cache/hotte-pve-tools/community-scripts-details/` | cache of the script details read from GitHub (7 days, can be deleted; per node) |
