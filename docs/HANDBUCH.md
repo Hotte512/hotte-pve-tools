@@ -217,6 +217,10 @@ diese Zahlen sind öffentlich (GitHub-API). Wer keinerlei Verbindung möchte, sc
   etwa 10 Sekunden warten, dann Browser neu laden (Strg+Shift+R) und auf der Übersicht die Version prüfen.
   Beim Update **auf** 0.11.2 (noch mit dem alten Update-Code) endet der Task rot mit „TASK ERROR … received
   interrupt“ – das ist dort erwartet, die Installation läuft im Hintergrund fertig.
+- **„An earlier package installation ... was interrupted“** – ein früheres System-Update auf diesem Knoten wurde
+  abgebrochen. Bis es abgeschlossen ist, installiert apt nichts, auch keine PVE-Updates. Per SSH anmelden (nicht über die
+  Web-Shell), nicht neu starten, `dpkg --configure -a` ausführen, dann das Update erneut starten. Meldet das Plugin, dass
+  gerade eine andere Installation läuft, einfach warten, bis sie fertig ist.
 - **Cluster:** ein Update gilt nur für den ausgewählten Knoten (steht beim Darüberfahren über den Update-Status). Auf jedem
   Knoten einzeln aktualisieren.
 

@@ -217,6 +217,10 @@ overview or press *Check now*.
   wait about 10 seconds, then reload the browser (Ctrl+Shift+R) and check the version on the overview.
   When updating **to** 0.11.2 (still with the old update code), the task ends in red with "TASK ERROR … received
   interrupt" – this is expected there, the installation finishes in the background.
+- **"An earlier package installation ... was interrupted"** – an earlier system update on this node was cut off, and
+  until it is completed apt installs nothing (no PVE updates either). Log in with SSH (not the web shell), do not
+  reboot, run `dpkg --configure -a`, then start the update again. If it says that another installation is running,
+  just wait until it has finished.
 - **Cluster:** an update only applies to the selected node (shown when you hover over the update status). Update each
   node separately.
 

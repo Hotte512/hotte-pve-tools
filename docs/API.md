@@ -1101,7 +1101,8 @@ or a different checksum), verifies with
 `dpkg-deb -f` that `Package` = `hotte-pve-tools`, `Version` = release version (tag `1.2.0-rc1` = package `1.2.0~rc1`) and `Architecture` = `all`, then runs
 `apt-get install -y` with `DEBIAN_FRONTEND=noninteractive` and `NONINTERACTIVE=1`. The package's `postinst` runs the
 installer and restarts `pvedaemon`/`pveproxy`. Refused (error before the task starts) when the plugin was installed
-with `install.sh`. Applies to the addressed node only. The checksum detects broken or swapped downloads; it comes from the same
+with `install.sh`, or when `apt-get check` fails (since 0.14.0-rc3: interrupted dpkg, apt/dpkg running, broken
+dependencies; the message says what to do, nothing is downloaded). Applies to the addressed node only. The checksum detects broken or swapped downloads; it comes from the same
 GitHub release, so it is no signature.
 
 ---

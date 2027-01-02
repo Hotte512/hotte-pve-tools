@@ -6576,6 +6576,7 @@ __PACKAGE__->register_method({
             . "Download the new version from https://github.com/$UPDATE_REPO/releases and run 'bash install.sh install', "
             . "or install the .deb package once - later updates then work from the GUI.\n"
             if $pre->{install_method} ne 'deb';
+        _check_apt_ready($node);
 
         my $worker = sub {
             my $upid = shift;
@@ -6797,6 +6798,40 @@ sub _plugin_install_method {
             outfunc => sub { $status .= $_[0]; }, errfunc => sub {}, noerr => 1, timeout => 10);
     };
     return $status =~ /ok installed/ ? 'deb' : 'manual';
+}
+
+# Message for the output of a failed 'apt-get check' (LC_ALL=C).
+sub _apt_problem {
+    my ($out, $node) = @_;
+    if ($out =~ /dpkg was interrupted/) {
+        return "An earlier package installation or system update on node '$node' was interrupted, so apt cannot install "
+            . "anything there. Nothing was downloaded or changed. Log in to the node with SSH (not the web shell, it can "
+            . "disconnect), do not reboot before this is repaired, and run: dpkg --configure -a - then start the update again.";
+    }
+    if ($out =~ /Could not get lock|Unable to (?:acquire|lock)/) {
+        return "Another package installation or system update is running on node '$node'. Nothing was downloaded or "
+            . "changed. Wait until it has finished, then start the update again.";
+    }
+    $out =~ s/\s+/ /g;
+    return "apt reports a problem with the packages on node '$node', please repair it first. Nothing was downloaded or "
+        . "changed. Message of apt: " . substr($out, 0, 500);
+}
+
+# Before an update: would apt install anything at all? 'apt-get check' takes the same locks as an installation and
+# fails for an interrupted dpkg, a running apt/dpkg and broken dependencies. It changes no packages.
+sub _check_apt_ready {
+    my ($node) = @_;
+    my $out = '';
+    my $add = sub { $out .= "$_[0]\n" if length($out) < 4000; };
+    my $rc = eval {
+        run_command(['/usr/bin/env', 'LC_ALL=C', 'apt-get', 'check', '-qq'],
+            outfunc => $add, errfunc => $add, noerr => 1, timeout => 20);
+    };
+    if (my $err = $@) {
+        warn "apt-get check before the plugin update failed: $err"; # the installation itself reports problems too
+        return;
+    }
+    die _apt_problem($out, $node) . "\n" if $rc;
 }
 
 sub _plugin_installed_version {
