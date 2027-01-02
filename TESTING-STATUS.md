@@ -28,8 +28,8 @@ took over the DNS Aliases when the responsible one was off (with 2 nodes only af
 The problems found there are corrected in rc2. On the test host all tabs, two *Add* dialogs and a sample preview window were looked at
 in the dark theme, some also in the light one; the message for an older plugin version was simulated.
 
-The new check before a plugin update (rc3) was tried with a simulated interrupted installation and a simulated running one,
-not yet with a click on *Update* on a host that really has this problem.
+The new check before a plugin update (rc3) was tried in the browser while another program held the package lock (clear message,
+nothing installed), followed by a normal update. The interrupted installation was only simulated with a copy of the package database.
 
 Not checked at all yet - feedback especially welcome:
 - **DNS Aliases with a real dyndns name and the firewall switched on**: does the rule let you in after your address has changed?

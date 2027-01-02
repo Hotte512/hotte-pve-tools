@@ -6806,7 +6806,7 @@ sub _apt_problem {
     if ($out =~ /dpkg was interrupted/) {
         return "An earlier package installation or system update on node '$node' was interrupted, so apt cannot install "
             . "anything there. Nothing was downloaded or changed. Log in to the node with SSH (not the web shell, it can "
-            . "disconnect), do not reboot before this is repaired, and run: dpkg --configure -a - then start the update again.";
+            . "disconnect), do not reboot before this is repaired, and run 'dpkg --configure -a'. Then start the update again.";
     }
     if ($out =~ /Could not get lock|Unable to (?:acquire|lock)/) {
         return "Another package installation or system update is running on node '$node'. Nothing was downloaded or "

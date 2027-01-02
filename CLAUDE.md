@@ -19,7 +19,7 @@ Smoke-Test 55/55, Beta-Kanal, Zählung an. **Ohne** die geplanten Prüfungen TES
 Cluster, Host-Backup-Restore/Prune/Verschlüsselung, NFS/SMB-Ausfall (TESTING-STATUS `[0.13.0]`).
 2026-12-29: **v0.14.0-rc1** (Nutzerwunsch): Tabs *Scheduled Tasks* (cron, TESTING 114) und *DNS Aliases* (DynDNS in Firewall-Aliasen, TESTING 115).
 2027-01-02: **v0.14.0-rc2** nach Issues 3-5 (Trevor, 2-Knoten-Cluster): dunkles Theme, `proxyto` bei DNS Aliases, `errText` (TESTING 116).
-**rc3** (in Arbeit, nicht veröffentlicht; Anlass: abgebrochenes System-Update auf einem Live-Knoten): `_check_apt_ready` (`apt-get check`) vor dem Update-Task (TESTING 117).
+**rc3** (2027-01-02, Anlass: abgebrochenes System-Update auf einem Live-Knoten): `_check_apt_ready` (`apt-get check`) vor dem Update-Task (TESTING 117).
 **Beim finalen 0.14.0** (Nutzer-OK 2026-12-29): README-Modultabelle (nach Version sortiert) *Login Protection* und *Backup Coverage*
 von „New“ auf „Active“ setzen, Installationsbefehle in README/HANDBUCH/MANUAL auf 0.14.0.
 2026-12-19: **v0.13.0-rc1** (Nutzerwunsch): ein NPMplus je Knoten neben dem clusterweiten (TESTING 107).
