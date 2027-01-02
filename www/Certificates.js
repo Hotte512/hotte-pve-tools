@@ -40,7 +40,7 @@ Ext.define('PVE.homelab.CertificatesPanel', {
             renderer: function(v, meta) {
                 if (v === undefined || v === null) { return '-'; }
                 var color = v < 0 ? '#e74c3c' : (v < 14 ? '#e74c3c' : (v < 30 ? '#e67e22' : '#27ae60'));
-                if (v < 14) { meta.tdStyle = 'background: #ffeaea;'; }
+                if (v < 14) { meta.tdStyle = 'background: rgba(231,76,60,0.14);'; }
                 return '<span style="color: ' + color + '; font-weight: bold;">' + (v < 0 ? gettext('expired') : v) + '</span>';
             },
         },
@@ -49,7 +49,7 @@ Ext.define('PVE.homelab.CertificatesPanel', {
     tbar: [
         { text: gettext('Refresh'), iconCls: 'fa fa-refresh', handler: 'onRefresh' },
         '->',
-        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #666;' },
+        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #888;' },
     ],
 
     dockedItems: [
@@ -78,7 +78,7 @@ Ext.define('PVE.homelab.CertificatesPanel', {
                     view.down('#statusBar').setHtml('');
                 },
                 failure: function(response) {
-                    view.down('#statusBar').setHtml(PVE.homelab.resultHtml(false, response.htmlStatus));
+                    view.down('#statusBar').setHtml(PVE.homelab.resultHtml(false, PVE.homelab.errText(response)));
                 },
             });
         },

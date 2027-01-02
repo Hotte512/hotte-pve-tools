@@ -186,7 +186,7 @@ Ext.define('PVE.homelab.BackupForceStopPanel', {
             xtype: 'component',
             itemId: 'statusText',
             html: '',
-            style: 'padding-right: 10px; color: #666;',
+            style: 'padding-right: 10px; color: #888;',
         },
     ],
 
@@ -325,7 +325,7 @@ Ext.define('PVE.homelab.BackupForceStopPanel', {
                         '<span style="color: #e74c3c;">' +
                         '<i class="fa fa-times"></i> ' +
                         gettext('Error') + ': ' +
-                        Ext.htmlEncode(response.htmlStatus) + '</span>'
+                        Ext.htmlEncode(PVE.homelab.errText(response)) + '</span>'
                     );
                 },
             });

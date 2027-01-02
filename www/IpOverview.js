@@ -82,7 +82,7 @@ Ext.define('PVE.homelab.IpOverviewPanel', {
             text: gettext('Duplicate'), dataIndex: 'duplicate', width: 140,
             renderer: function(v, meta) {
                 if (!v) { return ''; }
-                meta.tdStyle = 'background: #ffeaea;';
+                meta.tdStyle = 'background: rgba(231,76,60,0.14);';
                 return '<span style="color: #e74c3c;"><i class="fa fa-exclamation-triangle"></i> ' + Ext.htmlEncode(v) + '</span>';
             },
         },
@@ -92,7 +92,7 @@ Ext.define('PVE.homelab.IpOverviewPanel', {
     tbar: [
         { text: gettext('Refresh'), iconCls: 'fa fa-refresh', handler: 'onRefresh' },
         '->',
-        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #666;' },
+        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #888;' },
     ],
 
     dockedItems: [
@@ -130,7 +130,7 @@ Ext.define('PVE.homelab.IpOverviewPanel', {
                     view.down('#statusBar').setHtml('');
                 },
                 failure: function(response) {
-                    view.down('#statusBar').setHtml(PVE.homelab.resultHtml(false, response.htmlStatus));
+                    view.down('#statusBar').setHtml(PVE.homelab.resultHtml(false, PVE.homelab.errText(response)));
                 },
             });
         },

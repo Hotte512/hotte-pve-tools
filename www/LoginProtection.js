@@ -42,7 +42,7 @@ Ext.define('PVE.homelab.LoginProtectionPanel', {
                     },
                     failure: function(response) {
                         if (view.destroyed) return;
-                        view.down('#statusBar').setHtml(PVE.homelab.resultHtml(false, response.htmlStatus));
+                        view.down('#statusBar').setHtml(PVE.homelab.resultHtml(false, PVE.homelab.errText(response)));
                     },
                 });
             };
@@ -101,10 +101,10 @@ Ext.define('PVE.homelab.LoginProtectionPanel', {
                 if (cfg.forwards) {
                     scope.push(gettext('forwarded traffic'));
                 }
-                hints.push('<div style="color: #666; margin-top: 6px;">' + Ext.htmlEncode(
+                hints.push('<div style="color: #888; margin-top: 6px;">' + Ext.htmlEncode(
                     Ext.String.format(gettext('A ban blocks: {0}.'), scope.join(' + '))) + '</div>');
             }
-            hints.push('<div style="color: #666; margin-top: 6px;">' + Ext.htmlEncode(gettext(
+            hints.push('<div style="color: #888; margin-top: 6px;">' + Ext.htmlEncode(gettext(
                 'Locked out? On the console or via SSH: fail2ban-client unban --all. Behind the reverse proxy (NPMplus) Proxmox VE sees the proxy as client: its addresses are never banned, so logins through the proxy are not limited here. fail2ban works per node: set it up on every node reachable from outside.')) + '</div>');
 
             view.down('#statusContent').setHtml(
@@ -171,7 +171,7 @@ Ext.define('PVE.homelab.LoginProtectionPanel', {
                     emptyText: '203.0.113.10\n198.51.100.0/24',
                 }),
                 {
-                    xtype: 'component', margin: '0 0 0 155', style: 'color: #666; font-size: 0.9em;',
+                    xtype: 'component', margin: '0 0 0 155', style: 'color: #888; font-size: 0.9em;',
                     html: Ext.htmlEncode(gettext('Always never banned: localhost, the NPMplus container on this node and the cluster nodes. Bans use nftables (Debian default of fail2ban).')),
                 },
             ], install ? gettext('Install and enable') : gettext('Save and apply'), function(values, win) {
@@ -231,7 +231,7 @@ Ext.define('PVE.homelab.LoginProtectionPanel', {
         { text: gettext('Settings'), itemId: 'settingsBtn', iconCls: 'fa fa-cog', disabled: true, handler: 'onSettings' },
         { text: gettext('Unban all'), itemId: 'unbanAllBtn', iconCls: 'fa fa-unlock', disabled: true, handler: 'onUnbanAll' },
         '->',
-        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #666;' },
+        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #888;' },
     ],
 
     items: [

@@ -81,6 +81,8 @@ apt install ./hotte-pve-tools_0.13.0_all.deb
 # Reload the browser (Ctrl+Shift+R)
 ```
 
+In the PVE web shell the connection ends when the services restart; the installation still finishes, just reload the page.
+
 Download to `/tmp`, not `/root`: apt reads local packages as the user `_apt`, which cannot read `/root`. From
 `/root` the installation still works, apt only shows the notice *Download is performed unsandboxed as root*.
 

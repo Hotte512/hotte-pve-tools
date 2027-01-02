@@ -18,6 +18,7 @@ Smoke-Test 55/55, Beta-Kanal, Zählung an. **Ohne** die geplanten Prüfungen TES
 2026-12-28: **v0.13.0 final** (Nutzerwunsch, Code = rc8, keine Fehlermeldungen). Ungeprüft: NPMplus je Knoten im
 Cluster, Host-Backup-Restore/Prune/Verschlüsselung, NFS/SMB-Ausfall (TESTING-STATUS `[0.13.0]`).
 2026-12-29: **v0.14.0-rc1** (Nutzerwunsch): Tabs *Scheduled Tasks* (cron, TESTING 114) und *DNS Aliases* (DynDNS in Firewall-Aliasen, TESTING 115).
+2027-01-02: **v0.14.0-rc2** nach Issues 3-5 (Trevor, 2-Knoten-Cluster): dunkles Theme, `proxyto` bei DNS Aliases, `errText` (TESTING 116).
 **Beim finalen 0.14.0** (Nutzer-OK 2026-12-29): README-Modultabelle (nach Version sortiert) *Login Protection* und *Backup Coverage*
 von „New“ auf „Active“ setzen, Installationsbefehle in README/HANDBUCH/MANUAL auf 0.14.0.
 2026-12-19: **v0.13.0-rc1** (Nutzerwunsch): ein NPMplus je Knoten neben dem clusterweiten (TESTING 107).
@@ -197,7 +198,7 @@ Aufbau von `HomelabTools.pm`: Index-Methode (Liste der `subdir`s) → je Modul e
 | My Addresses | `GET my-addresses` (+ `client_ip`), `POST my-addresses` | Sys.Audit / Sys.Modify auf `/` (protected) |
 | Login Protection | `GET/POST login-protection`, `POST login-protection-install` (Worker `homelabfail2ban`, UPID), `POST login-protection-unban` (protected, proxyto node) | Sys.Audit / Sys.Modify auf `/nodes/{node}` |
 | Scheduled Tasks | `GET cron-jobs`, `POST cron-job` (add\|update\|enable\|disable\|delete, `preview`) (protected, proxyto node) | Sys.Audit / **nur root@pam** |
-| DNS Aliases | `GET dns-aliases`, `POST/DELETE dns-alias`, `POST dns-alias-run` (Timer) (protected) | Sys.Audit / Sys.Modify auf `/` |
+| DNS Aliases | `GET dns-aliases`, `POST/DELETE dns-alias`, `POST dns-alias-run` (Timer) (protected, proxyto node) | Sys.Audit / Sys.Modify auf `/` |
 | Community Scripts | `GET community-scripts[?force=1][&source=index\|github]`, `GET community-scripts-details?type=&slug=` (beide protected, proxyto node, Cache 24 h bzw. 7 Tage) | Sys.Audit auf `/nodes/{node}` (Shell-Knopf im GUI: Sys.Console) |
 
 Reverse Proxy (seit 0.7.0): **NPMplus · Hotte** (github.com/Hotte512/NPMplus) in eigenem LXC, Caddy komplett entfernt.
@@ -483,6 +484,8 @@ Weitere Regeln (seit 0.8.0):
     Countdown. Uninstall stoppt Timer und löscht `/var/lib/pve-homelab-tools/rollback` (Änderung bleibt).
 - **Tabs mit `vbox`-Layout** (mehrere Tabellen untereinander) brauchen `scrollable: 'y'` und `minHeight` je `flex`-Tabelle,
   sonst wird unten abgeschnitten (Nutzer meldete es 2026-12-07 bei Port Forwarding; seit 0.12.2 auch Login Protection, Disk Health).
+- **Dunkles Theme:** nie feste helle Hintergründe ohne Textfarbe; halbtransparent (`rgba(...)`) + geerbte Textfarbe, gedämpfter Text `#888`.
+- **Fehlertexte:** `response.htmlStatus` ist schon HTML-kodiert → an `hint()`/`resultHtml()`/`Ext.htmlEncode` immer `PVE.homelab.errText(response)`.
 - **Nur ASCII in `HomelabTools.pm`** (kein `use utf8`): Nicht-ASCII-Literale (z. B. Gedankenstrich) kommen in der GUI doppelt
   kodiert an („â□□“). Texte an die GUI mit `-` statt `—`. JS-Dateien dürfen UTF-8 enthalten.
 - **Pflichthinweise** (seit 2026-12-04, Nutzerwunsch): README oben Alpha- + KI-Hinweis, Abschnitt *Disclaimer* mit

@@ -42,7 +42,7 @@ Ext.define('PVE.homelab.BackupCoveragePanel', {
                     template: ['#888', 'fa-file-o', gettext('Template')],
                 };
                 var s = map[v] || ['#888', 'fa-question-circle', v];
-                if (v === 'nojob' || v === 'never' || v === 'disabled') { meta.tdStyle = 'background: #ffeaea;'; }
+                if (v === 'nojob' || v === 'never' || v === 'disabled') { meta.tdStyle = 'background: rgba(231,76,60,0.14);'; }
                 return '<span style="color: ' + s[0] + ';"><i class="fa fa-fw ' + s[1] + '"></i> ' + Ext.htmlEncode(s[2]) + '</span>';
             },
         },
@@ -107,7 +107,7 @@ Ext.define('PVE.homelab.BackupCoveragePanel', {
             listeners: { change: 'applyData' },
         },
         '->',
-        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #666;' },
+        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #888;' },
     ],
 
     dockedItems: [
@@ -135,7 +135,7 @@ Ext.define('PVE.homelab.BackupCoveragePanel', {
                     success: function(response) { resolve(response.result.data); },
                     // plain text: hint() and resultHtml() encode themselves
                     failure: function(response) {
-                        reject(Ext.String.htmlDecode(Ext.util.Format.stripTags(response.htmlStatus || '')) || gettext('Error'));
+                        reject(PVE.homelab.errText(response));
                     },
                 });
             });

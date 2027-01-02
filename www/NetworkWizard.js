@@ -62,7 +62,7 @@ Ext.define('PVE.homelab.NetworkWizardPanel', {
                 },
                 failure: function(r) {
                     me.ifaces = [];
-                    view.down('#content').setHtml(PVE.homelab.hint(r.htmlStatus, 'error'));
+                    view.down('#content').setHtml(PVE.homelab.hint(PVE.homelab.errText(r), 'error'));
                 },
             });
             Proxmox.Utils.API2Request({
@@ -102,7 +102,7 @@ Ext.define('PVE.homelab.NetworkWizardPanel', {
             var html = [
                 '<div style="max-width: 900px;">',
                 '<p>' + Ext.htmlEncode(gettext('Creates a private network for guests behind the public IP of this host: a new bridge without physical ports, masquerading (outgoing NAT) via the uplink and optionally hairpin NAT and routed IPv6. Existing interfaces are not changed. Incoming connections are then set up under Port Forwarding (or via the Reverse Proxy).')) + '</p>',
-                '<table style="margin: 10px 0;"><tr style="color: #666;">' +
+                '<table style="margin: 10px 0;"><tr style="color: #888;">' +
                     '<td style="padding-right: 12px;">' + gettext('Bridge') + '</td><td style="padding-right: 12px;">IPv4</td>' +
                     '<td style="padding-right: 12px;">IPv6</td><td style="padding-right: 12px;">' + gettext('Ports') + '</td><td></td></tr>' +
                     rows.join('') + '</table>',
@@ -163,7 +163,7 @@ Ext.define('PVE.homelab.NetworkWizardPanel', {
                 },
                 {
                     xtype: 'component',
-                    html: '<div style="color: #666; margin: 0 0 10px 155px;">' +
+                    html: '<div style="color: #888; margin: 0 0 10px 155px;">' +
                         gettext('Gateway address for the guests. Guests use e.g. 10.10.10.2-254/24 with gateway 10.10.10.1.') + '</div>',
                 },
                 {
@@ -184,7 +184,7 @@ Ext.define('PVE.homelab.NetworkWizardPanel', {
                 },
                 {
                     xtype: 'component',
-                    html: '<div style="color: #666; margin: 0 0 10px 155px;">' +
+                    html: '<div style="color: #888; margin: 0 0 10px 155px;">' +
                         gettext('Part of the IPv6 prefix routed to this host (Hetzner: the /64 of the server; use a smaller part such as a /80 here and keep the main address on the uplink). Enables IPv6 forwarding.') + '</div>',
                 },
                 { xtype: 'textfield', name: 'comments', fieldLabel: gettext('Comment'), value: 'private NAT network (Hotte Lab Tools)' },
@@ -527,7 +527,7 @@ Ext.define('PVE.homelab.NetworkWizardPanel', {
         { text: gettext('Create private NAT network'), iconCls: 'fa fa-magic', handler: 'onCreate' },
         { text: gettext('Refresh'), iconCls: 'fa fa-refresh', handler: 'onRefresh' },
         '->',
-        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #666;' },
+        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #888;' },
     ],
 
     items: [

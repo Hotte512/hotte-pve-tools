@@ -78,7 +78,7 @@ Ext.define('PVE.homelab.SimpleFirewallPanel', {
                     me.renderOverview(me.data);
                 },
                 failure: function(response) {
-                    view.down('#overviewContent')?.setHtml(PVE.homelab.hint(response.htmlStatus, 'error'));
+                    view.down('#overviewContent')?.setHtml(PVE.homelab.hint(PVE.homelab.errText(response), 'error'));
                 },
             });
         },
@@ -107,7 +107,7 @@ Ext.define('PVE.homelab.SimpleFirewallPanel', {
 
             if (!dcEnabled) {
                 html.push(
-                    '<div style="background: #ffeaea; border-left: 4px solid #e74c3c; padding: 12px; border-radius: 4px; margin-bottom: 15px;">',
+                    '<div style="background: rgba(231,76,60,0.14); border-left: 4px solid #e74c3c; padding: 12px; border-radius: 4px; margin-bottom: 15px;">',
                     '<strong><i class="fa fa-exclamation-circle"></i> ' + gettext('Datacenter firewall is disabled!') + '</strong><br>',
                     gettext('No firewall rules take effect until it is enabled at Datacenter → Firewall → Options.') + ' ',
                     gettext('PVE always allows management access (8006, 22) from the local network, so you are not locked out as long as you connect from there.'),
@@ -130,10 +130,10 @@ Ext.define('PVE.homelab.SimpleFirewallPanel', {
                 applied.forEach(function(a) {
                     var p = me.presetById(a.id);
                     html.push(
-                        '<tr style="border-bottom: 1px solid #eee;">',
+                        '<tr style="border-bottom: 1px solid rgba(128,128,128,0.3);">',
                         '<td style="padding: 6px 12px 6px 0;"><b>' + Ext.htmlEncode(p.name) + '</b></td>',
-                        '<td style="padding: 6px 12px; color: #666;">' + Ext.htmlEncode(a.scopeText) + '</td>',
-                        '<td style="padding: 6px 12px; color: #666;">' + a.count + ' ' + gettext('entries') + '</td>',
+                        '<td style="padding: 6px 12px; color: #888;">' + Ext.htmlEncode(a.scopeText) + '</td>',
+                        '<td style="padding: 6px 12px; color: #888;">' + a.count + ' ' + gettext('entries') + '</td>',
                         '<td style="padding: 6px 0;"><a href="#" class="pve-homelab-preset-remove" data-preset="' + Ext.htmlEncode(a.id) +
                             '" data-scope="' + a.scope + '"><i class="fa fa-trash-o"></i> ' + gettext('Remove') + '</a></td>',
                         '</tr>'
@@ -145,7 +145,7 @@ Ext.define('PVE.homelab.SimpleFirewallPanel', {
             // ---- Preset cards ----
             html.push(
                 '<h3 style="margin: 10px 0;">' + gettext('Quick Presets') + '</h3>',
-                '<p style="color: #666; margin-bottom: 10px;">' +
+                '<p style="color: #888; margin-bottom: 10px;">' +
                 gettext('Click a preset to add its rules. You choose whether they apply to all nodes or only to this node, and optionally from which source.') +
                 '</p>',
                 '<div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 25px;">'
@@ -157,9 +157,9 @@ Ext.define('PVE.homelab.SimpleFirewallPanel', {
                     : p.ports;
                 html.push(
                     '<div class="pve-homelab-preset-card" data-preset="' + Ext.htmlEncode(p.id) + '" ',
-                    'style="flex: 0 0 calc(25% - 10px); min-width: 180px; background: #fff; border: 2px solid #e0e0e0; ',
+                    'style="flex: 0 0 calc(25% - 10px); min-width: 180px; background: rgba(128,128,128,0.06); border: 2px solid rgba(128,128,128,0.3); ',
                     'border-radius: 8px; padding: 15px; cursor: pointer;" ',
-                    'onmouseover="this.style.borderColor=\'' + st[1] + '\'" onmouseout="this.style.borderColor=\'#e0e0e0\'">',
+                    'onmouseover="this.style.borderColor=\'' + st[1] + '\'" onmouseout="this.style.borderColor=\'rgba(128,128,128,0.3)\'">',
                     '<div style="font-size: 1.5em; color: ' + st[1] + '; margin-bottom: 5px;"><i class="fa ' + st[0] + '"></i></div>',
                     '<div style="font-weight: bold;">' + Ext.htmlEncode(p.name) + '</div>',
                     '<div style="font-size: 0.8em; color: #888; margin-top: 3px;">' + Ext.htmlEncode(desc) + '</div>',
@@ -175,7 +175,7 @@ Ext.define('PVE.homelab.SimpleFirewallPanel', {
                 html.push('<div style="color: #999; padding: 10px;">' + gettext('No guests found on this node.') + '</div>');
             } else {
                 html.push(
-                    '<table style="width: 100%; border-collapse: collapse;"><thead><tr style="background: #f0f0f0;">',
+                    '<table style="width: 100%; border-collapse: collapse;"><thead><tr style="background: rgba(128,128,128,0.16);">',
                     '<th style="padding: 8px; text-align: left;">VMID</th>',
                     '<th style="padding: 8px; text-align: left;">' + gettext('Name') + '</th>',
                     '<th style="padding: 8px; text-align: left;">' + gettext('Type') + '</th>',
@@ -190,7 +190,7 @@ Ext.define('PVE.homelab.SimpleFirewallPanel', {
                         : '<span style="color: #999;"><i class="fa fa-shield"></i> ' + gettext('Off') + '</span>';
                     var policyColor = g.policy_in === 'DROP' ? '#e74c3c' : (g.policy_in === 'REJECT' ? '#e67e22' : '#27ae60');
                     html.push(
-                        '<tr style="border-bottom: 1px solid #eee;">',
+                        '<tr style="border-bottom: 1px solid rgba(128,128,128,0.3);">',
                         '<td style="padding: 8px;">' + (g.vmid || '-') + '</td>',
                         '<td style="padding: 8px;">' + Ext.htmlEncode(g.name || '') + '</td>',
                         '<td style="padding: 8px;">' + (g.type === 'qemu' ? 'VM' : 'CT') + '</td>',
@@ -229,7 +229,7 @@ Ext.define('PVE.homelab.SimpleFirewallPanel', {
             var items = [
                 {
                     xtype: 'component',
-                    html: '<div style="color: #666; margin-bottom: 10px;">' + (isLockdown
+                    html: '<div style="color: #888; margin-bottom: 10px;">' + (isLockdown
                         ? gettext('Lockdown sets the firewall alias "local_network" to the network below. PVE then allows the web GUI (8006), SSH, SPICE, VNC and migration only from there, and the input policy is set to DROP.') +
                           '<br><br><b style="color: #c0392b;">' + gettext('Make sure the computer you are using is inside this network, otherwise you lock yourself out once the datacenter firewall is enabled.') + '</b>'
                         : Ext.htmlEncode(p.ports)) + '</div>',
@@ -367,7 +367,7 @@ Ext.define('PVE.homelab.SimpleFirewallPanel', {
             xtype: 'component',
             itemId: 'statusBar',
             html: '',
-            style: 'padding-right: 10px; color: #666;',
+            style: 'padding-right: 10px; color: #888;',
         },
     ],
 

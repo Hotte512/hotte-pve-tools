@@ -364,6 +364,8 @@ restart_services() {
         log_info "Restart of pvedaemon and pveproxy is left to the update task."
         return 0
     fi
+    log_info "In the web shell of PVE the connection ends now - that is expected, the installation still finishes."
+    log_info "Wait a moment, then reload the web UI with Ctrl+Shift+R."
     log_info "Restarting pvedaemon and pveproxy..."
     systemctl restart pvedaemon.service pveproxy.service
     log_ok "Services restarted."

@@ -8570,6 +8570,7 @@ __PACKAGE__->register_method({
     path      => 'dns-aliases',
     method    => 'GET',
     protected => 1,
+    proxyto   => 'node',
     description => 'Datacenter firewall aliases that follow a DNS name: configuration, current address, errors, usage.',
     permissions => { check => ['perm', '/', ['Sys.Audit']] },
     parameters => { additionalProperties => 0, properties => { node => get_standard_option('pve-node') } },
@@ -8598,6 +8599,7 @@ __PACKAGE__->register_method({
     path      => 'dns-alias',
     method    => 'POST',
     protected => 1,
+    proxyto   => 'node',
     description => 'Tie a datacenter firewall alias to a DNS name. The name must resolve now. An existing alias is only '
         . 'taken over with adopt=1. preview=1 changes nothing.',
     permissions => { check => ['perm', '/', ['Sys.Modify']] },
@@ -8659,6 +8661,7 @@ __PACKAGE__->register_method({
     path      => 'dns-alias',
     method    => 'DELETE',
     protected => 1,
+    proxyto   => 'node',
     description => 'Stop following the DNS name. The alias stays with its last address unless remove-alias=1 '
         . '(refused while a rule or IP set uses it).',
     permissions => { check => ['perm', '/', ['Sys.Modify']] },
@@ -8694,6 +8697,7 @@ __PACKAGE__->register_method({
     path      => 'dns-alias-run',
     method    => 'POST',
     protected => 1,
+    proxyto   => 'node',
     description => 'Resolve the names now and update changed aliases (called by the timer every 5 minutes). '
         . 'Without force only the responsible node works.',
     permissions => { check => ['perm', '/', ['Sys.Modify']] },

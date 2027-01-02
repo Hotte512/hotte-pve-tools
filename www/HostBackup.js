@@ -86,7 +86,7 @@ Ext.define('PVE.homelab.HostBackupPanel', {
             tooltip: gettext('Only root@pam') },
         { text: gettext('Refresh'), iconCls: 'fa fa-refresh', handler: 'onRefresh' },
         '->',
-        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #666;' },
+        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #888;' },
     ],
 
     dockedItems: [
@@ -131,7 +131,7 @@ Ext.define('PVE.homelab.HostBackupPanel', {
                     me.renderStatus(me.status);
                 },
                 failure: function(response) {
-                    me.getView().down('#statusContent').setHtml(PVE.homelab.hint(response.htmlStatus, 'error'));
+                    me.getView().down('#statusContent').setHtml(PVE.homelab.hint(PVE.homelab.errText(response), 'error'));
                 },
             });
         },
@@ -187,7 +187,7 @@ Ext.define('PVE.homelab.HostBackupPanel', {
                 cfg.encrypt ? 'fa-lock' : 'fa-unlock', cfg.encrypt ? (s.key_present ? '#27ae60' : '#e74c3c') : '#999'));
             html.push('</div>');
 
-            html.push('<div style="margin-top: 10px; color: #555;"><b>' + gettext('Archives') + ':</b> ' +
+            html.push('<div style="margin-top: 10px; color: #888;"><b>' + gettext('Archives') + ':</b> ' +
                 (s.archives || []).map(function(a) {
                     return Ext.htmlEncode(a.path) + ' <span style="color: #999;">(' + Ext.htmlEncode(a.archive) + ')</span>';
                 }).join(', ') + '</div>');
@@ -222,7 +222,7 @@ Ext.define('PVE.homelab.HostBackupPanel', {
                 },
                 failure: function(response) {
                     view.getStore().removeAll();
-                    me.setStatus(PVE.homelab.resultHtml(false, response.htmlStatus));
+                    me.setStatus(PVE.homelab.resultHtml(false, PVE.homelab.errText(response)));
                 },
             });
         },
@@ -296,7 +296,7 @@ Ext.define('PVE.homelab.HostBackupPanel', {
                                                     if (cfg['secret-storage']) { combo.setValue(cfg['secret-storage']); }
                                                 },
                                                 failure: function(r) {
-                                                    combo.setEmptyText(gettext('not available') + ': ' + r.htmlStatus);
+                                                    combo.setEmptyText(gettext('not available') + ': ' + PVE.homelab.errText(r));
                                                     combo.setDisabled(true);
                                                 },
                                             });
@@ -324,7 +324,7 @@ Ext.define('PVE.homelab.HostBackupPanel', {
                                                 secret.setEmptyText(gettext('storage has no stored password - enter it'));
                                             }
                                             secret.validate();
-                                            combo.up('form').down('#pbsHint').setHtml('<div style="color: #666; margin: -4px 0 8px 165px;">' +
+                                            combo.up('form').down('#pbsHint').setHtml('<div style="color: #888; margin: -4px 0 8px 165px;">' +
                                                 gettext('Copied. The password stays on the host and is read from the storage at every run. Enter an own password to use a separate user or API token instead.') +
                                                 (st.encrypted ? '<br>' + gettext('The storage uses encryption: the host backup keeps its own key (tick Encryption below), so it does not depend on the key of your guest backups.') : '') +
                                                 '</div>');
@@ -384,7 +384,7 @@ Ext.define('PVE.homelab.HostBackupPanel', {
                                 },
                                 {
                                     xtype: 'component',
-                                    html: '<div style="color: #666; margin-top: 8px;">' +
+                                    html: '<div style="color: #888; margin-top: 8px;">' +
                                         gettext('Tip: create an API token on the PBS with the role DatastoreBackup on the datastore (plus Datastore.Prune if the retention below is used).') +
                                         '</div>',
                                 },
@@ -393,7 +393,7 @@ Ext.define('PVE.homelab.HostBackupPanel', {
                         {
                             title: gettext('Paths'),
                             items: [
-                                { xtype: 'component', html: '<div style="color: #666; margin-bottom: 6px;">' + gettext('Each path becomes its own archive. Mount points inside a path (e.g. /etc/pve inside /etc) are not included - select them separately.') + '</div>' },
+                                { xtype: 'component', html: '<div style="color: #888; margin-bottom: 6px;">' + gettext('Each path becomes its own archive. Mount points inside a path (e.g. /etc/pve inside /etc) are not included - select them separately.') + '</div>' },
                                 { xtype: 'fieldcontainer', itemId: 'suggestedBox', layout: 'anchor', items: checks },
                                 {
                                     xtype: 'textareafield', name: 'extra_paths', fieldLabel: gettext('Additional paths'), height: 80,
@@ -405,7 +405,7 @@ Ext.define('PVE.homelab.HostBackupPanel', {
                                 },
                                 {
                                     xtype: 'component',
-                                    html: '<div style="color: #666;">' +
+                                    html: '<div style="color: #888;">' +
                                         gettext('Patterns apply to every archive and are relative to the archive root: /.cache excludes /root/.cache in root.pxar, /root/.cache matches nothing.') +
                                         '</div>',
                                 },
@@ -431,7 +431,7 @@ Ext.define('PVE.homelab.HostBackupPanel', {
                                         ],
                                     },
                                 },
-                                { xtype: 'component', html: '<div style="color: #666; margin: 0 0 10px 165px;">' + gettext('systemd calendar syntax, missed runs are caught up after boot.') + '</div>' },
+                                { xtype: 'component', html: '<div style="color: #888; margin: 0 0 10px 165px;">' + gettext('systemd calendar syntax, missed runs are caught up after boot.') + '</div>' },
                                 {
                                     xtype: 'proxmoxKVComboBox', name: 'notify', fieldLabel: gettext('Notification'),
                                     value: cfg.notify || 'failure', deleteEmpty: false,
@@ -441,8 +441,8 @@ Ext.define('PVE.homelab.HostBackupPanel', {
                                         ['never', gettext('never')],
                                     ],
                                 },
-                                { xtype: 'component', html: '<div style="color: #666; margin: 0 0 10px 165px;">' + gettext('Sent via Datacenter -> Notifications (matcher field type = homelab-host-backup).') + '</div>' },
-                                { xtype: 'component', html: '<div style="color: #666; margin-bottom: 6px;">' + gettext('Retention (prune after each backup). Leave empty to manage retention with a prune job on the PBS.') + '</div>' },
+                                { xtype: 'component', html: '<div style="color: #888; margin: 0 0 10px 165px;">' + gettext('Sent via Datacenter -> Notifications (matcher field type = homelab-host-backup).') + '</div>' },
+                                { xtype: 'component', html: '<div style="color: #888; margin-bottom: 6px;">' + gettext('Retention (prune after each backup). Leave empty to manage retention with a prune job on the PBS.') + '</div>' },
                                 keepField('last', gettext('Keep last')),
                                 keepField('daily', gettext('Keep daily')),
                                 keepField('weekly', gettext('Keep weekly')),
@@ -517,7 +517,7 @@ Ext.define('PVE.homelab.HostBackupPanel', {
             PVE.homelab.formWindow(gettext('Restore archive'), 520, [
                 {
                     xtype: 'component',
-                    html: '<div style="color: #666; margin-bottom: 10px;">' +
+                    html: '<div style="color: #888; margin-bottom: 10px;">' +
                         Ext.String.format(gettext('The archive is restored into a new folder below {0} on this node. Nothing on the running system is overwritten - copy the files you need from there.'), '/var/lib/pve-homelab-tools/host-backup-restore') +
                         '</div>',
                 },

@@ -49,6 +49,9 @@ scp hotte-pve-tools_0.13.0_all.deb root@192.168.1.10:/tmp/
 apt install /tmp/hotte-pve-tools_0.13.0_all.deb
 ```
 
+In der Web-Shell von PVE bricht die Verbindung beim Neustart der Dienste ab. Das ist normal, die Installation läuft trotzdem
+zu Ende; danach die Seite neu laden. Per SSH bleibt die Verbindung bestehen.
+
 Warum `/tmp` und nicht `/root`: apt liest lokale Pakete als Benutzer `_apt`, der `/root` nicht lesen darf. Aus
 `/root` klappt die Installation trotzdem, apt zeigt nur den Hinweis *Download is performed unsandboxed as root* – den
 kann man ignorieren.

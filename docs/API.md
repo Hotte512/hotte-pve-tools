@@ -880,17 +880,17 @@ add), `schedule`, `command`, `comment` (add only), `preview`. Returns `removed[]
 Configuration: `/etc/pve/homelab-tools/dns-aliases.json` (cluster-wide). `hotte-pve-tools-dns.timer` calls `dns-alias-run` every
 5 minutes on every node; only the node named in the file works, another one takes over if it is offline.
 
-### `GET dns-aliases` — `Sys.Audit` on `/`, protected
+### `GET dns-aliases` — `Sys.Audit` on `/`, protected, proxyto node
 `entries[]` (`alias`, `host`, `family`, `private`, `ip`, `cidr` = value in the firewall, `changed`, `error`, `error_since`,
 `exists`, `refs[]`), `node`, `this_node`, `max`, `timer_active`, `firewall_enabled`, `other_aliases[]`.
 
-### `POST dns-alias` — `Sys.Modify` on `/`, protected
+### `POST dns-alias` — `Sys.Modify` on `/`, protected, proxyto node
 `alias`, `host`, `family` ipv4\|ipv6, `private` (accept private addresses), `adopt` (take over an existing alias), `preview`.
 
-### `DELETE dns-alias` — `Sys.Modify` on `/`, protected
+### `DELETE dns-alias` — `Sys.Modify` on `/`, protected, proxyto node
 `alias`, `remove-alias` (also delete the firewall alias; refused while it is used).
 
-### `POST dns-alias-run` — `Sys.Modify` on `/`, protected
+### `POST dns-alias-run` — `Sys.Modify` on `/`, protected, proxyto node
 Resolve now. `force` = this node does it and stays responsible. Returns `changed[]`, `failed[]` or `skipped`.
 
 ---

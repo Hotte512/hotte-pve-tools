@@ -77,7 +77,7 @@ Ext.define('PVE.homelab.ScheduledTasksPanel', {
         { text: gettext('Disable'), itemId: 'toggleBtn', iconCls: 'fa fa-pause', disabled: true, handler: 'onToggle' },
         { text: gettext('Remove'), itemId: 'removeBtn', iconCls: 'fa fa-trash-o', disabled: true, handler: 'onRemove' },
         '->',
-        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #666;' },
+        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #888;' },
     ],
 
     items: [
@@ -177,6 +177,7 @@ Ext.define('PVE.homelab.ScheduledTasksPanel', {
                     if (view.destroyed) { return; }
                     var d = response.result.data;
                     me.data = d;
+                    PVE.homelab.gridFailed(view.down('#jobs'), false);
                     view.down('#jobs').getStore().loadData(d.jobs || []);
                     view.down('#timers').getStore().loadData(d.timers || []);
                     var html = PVE.homelab.hint(d.can_edit
@@ -193,7 +194,11 @@ Ext.define('PVE.homelab.ScheduledTasksPanel', {
                 },
                 failure: function(response) {
                     if (!view.destroyed) {
-                        view.down('#statusBar').setHtml(PVE.homelab.resultHtml(false, response.htmlStatus));
+                        PVE.homelab.gridFailed(view.down('#jobs'), true);
+                        view.down('#statusBar').setHtml('');
+                        // above the table: long messages are cut off in the toolbar
+                        view.down('#info').setHtml(PVE.homelab.hint(PVE.homelab.errText(response), 'error'));
+                        view.updateLayout();
                     }
                 },
             });

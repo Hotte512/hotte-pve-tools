@@ -212,7 +212,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
             xtype: 'component',
             itemId: 'statusBar',
             html: '',
-            style: 'padding-right: 10px; color: #666;',
+            style: 'padding-right: 10px; color: #888;',
         },
     ],
 
@@ -274,14 +274,14 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                     me.renderStatus(me.status);
                 },
                 failure: function(response) {
-                    me.showResult(false, response.htmlStatus);
+                    me.showResult(false, PVE.homelab.errText(response));
                 },
             });
         },
 
         card: function(label, text, icon, color) {
-            return '<div style="flex: 1; min-width: 160px; background: #f8f9fa; border-radius: 8px; padding: 12px;">' +
-                '<div style="color: #666; font-size: 0.85em;">' + Ext.htmlEncode(label) + '</div>' +
+            return '<div style="flex: 1; min-width: 160px; background: rgba(128,128,128,0.10); border-radius: 8px; padding: 12px;">' +
+                '<div style="color: #888; font-size: 0.85em;">' + Ext.htmlEncode(label) + '</div>' +
                 '<div style="font-size: 1.1em; font-weight: bold; color: ' + color + ';">' +
                 '<i class="fa ' + icon + '"></i> ' + Ext.htmlEncode(text) + '</div></div>';
         },
@@ -365,12 +365,12 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                 }
                 if (s.error) {
                     // backend could not determine the state (details are also in the pvedaemon journal)
-                    html.push('<div style="margin-top: 10px; background: #fdecea; border-left: 4px solid #e74c3c; padding: 8px 12px;">' +
+                    html.push('<div style="margin-top: 10px; background: rgba(231,76,60,0.14); border-left: 4px solid #e74c3c; padding: 8px 12px;">' +
                         '<i class="fa fa-exclamation-circle"></i> ' +
                         Ext.htmlEncode(gettext('Status problem') + ': ' + s.error) + '</div>');
                 }
                 if (hint) {
-                    html.push('<div style="margin-top: 10px; background: #fff8e6; border-left: 4px solid #e67e22; padding: 8px 12px;">' +
+                    html.push('<div style="margin-top: 10px; background: rgba(230,126,34,0.14); border-left: 4px solid #e67e22; padding: 8px 12px;">' +
                         '<i class="fa fa-exclamation-triangle"></i> ' + Ext.htmlEncode(hint) + '</div>');
                 }
             }
@@ -394,7 +394,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                 },
                 failure: function(response) {
                     view.getStore().removeAll();
-                    me.showResult(false, response.htmlStatus);
+                    me.showResult(false, PVE.homelab.errText(response));
                 },
             });
         },
@@ -559,7 +559,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
             me.formWindow(gettext('Forward the NPMplus admin UI'), 640, [
                 {
                     xtype: 'component', margin: '0 0 10 0',
-                    html: '<div style="background: #fdecea; border-left: 4px solid #c0392b; padding: 8px 12px;">' +
+                    html: '<div style="background: rgba(231,76,60,0.14); border-left: 4px solid #c0392b; padding: 8px 12px;">' +
                         '<i class="fa fa-exclamation-triangle"></i> <b>' + gettext('The admin UI controls all proxy hosts and certificates.') + '</b> ' +
                         gettext('Without "Only from" the login page is reachable from everywhere this interface is reachable from (the host firewall does not apply to forwarded traffic). Restrict it to your fixed addresses if you can. Only do this with a long unique password and two-factor authentication (NPMplus: Users -> 2FA). Remove the forward when you no longer need it (Port Forwarding tab).') +
                         '<br><br>' + gettext('Safer alternatives: an SSH tunnel, or a proxy host for the admin UI (target https://127.0.0.1:81) with the access list "IP or password".') +
@@ -694,7 +694,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                 return !(s.configured && i.ctid === s.ctid && (i.scope === s.scope) && (i.scope === 'cluster' || i.node === s.scope_node));
             });
             if (!list.length) return '';
-            return '<div style="margin-top: 10px; color: #666;"><i class="fa fa-info-circle"></i> ' +
+            return '<div style="margin-top: 10px; color: #888;"><i class="fa fa-info-circle"></i> ' +
                 Ext.htmlEncode(gettext('Other NPMplus in this cluster') + ': ' + list.map(function(i) {
                     return (i.scope === 'node' ? Ext.String.format(gettext('node {0}'), i.node) : gettext('cluster-wide')) +
                         ' - CT ' + i.ctid + (i.owner_node ? ' (' + gettext('runs on') + ' ' + i.owner_node + ')' : '');
@@ -841,7 +841,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
             win = me.formWindow(gettext('Create NPMplus LXC'), 600, [
                 {
                     xtype: 'component',
-                    html: '<div style="color: #666; margin-bottom: 10px;">' +
+                    html: '<div style="color: #888; margin-bottom: 10px;">' +
                         gettext('Runs the NPMplus · Hotte Proxmox installer as a task: creates an unprivileged LXC (nesting, keyctl), installs Docker and NPMplus.') +
                         '</div>',
                 },
@@ -909,7 +909,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                 },
                 {
                     xtype: 'component', itemId: 'netWarn', hidden: true, margin: '0 0 10 0',
-                    style: 'background: #fff8e6; border-left: 4px solid #e67e22; padding: 8px 12px;',
+                    style: 'background: rgba(230,126,34,0.14); border-left: 4px solid #e67e22; padding: 8px 12px;',
                     html: '',
                 },
                 { xtype: 'textfield', fieldLabel: "Let's Encrypt E-Mail", name: 'acme-email', vtype: 'email' },
@@ -968,7 +968,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
             me.formWindow(gettext('NPMplus Login'), 460, [
                 {
                     xtype: 'component',
-                    html: '<div style="color: #666; margin-bottom: 10px;">' +
+                    html: '<div style="color: #888; margin-bottom: 10px;">' +
                         gettext('Stored root-only in /etc/pve/priv on the host. Accounts with 2FA (TOTP) cannot be used; create a separate NPMplus user for the plugin if needed.') +
                         '</div>',
                 },
@@ -1336,7 +1336,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                     emptyText: '203.0.113.10\n198.51.100.0/24\n2001:db8:1::/48',
                 }),
                 {
-                    xtype: 'component', margin: '0 0 10 155', style: 'color: #666; font-size: 0.9em;',
+                    xtype: 'component', margin: '0 0 10 155', style: 'color: #888; font-size: 0.9em;',
                     html: gettext('Fixed public IPv4/IPv6 addresses or networks (CIDR), one per line. Empty: password for everybody. With a dynamic IP from your provider this entry breaks at the next change - then you simply log in with the password.'),
                 },
                 {
@@ -1345,7 +1345,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
                 },
                 {
                     xtype: 'component', margin: '5 0 0 0',
-                    html: '<div style="background: #fff8e6; border-left: 4px solid #e67e22; padding: 8px 12px;">' +
+                    html: '<div style="background: rgba(230,126,34,0.14); border-left: 4px solid #e67e22; padding: 8px 12px;">' +
                         '<i class="fa fa-exclamation-triangle"></i> ' +
                         gettext('Apps with their own clients (mobile apps, sync tools, API tokens) often cannot log in with basic auth, and the login header is not passed on to the app. Leave such hosts without access list, or add the addresses of those clients.') +
                         '</div>',
@@ -1426,7 +1426,7 @@ Ext.define('PVE.homelab.ReverseProxyPanel', {
             win = me.formWindow(Ext.String.format(gettext('Access list for {0}'), Ext.htmlEncode(rec.data.domains)), 480, [
                 me.accessListCombo(store),
                 {
-                    xtype: 'component', margin: '5 0 0 0', style: 'color: #666; font-size: 0.9em;',
+                    xtype: 'component', margin: '5 0 0 0', style: 'color: #888; font-size: 0.9em;',
                     html: gettext('Needs SSL with "Force SSL" on the host. Create the default list via "Setup → Access protection".'),
                 },
             ], gettext('Apply'), function(values, w) {

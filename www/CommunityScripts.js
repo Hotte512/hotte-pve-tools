@@ -19,7 +19,7 @@ PVE.homelab.communityScripts = {
     typeLabels: { lxc: 'LXC', vm: 'VM', addon: 'Add-on', pve: 'PVE tool', turnkey: 'TurnKey', other: gettext('Other') },
 
     noteStyles: {
-        info: ['#eaf4fd', '#3498db', 'fa-info-circle'],
+        info: ['rgba(52,152,219,0.14)', '#3498db', 'fa-info-circle'],
         warning: ['#fff8e6', '#e67e22', 'fa-exclamation-triangle'],
         danger: ['#ffeaea', '#e74c3c', 'fa-exclamation-circle'],
     },
@@ -133,7 +133,7 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
             ],
         },
         '->',
-        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #666;' },
+        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #888;' },
     ],
 
     initComponent: function() {
@@ -406,7 +406,7 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
                 me.setCatalog(d);
             },
             failure: function(response) {
-                status.setHtml(PVE.homelab.resultHtml(false, response.htmlStatus));
+                status.setHtml(PVE.homelab.resultHtml(false, PVE.homelab.errText(response)));
             },
         });
     },
@@ -464,7 +464,7 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
         if (d.source_kind === 'github') {
             return '<div style="margin-bottom: 12px;">' + PVE.homelab.hint(gettext('Source: file list of the GitHub repository community-scripts/ProxmoxVE. Only names and install commands - disabled scripts are not marked.'), 'info') + '</div>';
         }
-        return '<div style="margin-bottom: 12px; color: #666;">' + Ext.htmlEncode(gettext('Catalog data: scripts index of community-scripts.org (MIT license).')) + ' ' + site + '</div>';
+        return '<div style="margin-bottom: 12px; color: #888;">' + Ext.htmlEncode(gettext('Catalog data: scripts index of community-scripts.org (MIT license).')) + ' ' + site + '</div>';
     },
 
     // details from the header of the script (website, upstream repository, tags, OS ...), loaded once per script
@@ -487,7 +487,7 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
                 }
             },
             failure: function(response) {
-                me.details[key] = { error: response.htmlStatus || gettext('could not load') };
+                me.details[key] = { error: PVE.homelab.errText(response) };
                 if (!me.isDestroyed && me.selected && me.selected.type + '/' + me.selected.slug === key) {
                     me.renderInfo();
                 }
@@ -511,7 +511,7 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
             h.push('<img src="' + Ext.htmlEncode(logo) + '" loading="lazy" referrerpolicy="no-referrer" width="40" height="40" onerror="this.style.display=\'none\'">');
         }
         h.push('<div><div style="font-size: 1.3em; font-weight: bold;">' + Ext.htmlEncode(title) + '</div>');
-        h.push('<div style="color: #666;">' + Ext.htmlEncode(cs.typeLabels[d.type] || d.type) + '</div></div></div>');
+        h.push('<div style="color: #888;">' + Ext.htmlEncode(cs.typeLabels[d.type] || d.type) + '</div></div></div>');
 
         if (d.disabled) {
             h.push(PVE.homelab.hint(d.disable_message || gettext('This script is disabled upstream - do not install it. See its page on community-scripts.org.'), 'error'));
@@ -555,7 +555,7 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
             facts.push([gettext('Script author'), det.author]);
         }
         h.push('<table style="border-spacing: 0 3px; margin-top: 10px;">' + facts.map(function(f) {
-            return '<tr><td style="color: #666; padding-right: 12px; vertical-align: top;">' + Ext.htmlEncode(f[0]) + '</td><td>' + Ext.htmlEncode(f[1]) + '</td></tr>';
+            return '<tr><td style="color: #888; padding-right: 12px; vertical-align: top;">' + Ext.htmlEncode(f[0]) + '</td><td>' + Ext.htmlEncode(f[1]) + '</td></tr>';
         }).join('') + '</table>');
         if (det.loading) {
             h.push('<div style="color: #888; margin-top: 6px;"><i class="fa fa-spinner fa-spin"></i> ' + Ext.htmlEncode(gettext('Reading details from the script...')) + '</div>');
@@ -571,7 +571,7 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
         if (d.source_url) {
             h.push(PVE.homelab.hint(gettext('From the GitHub file list: disabled scripts are not marked and upstream notes are missing. Check the page on community-scripts.org and read the script before you run it.'), 'warn'));
         } else {
-            h.push('<div style="color: #666; margin-top: 8px;">' + Ext.htmlEncode(det.github_description
+            h.push('<div style="color: #888; margin-top: 8px;">' + Ext.htmlEncode(det.github_description
                 ? gettext('Notes and default logins: see the page on community-scripts.org.')
                 : gettext('Description, notes and default logins: see the page on community-scripts.org.')) + '</div>');
         }
@@ -654,7 +654,7 @@ Ext.define('PVE.homelab.CommunityScriptsPanel', {
         }
         var text = gettext('Paste the command into the node shell (as root) and follow the questions of the script. ' +
             'The shell opens in a new window; nothing is started automatically.');
-        me.down('#cmdHint').setHtml('<div style="color: #666;">' + Ext.htmlEncode(text) + '</div>' +
+        me.down('#cmdHint').setHtml('<div style="color: #888;">' + Ext.htmlEncode(text) + '</div>' +
             (hint.length ? '<div style="margin-top: 6px;">' + hint.join('') + '</div>' : ''));
     },
 

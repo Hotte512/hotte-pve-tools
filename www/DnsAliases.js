@@ -64,7 +64,7 @@ Ext.define('PVE.homelab.DnsAliasesPanel', {
         { text: gettext('Remove'), itemId: 'removeBtn', iconCls: 'fa fa-trash-o', disabled: true, handler: 'onRemove' },
         { text: gettext('Resolve now'), itemId: 'runBtn', iconCls: 'fa fa-bolt', disabled: true, handler: 'onRun' },
         '->',
-        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #666;' },
+        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #888;' },
     ],
 
     dockedItems: [
@@ -92,6 +92,7 @@ Ext.define('PVE.homelab.DnsAliasesPanel', {
                     if (view.destroyed) { return; }
                     var d = response.result.data;
                     me.data = d;
+                    PVE.homelab.gridFailed(view, false);
                     view.getStore().loadData(d.entries || []);
                     var html = PVE.homelab.hint(gettext('A firewall alias of the datacenter follows a DNS name, e.g. your dyndns name at home. The name is checked every 5 minutes. Use the alias as source or destination in any firewall rule (dc/name). Port forwards of this plugin do not use aliases.'), 'info');
                     if ((d.entries || []).length) {
@@ -111,7 +112,11 @@ Ext.define('PVE.homelab.DnsAliasesPanel', {
                 },
                 failure: function(response) {
                     if (!view.destroyed) {
-                        view.down('#statusBar').setHtml(PVE.homelab.resultHtml(false, response.htmlStatus));
+                        PVE.homelab.gridFailed(view, true);
+                        view.down('#statusBar').setHtml('');
+                        // above the table: long messages are cut off in the toolbar
+                        view.down('#info').setHtml(PVE.homelab.hint(PVE.homelab.errText(response), 'error'));
+                        view.updateLayout();
                     }
                 },
             });

@@ -23,9 +23,14 @@ refused. The jobs themselves were not waited for. *DNS Aliases* was tried with i
 test host and one public name: create, address change through the timer, name gone (last address stays), private address refused,
 alias still used by a rule, remove. The firewall of the test host is switched off, so no real traffic was checked.
 
+A user reported from a nested 2-node test cluster (rc1): installation and 1-click update on both nodes worked, and another node
+took over the DNS Aliases when the responsible one was off (with 2 nodes only after quorum was restored by hand).
+The problems found there are corrected in rc2. On the test host all tabs, two *Add* dialogs and a sample preview window were looked at
+in the dark theme, some also in the light one; the message for an older plugin version was simulated.
+
 Not checked at all yet - feedback especially welcome:
 - **DNS Aliases with a real dyndns name and the firewall switched on**: does the rule let you in after your address has changed?
-- **DNS Aliases in a cluster**: does another node take over when the responsible node is off?
+- **The corrections of rc2 on a cluster**: does DNS Aliases show the selected node, and does *Resolve now* run there?
 - DNS Aliases with IPv6 names.
 - **Scheduled Tasks** on hosts with many own jobs, crontabs of other users or unusual lines: is everything shown correctly?
 - Everything listed under 0.13.0 below that is still open.

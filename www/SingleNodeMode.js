@@ -57,7 +57,7 @@ Ext.define('PVE.homelab.SingleNodePanel', {
                         '<div style="color: #e74c3c; padding: 10px;">' +
                         '<i class="fa fa-exclamation-triangle"></i> ' +
                         gettext('Failed to load status: ') +
-                        Ext.htmlEncode(response.htmlStatus) +
+                        Ext.htmlEncode(PVE.homelab.errText(response)) +
                         '</div>'
                     );
                 },
@@ -85,12 +85,12 @@ Ext.define('PVE.homelab.SingleNodePanel', {
             }
 
             html.push(
-                '<div style="background: #f8f9fa; border-radius: 8px; padding: 20px; margin-bottom: 20px;">',
+                '<div style="background: rgba(128,128,128,0.10); border-radius: 8px; padding: 20px; margin-bottom: 20px;">',
                 '<div style="display: flex; align-items: center; gap: 15px;">',
                 '<i class="fa ' + modeIcon + ' fa-3x" style="color: ' + modeColor + ';"></i>',
                 '<div>',
                 '<h2 style="margin: 0; color: ' + modeColor + ';">' + modeText + '</h2>',
-                '<span style="color: #666;">' + Ext.htmlEncode(data.hostname) + '</span>',
+                '<span style="color: #888;">' + Ext.htmlEncode(data.hostname) + '</span>',
                 '</div>',
                 '</div>',
                 '</div>'
@@ -101,7 +101,7 @@ Ext.define('PVE.homelab.SingleNodePanel', {
                 '<h3 style="margin: 15px 0 10px;">' + gettext('Cluster Services') + '</h3>',
                 '<table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">',
                 '<thead>',
-                '<tr style="background: #f0f0f0;">',
+                '<tr style="background: rgba(128,128,128,0.16);">',
                 '<th style="padding: 8px; text-align: left;">' + gettext('Service') + '</th>',
                 '<th style="padding: 8px; text-align: left;">' + gettext('Status') + '</th>',
                 '<th style="padding: 8px; text-align: left;">' + gettext('Recommendation') + '</th>',
@@ -132,7 +132,7 @@ Ext.define('PVE.homelab.SingleNodePanel', {
                 }
 
                 html.push(
-                    '<tr style="border-bottom: 1px solid #eee;">',
+                    '<tr style="border-bottom: 1px solid rgba(128,128,128,0.3);">',
                     '<td style="padding: 8px;"><code>' + Ext.htmlEncode(svc.name) + '</code></td>',
                     '<td style="padding: 8px;">',
                     '<i class="fa ' + statusIcon + '" style="color: ' + statusColor + ';"></i> ',
@@ -151,9 +151,9 @@ Ext.define('PVE.homelab.SingleNodePanel', {
             // ---- Quick Info ----
             if (data.node_count <= 1) {
                 html.push(
-                    '<div style="background: #eaf6ff; border-left: 4px solid #3498db; padding: 12px; border-radius: 4px; margin-bottom: 15px;">',
+                    '<div style="background: rgba(52,152,219,0.14); border-left: 4px solid #3498db; padding: 12px; border-radius: 4px; margin-bottom: 15px;">',
                     '<strong><i class="fa fa-info-circle"></i> ' + gettext('Single Node Tips') + '</strong>',
-                    '<ul style="margin: 8px 0 0 0; padding-left: 20px; color: #555;">',
+                    '<ul style="margin: 8px 0 0 0; padding-left: 20px; color: #888;">',
                     '<li>' + gettext('HA services (pve-ha-crm, pve-ha-lrm) are not needed and can be safely disabled') + '</li>',
                     '<li>' + gettext('Corosync is not running without a cluster — no action needed') + '</li>',
                     '<li>' + gettext('No quorum issues possible on a single node without cluster configuration') + '</li>',
@@ -162,9 +162,9 @@ Ext.define('PVE.homelab.SingleNodePanel', {
                 );
             } else if (data.node_count === 2) {
                 html.push(
-                    '<div style="background: #fff8e6; border-left: 4px solid #e67e22; padding: 12px; border-radius: 4px; margin-bottom: 15px;">',
+                    '<div style="background: rgba(230,126,34,0.14); border-left: 4px solid #e67e22; padding: 12px; border-radius: 4px; margin-bottom: 15px;">',
                     '<strong><i class="fa fa-exclamation-triangle"></i> ' + gettext('2-Node Cluster Tips') + '</strong>',
-                    '<ul style="margin: 8px 0 0 0; padding-left: 20px; color: #555;">',
+                    '<ul style="margin: 8px 0 0 0; padding-left: 20px; color: #888;">',
                     '<li>' + gettext('Consider adding a QDevice (e.g., Raspberry Pi) for reliable quorum') + '</li>',
                     '<li>' + gettext('Without QDevice: losing one node means losing quorum') + '</li>',
                     '<li>' + gettext('Alternative: Give primary node 2 votes in corosync.conf') + '</li>',
@@ -178,7 +178,7 @@ Ext.define('PVE.homelab.SingleNodePanel', {
                 html.push(
                     '<h3 style="margin: 15px 0 10px;">' + gettext('Quorum Status') + '</h3>',
                     '<table style="width: 100%; border-collapse: collapse;">',
-                    '<tr style="border-bottom: 1px solid #eee;">',
+                    '<tr style="border-bottom: 1px solid rgba(128,128,128,0.3);">',
                     '<td style="padding: 8px; font-weight: bold;">' + gettext('Quorate') + '</td>',
                     '<td style="padding: 8px;">',
                     data.quorate
@@ -186,11 +186,11 @@ Ext.define('PVE.homelab.SingleNodePanel', {
                         : '<span style="color: #e74c3c;"><i class="fa fa-times-circle"></i> ' + gettext('No') + '</span>',
                     '</td>',
                     '</tr>',
-                    '<tr style="border-bottom: 1px solid #eee;">',
+                    '<tr style="border-bottom: 1px solid rgba(128,128,128,0.3);">',
                     '<td style="padding: 8px; font-weight: bold;">' + gettext('Expected Votes') + '</td>',
                     '<td style="padding: 8px;">' + (data.expected_votes || '-') + '</td>',
                     '</tr>',
-                    '<tr style="border-bottom: 1px solid #eee;">',
+                    '<tr style="border-bottom: 1px solid rgba(128,128,128,0.3);">',
                     '<td style="padding: 8px; font-weight: bold;">' + gettext('Total Votes') + '</td>',
                     '<td style="padding: 8px;">' + (data.total_votes || '-') + '</td>',
                     '</tr>',
@@ -227,7 +227,7 @@ Ext.define('PVE.homelab.SingleNodePanel', {
                             me.loadStatus();
                         },
                         failure: function(response) {
-                            Ext.Msg.alert(gettext('Error'), Ext.htmlEncode(response.htmlStatus));
+                            Ext.Msg.alert(gettext('Error'), Ext.htmlEncode(PVE.homelab.errText(response)));
                         },
                     });
                 }
@@ -253,7 +253,7 @@ Ext.define('PVE.homelab.SingleNodePanel', {
                     me.loadStatus();
                 },
                 failure: function(response) {
-                    Ext.Msg.alert(gettext('Error'), Ext.htmlEncode(response.htmlStatus));
+                    Ext.Msg.alert(gettext('Error'), Ext.htmlEncode(PVE.homelab.errText(response)));
                 },
             });
         },

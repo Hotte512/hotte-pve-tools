@@ -51,7 +51,7 @@ Ext.define('PVE.homelab.DiskHealthPanel', {
                     view.down('#statusBar').setHtml('');
                 },
                 failure: function(response) {
-                    view.down('#statusBar').setHtml(PVE.homelab.resultHtml(false, response.htmlStatus));
+                    view.down('#statusBar').setHtml(PVE.homelab.resultHtml(false, PVE.homelab.errText(response)));
                 },
             });
         },
@@ -64,7 +64,7 @@ Ext.define('PVE.homelab.DiskHealthPanel', {
     tbar: [
         { text: gettext('Refresh'), iconCls: 'fa fa-refresh', handler: 'onRefresh' },
         '->',
-        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #666;' },
+        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #888;' },
     ],
 
     items: [
@@ -122,7 +122,7 @@ Ext.define('PVE.homelab.DiskHealthPanel', {
                     text: gettext('Warnings'), dataIndex: 'warnings', flex: 1,
                     renderer: function(v, meta) {
                         if (!v || !v.length) { return '<span style="color: #27ae60;"><i class="fa fa-check"></i></span>'; }
-                        meta.tdStyle = 'background: #fff3e0;';
+                        meta.tdStyle = 'background: rgba(230,126,34,0.14);';
                         return '<span style="color: #e67e22;"><i class="fa fa-exclamation-triangle"></i> ' + Ext.htmlEncode(v.join(', ')) + '</span>';
                     },
                 },

@@ -51,6 +51,9 @@ scp hotte-pve-tools_0.13.0_all.deb root@192.168.1.10:/tmp/
 apt install /tmp/hotte-pve-tools_0.13.0_all.deb
 ```
 
+In the web shell of PVE the connection ends when the services restart. That is expected, the installation still finishes;
+reload the page afterwards. SSH stays connected.
+
 Why `/tmp` and not `/root`: apt reads local packages as the user `_apt`, which cannot read `/root`. From `/root`
 the installation still works; apt only shows the notice *Download is performed unsandboxed as root*, which you can
 ignore.

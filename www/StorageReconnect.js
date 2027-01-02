@@ -183,7 +183,7 @@ Ext.define('PVE.homelab.StorageReconnectPanel', {
             xtype: 'component',
             itemId: 'statusText',
             html: '',
-            style: 'padding-right: 10px; color: #666;',
+            style: 'padding-right: 10px; color: #888;',
         },
     ],
 
@@ -354,7 +354,7 @@ Ext.define('PVE.homelab.StorageReconnectPanel', {
                         '<span style="color: #e74c3c;">' +
                         '<i class="fa fa-times"></i> ' +
                         gettext('Error') + ': ' +
-                        Ext.htmlEncode(response.htmlStatus) + '</span>'
+                        Ext.htmlEncode(PVE.homelab.errText(response)) + '</span>'
                     );
                 },
             });
@@ -407,7 +407,7 @@ PVE.homelab.storageGuestsWindow = function(rec) {
                 (j.schedule ? ', ' + Ext.htmlEncode(j.schedule) : '') + (j.enabled ? '' : ', ' + gettext('disabled'));
         }).join('; '));
     }
-    notes.push('<span style="color: #666;">' + gettext('From the current guest configurations (not snapshots). Disks, ISOs, cloud-init, hook scripts and container bind mounts below the storage path count.') + '</span>');
+    notes.push('<span style="color: #888;">' + gettext('From the current guest configurations (not snapshots). Disks, ISOs, cloud-init, hook scripts and container bind mounts below the storage path count.') + '</span>');
     Ext.create('Ext.window.Window', {
         title: Ext.String.format(gettext('Guests on storage {0}'), Ext.htmlEncode(rec.storage)),
         width: 820,

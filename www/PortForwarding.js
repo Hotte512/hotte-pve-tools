@@ -81,7 +81,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                     me.loadGuestMap();
                 },
                 failure: function(response) {
-                    view.down('#statusContent').setHtml(PVE.homelab.hint(response.htmlStatus, 'error'));
+                    view.down('#statusContent').setHtml(PVE.homelab.hint(PVE.homelab.errText(response), 'error'));
                 },
             });
         },
@@ -420,7 +420,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                     emptyText: gettext('empty = from everywhere') + '\n203.0.113.10\n198.51.100.0/24',
                 }),
                 {
-                    xtype: 'component', margin: '0 0 10 155', style: 'color: #666; font-size: 0.9em;',
+                    xtype: 'component', margin: '0 0 10 155', style: 'color: #888; font-size: 0.9em;',
                     html: gettext('IPv4 addresses or networks, one per line. Other senders are not forwarded (they reach the host itself on that port). Guests using the public IP (hairpin NAT) are not restricted. With a dynamic IP from your provider the rule stops working at the next change.'),
                 },
             ];
@@ -453,7 +453,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
             PVE.homelab.formWindow(gettext('Add 1:1 NAT (additional public IP)'), 620, [
                 {
                     xtype: 'component',
-                    html: '<div style="color: #666; margin-bottom: 10px;">' +
+                    html: '<div style="color: #888; margin-bottom: 10px;">' +
                         gettext('All traffic to the additional address goes to the guest (all ports), and the guest\'s outgoing traffic leaves with this address. The guest keeps its private IP. Your provider must route the address to this host (e.g. Hetzner: additional IP without a separate MAC). Do not add the address to the host\'s network configuration.') +
                         '</div>',
                 },
@@ -595,7 +595,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
             PVE.homelab.formWindow(gettext('Add routed public address'), 620, [
                 {
                     xtype: 'component',
-                    html: '<div style="color: #666; margin-bottom: 10px;">' +
+                    html: '<div style="color: #888; margin-bottom: 10px;">' +
                         gettext('The host routes the additional address (or network) to a bridge. A guest there uses the public address directly, without NAT: it sees its real address, and all its ports are reachable from the internet. Your provider must route the address to this host (e.g. Hetzner: additional IP or subnet without a separate MAC). Do not add the address to the host\'s network configuration.') +
                         '</div>',
                 },
@@ -682,7 +682,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
             PVE.homelab.formWindow(gettext('Add masquerading'), 520, [
                 {
                     xtype: 'component',
-                    html: '<div style="color: #666; margin-bottom: 10px;">' +
+                    html: '<div style="color: #888; margin-bottom: 10px;">' +
                         gettext('Guests in the private network reach the internet through the outgoing interface (source NAT). The private bridge (e.g. vmbr1 with 10.10.10.1/24) must already exist under System → Network.') +
                         '</div>',
                 },
@@ -735,7 +735,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                 },
                 {
                     xtype: 'component',
-                    html: '<div style="color: #666; margin: 0 0 12px 155px;">' +
+                    html: '<div style="color: #888; margin: 0 0 12px 155px;">' +
                         gettext('Needs a masquerade rule for the guest network. The public IPs are read when the rules are applied; after an IP change, save the options again.') +
                         '</div>',
                 },
@@ -750,7 +750,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
                 },
                 {
                     xtype: 'component',
-                    html: '<div style="color: #666; margin: 0 0 0 155px;">' +
+                    html: '<div style="color: #888; margin: 0 0 0 155px;">' +
                         gettext('The uplink gets accept_ra=2, so it keeps its IPv6 address from router advertisements. Guests need addresses from a routed IPv6 subnet (e.g. a /64 of the provider routed to the host).') +
                         '</div>',
                 },
@@ -779,7 +779,7 @@ Ext.define('PVE.homelab.PortForwardingPanel', {
         { text: gettext('Options'), iconCls: 'fa fa-sliders', handler: 'onOptions' },
         { text: gettext('Refresh'), iconCls: 'fa fa-refresh', handler: 'onRefresh' },
         '->',
-        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #666;' },
+        { xtype: 'component', itemId: 'statusBar', html: '', style: 'padding-right: 10px; color: #888;' },
     ],
 
     items: [

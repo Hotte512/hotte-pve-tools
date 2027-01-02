@@ -9,7 +9,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [0.14.0] - unreleased (rc1)
+## [0.14.0] - unreleased (rc2)
 
 ### Added
 - **Scheduled Tasks** tab (user request): all cron jobs of the node (`/etc/crontab`, `/etc/cron.d`, crontabs of root and
@@ -28,6 +28,18 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   address stays. Never accepted: loopback, link-local, multicast, `0.x`; private addresses only with `private=1`;
   `local_network` (Lockdown) is refused. Existing aliases only with `adopt=1`. In a cluster one node does the work,
   another one takes over if it is offline. Uninstall removes the timer, the aliases keep their last address.
+
+### Fixed
+- Dark theme (rc2, [issue 3](https://github.com/Hotte512/hotte-pve-tools/issues/3)): boxes, cards, table highlights and the preview window used light backgrounds
+  without a text color, so the light text of the dark theme was unreadable. Backgrounds are now translucent and work in both themes.
+- DNS Aliases in a cluster (rc2, [issue 5](https://github.com/Hotte512/hotte-pve-tools/issues/5)): `dns-aliases`, `dns-alias` and `dns-alias-run` are forwarded to
+  the selected node (`proxyto`). Before, the node of the login answered: wrong timer status, and *Resolve now* ran there.
+- Error messages (rc2, [issue 4](https://github.com/Hotte512/hotte-pve-tools/issues/4)): no more double encoding (`&#39;`) in status lines and hints
+  (`PVE.homelab.errText`); a function missing on a node with an older plugin says "Update the plugin on this node first";
+  Scheduled Tasks and DNS Aliases no longer show "No entries" texts after a failed load.
+
+### Changed
+- The installer says before the service restart that the PVE web shell disconnects and the installation still finishes (rc2, [issue 4](https://github.com/Hotte512/hotte-pve-tools/issues/4)).
 
 ### Documentation
 - All screenshots retaken with 0.14.0 and example addresses; Scheduled Tasks and DNS Aliases added to the README.

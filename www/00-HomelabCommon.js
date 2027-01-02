@@ -676,17 +676,36 @@ if (Proxmox.Utils.override_task_descriptions) {
  * Small HTML helpers shared by the panels (all text is HTML-encoded here).
  */
 PVE.homelab.card = function(label, text, icon, color) {
-    return '<div style="flex: 1; min-width: 170px; background: #f8f9fa; border-radius: 8px; padding: 12px;">' +
-        '<div style="color: #666; font-size: 0.85em;">' + Ext.htmlEncode(label) + '</div>' +
+    return '<div style="flex: 1; min-width: 170px; background: rgba(128,128,128,0.10); border-radius: 8px; padding: 12px;">' +
+        '<div style="color: #888; font-size: 0.85em;">' + Ext.htmlEncode(label) + '</div>' +
         '<div style="font-size: 1.1em; font-weight: bold; color: ' + color + ';">' +
         '<i class="fa ' + icon + '"></i> ' + Ext.htmlEncode(text) + '</div></div>';
 };
 
 PVE.homelab.hint = function(text, level) {
-    var colors = { info: ['#eaf4fd', '#3498db', 'fa-info-circle'], warn: ['#fff8e6', '#e67e22', 'fa-exclamation-triangle'], error: ['#ffeaea', '#e74c3c', 'fa-exclamation-circle'] };
+    var colors = { info: ['rgba(52,152,219,0.14)', '#3498db', 'fa-info-circle'], warn: ['rgba(230,126,34,0.14)', '#e67e22', 'fa-exclamation-triangle'], error: ['rgba(231,76,60,0.14)', '#e74c3c', 'fa-exclamation-circle'] };
     var c = colors[level || 'info'];
     return '<div style="margin-top: 10px; background: ' + c[0] + '; border-left: 4px solid ' + c[1] + '; padding: 8px 12px;">' +
         '<i class="fa ' + c[2] + '"></i> ' + Ext.htmlEncode(text) + '</div>';
+};
+
+// Plain text of a failed API2Request. response.htmlStatus is already HTML-encoded, while hint(),
+// resultHtml() and Ext.htmlEncode() encode themselves: always pass them this text instead.
+PVE.homelab.errText = function(response) {
+    var text = Ext.String.htmlDecode(String((response || {}).htmlStatus || '')
+        .replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '')).trim();
+    if (/not implemented.*\(501\)/.test(text)) {
+        return gettext('The plugin on this node is older and does not have this function yet. Update the plugin on this node first.');
+    }
+    return text || gettext('Error');
+};
+
+// After a failed load an empty table must not claim "No entries": hide its empty text until a load succeeds.
+PVE.homelab.gridFailed = function(grid, failed) {
+    var v = grid.getView();
+    if (v.hlEmptyText === undefined) { v.hlEmptyText = v.emptyText; }
+    v.emptyText = failed ? '' : v.hlEmptyText;
+    v.refresh();
 };
 
 // GitHub-style heading anchor: lower case, punctuation removed, spaces -> "-"
@@ -971,7 +990,7 @@ PVE.homelab.showDoc = function(view, doc, anchor) {
                 if (win.destroyed) { return; }
                 content.setHtml(PVE.homelab.hint(
                     gettext('The document could not be loaded from the node (older plugin version on this node?).') + ' ' +
-                    (response.htmlStatus ? Ext.String.htmlDecode(String(response.htmlStatus).replace(/<[^>]+>/g, '')) : ''), 'warn') +
+                    PVE.homelab.errText(response), 'warn') +
                     '<p style="margin-top: 10px;"><a href="' + Ext.htmlEncode(githubUrl) + '" target="_blank" rel="noopener noreferrer">' +
                     gettext('Open on GitHub') + '</a></p>');
             },
@@ -1183,7 +1202,7 @@ PVE.homelab.addressField = function(cfg) {
                     },
                 ],
             },
-            { xtype: 'component', itemId: 'addrInfo', margin: '0 0 10 155', style: 'color: #666; font-size: 0.9em;', html: '' },
+            { xtype: 'component', itemId: 'addrInfo', margin: '0 0 10 155', style: 'color: #888; font-size: 0.9em;', html: '' },
         ],
         listeners: {
             afterrender: function(box) {
@@ -1270,7 +1289,7 @@ PVE.homelab.previewWindow = function(opts) {
     var text = opts.lines ? opts.lines.join('\n') : (opts.text || '');
     items.push({
         xtype: 'component',
-        html: '<pre style="font-family: monospace; font-size: 12px; background: #f5f5f5; border: 1px solid #ddd; ' +
+        html: '<pre style="font-family: monospace; font-size: 12px; background: rgba(128,128,128,0.10); border: 1px solid rgba(128,128,128,0.3); ' +
             'padding: 8px; max-height: 300px; overflow: auto; white-space: pre-wrap; margin: 0;">' +
             Ext.htmlEncode(text || gettext('(no changes)')) + '</pre>',
     });
