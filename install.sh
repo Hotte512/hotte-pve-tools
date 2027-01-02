@@ -32,6 +32,11 @@ GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m' # No Color
+# No colors outside of a real terminal: the PVE task viewer shows the codes as text. TERM matters too, because apt
+# gives dpkg a pseudo terminal even when its own output goes to a log (then TERM is unset, bash makes it 'dumb').
+if [[ ! -t 1 || "${TERM:-dumb}" == dumb || -n "${NO_COLOR:-}" ]]; then
+    RED='' GREEN='' YELLOW='' BLUE='' NC=''
+fi
 
 log_info()  { echo -e "${BLUE}[INFO]${NC}  $1"; }
 log_ok()    { echo -e "${GREEN}[OK]${NC}    $1"; }

@@ -7,7 +7,7 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
 
 ## [Unreleased]
 
-## [0.14.0] - unreleased (rc3)
+## [0.14.0] - unreleased (rc4)
 
 - **Scheduled Tasks: see what runs when.** A new tab lists all cron jobs of the node - with the schedule in plain words and
   the next run - and the system timers. You can add, change, pause or delete jobs of root. Because these commands run
@@ -23,6 +23,7 @@ The plugin shows the section of a new version in *Hotte Lab Tools → What's new
   first. DNS Aliases shows the status of the node you selected. Thanks to Trevor for testing on a cluster and reporting this!
 - **The plugin update checks first whether the node is ready.** If an earlier system update was interrupted or another
   installation is still running, *Update* now tells you so right away - and what to do - instead of failing halfway.
+- **Cleaner update log.** The output of an update no longer contains odd characters like `[0;32m`.
 
 ## [0.13.0] - 2026-12-28
 

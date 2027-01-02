@@ -9,7 +9,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [0.14.0] - unreleased (rc3)
+## [0.14.0] - unreleased (rc4)
 
 ### Added
 - **Scheduled Tasks** tab (user request): all cron jobs of the node (`/etc/crontab`, `/etc/cron.d`, crontabs of root and
@@ -37,6 +37,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Error messages (rc2, [issue 4](https://github.com/Hotte512/hotte-pve-tools/issues/4)): no more double encoding (`&#39;`) in status lines and hints
   (`PVE.homelab.errText`); a function missing on a node with an older plugin says "Update the plugin on this node first";
   Scheduled Tasks and DNS Aliases no longer show "No entries" texts after a failed load.
+- Installer (rc4): color codes only in a real terminal. The task viewer showed them as text (`[0;32m[OK][0m`) during a plugin update.
 
 ### Changed
 - Plugin update (rc3): `POST plugin-update` runs `apt-get check` before the task starts. An interrupted dpkg, a running apt/dpkg or
